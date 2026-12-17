@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use oar_core::{Phys2, Tile};
-use oar_data::{GameData, TerrainId, UnitTypeId};
+use oar_data::{GameData, TechId, TerrainId, UnitTypeId};
 use oar_sim::replay::{Replay, record, verify};
 use oar_sim::{Command, CommandPayload, GameSetup, Map, PlayerId, Sim, StartUnit, Tick, UnitId};
 
@@ -262,8 +262,80 @@ fn battle_case_ends_with_a_defeat() {
     assert_eq!(defeated.iter().filter(|&&d| d).count(), 1, "{defeated:?}");
 }
 
+/// One player's town centre (unit 0), three villagers (1-3) and trees
+/// (4-6); the villagers cut wood while the town centre researches loom and
+/// then the Feudal Age.
+fn research() -> GameSetup {
+    let unit = |owner: Option<u8>, unit_type: u16, ne, se| StartUnit {
+        owner: owner.map(PlayerId),
+        unit_type: UnitTypeId(unit_type),
+        pos: c(ne, se),
+    };
+    GameSetup {
+        seed: 19,
+        players: 1,
+        resources: [600, 100, 100, 100],
+        map: Map::new(24, 24, TerrainId(0)),
+        units: vec![
+            unit(Some(0), 7, 10, 10),
+            unit(Some(0), 0, 8, 9),
+            unit(Some(0), 0, 8, 10),
+            unit(Some(0), 0, 8, 11),
+            unit(None, 3, 4, 9),
+            unit(None, 3, 4, 10),
+            unit(None, 3, 4, 11),
+        ],
+    }
+}
+
+fn research_commands() -> Vec<Command> {
+    let research = |tech| CommandPayload::Research {
+        building: UnitId(0),
+        tech: TechId(tech),
+    };
+    vec![
+        order(5, research(0)),
+        order(5, research(1)),
+        order(
+            5,
+            CommandPayload::Gather {
+                units: vec![UnitId(1), UnitId(2), UnitId(3)],
+                target: UnitId(4),
+            },
+        ),
+    ]
+}
+
+#[test]
+fn research_case_reaches_the_feudal_age() {
+    let mut sim = Sim::new(data(), &research()).unwrap();
+    let commands = research_commands();
+    for tick in 0..3200 {
+        let now: Vec<Command> = commands
+            .iter()
+            .filter(|c| c.tick == tick)
+            .cloned()
+            .collect();
+        sim.step(&now).unwrap();
+        assert!(
+            sim.rejections().is_empty(),
+            "tick {tick}: {:?}",
+            sim.rejections()
+        );
+    }
+    assert!(sim.has_researched(PlayerId(0), TechId(0)));
+    assert!(sim.has_researched(PlayerId(0), TechId(1)));
+    assert_eq!(sim.unit(UnitId(1)).unwrap().hp, 40, "loom");
+}
+
 fn cases() -> Vec<Case> {
     vec![
+        Case {
+            name: "research",
+            setup: research(),
+            ticks: 3200,
+            commands: research_commands(),
+        },
         Case {
             name: "battle",
             setup: battle(),
