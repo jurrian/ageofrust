@@ -5,3 +5,5 @@
 //! so floating-point arithmetic is forbidden.
 
 #![deny(clippy::float_arithmetic)]
+pub mod fixed;
+pub use fixed::Fixed;
