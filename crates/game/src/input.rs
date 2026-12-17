@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use oar_core::{Phys2, Tile};
 use oar_data::UnitTypeId;
 use oar_sim::grid::footprint_tiles;
-use oar_sim::{CommandPayload, Sim, UnitId};
+use oar_sim::{CommandPayload, PlayerId, Sim, UnitId};
 
 use crate::sandbox::LOCAL_PLAYER;
 use crate::{Game, view};
@@ -125,7 +125,16 @@ pub fn order(buttons: Res<ButtonInput<MouseButton>>, cursor: Cursor, mut game: R
     };
     let target = view::phys_of(pos);
     let mut walk: Vec<UnitId> = game.selected.iter().copied().collect();
-    if let Some(site) = pick_target(&game.sim, target) {
+    if let Some(enemy) = pick_enemy(&game.sim, target, LOCAL_PLAYER) {
+        let attack;
+        (attack, walk) = split_attackers(&game.sim, &game.selected);
+        if !attack.is_empty() {
+            game.pending.push(CommandPayload::Attack {
+                units: attack,
+                target: enemy,
+            });
+        }
+    } else if let Some(site) = pick_target(&game.sim, target) {
         let gather;
         (gather, walk) = split_gatherers(&game.sim, &game.selected, site);
         if !gather.is_empty() {
@@ -156,6 +165,31 @@ pub fn pick_target(sim: &Sim, at: Phys2) -> Option<UnitId> {
         .map(|u| u.id)
 }
 
+/// Another player's unit under `at`: inside a building's footprint, or within
+/// a unit's radius.
+pub fn pick_enemy(sim: &Sim, at: Phys2, player: PlayerId) -> Option<UnitId> {
+    let tile = at.tile();
+    sim.units()
+        .iter()
+        .filter(|u| u.owner.is_some_and(|o| o != player))
+        .find(|u| {
+            let t = sim.data().unit_type(u.unit_type);
+            match t.footprint {
+                Some(size) => footprint_tiles(u.pos.tile(), size).any(|f| f == tile),
+                None => (u.pos - at).length() <= t.radius,
+            }
+        })
+        .map(|u| u.id)
+}
+
+/// Splits `units` into those that can attack and the rest.
+fn split_attackers(sim: &Sim, units: &BTreeSet<UnitId>) -> (Vec<UnitId>, Vec<UnitId>) {
+    units.iter().copied().partition(|&id| {
+        sim.unit(id)
+            .is_some_and(|u| sim.data().unit_type(u.unit_type).attack.is_some())
+    })
+}
+
 /// Splits `units` into those that can gather from `site` and the rest.
 fn split_gatherers(
     sim: &Sim,
@@ -175,14 +209,19 @@ fn split_gatherers(
 }
 
 /// Keys for buildings to place with the selected villagers.
-const BUILD_KEYS: [(KeyCode, &str); 3] = [
+const BUILD_KEYS: [(KeyCode, &str); 4] = [
     (KeyCode::KeyH, "house"),
     (KeyCode::KeyB, "barracks"),
     (KeyCode::KeyT, "town_center"),
+    (KeyCode::KeyR, "archery_range"),
 ];
 
 /// Keys for units to train in the selected buildings.
-const TRAIN_KEYS: [(KeyCode, &str); 2] = [(KeyCode::KeyV, "villager"), (KeyCode::KeyM, "militia")];
+const TRAIN_KEYS: [(KeyCode, &str); 3] = [
+    (KeyCode::KeyV, "villager"),
+    (KeyCode::KeyM, "militia"),
+    (KeyCode::KeyE, "archer"),
+];
 
 /// Build keys enter placement for the selected builders; train keys queue a unit
 /// in every selected building that trains it.
@@ -316,7 +355,10 @@ mod tests {
     use oar_data::GameData;
     use oar_sim::{Sim, UnitId};
 
-    use super::{Ability, able_to, pick_target, placement_anchor, split_gatherers};
+    use super::{
+        Ability, able_to, pick_enemy, pick_target, placement_anchor, split_attackers,
+        split_gatherers,
+    };
     use crate::sandbox;
 
     fn sim() -> Sim {
@@ -377,6 +419,32 @@ mod tests {
         assert!(sim.can_place(house, Tile::new(20, 6)));
         let tree = sim.unit(named(&sim, "tree")).unwrap().pos.tile();
         assert!(!sim.can_place(house, tree));
+    }
+
+    #[test]
+    fn pick_enemy_finds_other_players_units_only() {
+        let sim = sim();
+        let militia = named(&sim, "militia");
+        let at = sim.unit(militia).unwrap().pos;
+        assert_eq!(pick_enemy(&sim, at, sandbox::LOCAL_PLAYER), Some(militia));
+        let own = sim.unit(named(&sim, "villager")).unwrap().pos;
+        assert_eq!(pick_enemy(&sim, own, sandbox::LOCAL_PLAYER), None);
+        let tree = sim.unit(named(&sim, "tree")).unwrap().pos;
+        assert_eq!(pick_enemy(&sim, tree, sandbox::LOCAL_PLAYER), None);
+    }
+
+    #[test]
+    fn only_armed_units_are_sent_to_attack() {
+        let sim = sim();
+        let selection: BTreeSet<_> = [
+            named(&sim, "villager"),
+            named(&sim, "scout"),
+            named(&sim, "town_center"),
+        ]
+        .into();
+        let (attack, walk) = split_attackers(&sim, &selection);
+        assert_eq!(attack, vec![named(&sim, "villager"), named(&sim, "scout")]);
+        assert_eq!(walk, vec![named(&sim, "town_center")]);
     }
 
     #[test]

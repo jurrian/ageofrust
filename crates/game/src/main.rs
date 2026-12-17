@@ -58,6 +58,7 @@ fn main() -> AppExit {
                 sync_views,
                 draw_units,
                 draw_selection,
+                draw_health,
                 draw_resources,
             )
                 .chain(),
@@ -300,6 +301,33 @@ fn draw_selection(game: Res<Game>, views: Query<(&UnitView, &Transform)>, mut gi
     }
 }
 
+/// Health bars above damaged units.
+fn draw_health(game: Res<Game>, views: Query<(&UnitView, &Transform)>, mut gizmos: Gizmos) {
+    for (view, transform) in &views {
+        let Some(unit) = game.sim.unit(view.0) else {
+            continue;
+        };
+        let t = game.sim.data().unit_type(unit.unit_type);
+        if unit.hp >= t.hp {
+            continue;
+        }
+        let width = (t.radius.to_f32() * 2.0).max(0.5) * view::TILE_W / 2.0;
+        let left = transform.translation.truncate()
+            + Vec2::new(-width / 2.0, t.radius.to_f32() * view::TILE_H + 8.0);
+        let health = width * unit.hp as f32 / t.hp as f32;
+        gizmos.line_2d(
+            left,
+            left + Vec2::new(width, 0.0),
+            Color::srgb(0.6, 0.1, 0.1),
+        );
+        gizmos.line_2d(
+            left,
+            left + Vec2::new(health, 0.0),
+            Color::srgb(0.2, 0.9, 0.2),
+        );
+    }
+}
+
 /// Shows the local player's stockpile.
 fn draw_resources(game: Res<Game>, mut bar: Single<&mut Text, With<ResourceBar>>) {
     let [food, wood, gold, stone] = game.sim.stockpile(sandbox::LOCAL_PLAYER);
@@ -313,11 +341,16 @@ fn draw_resources(game: Res<Game>, mut bar: Single<&mut Text, With<ResourceBar>>
     let (used, space) = game.sim.population(sandbox::LOCAL_PLAYER);
     let mut text = format!(
         "Food {food}   Wood {wood}   Gold {gold}   Stone {stone}   Pop {used}/{space}      (carried {})\n\
-         H house, B barracks, T town centre (villagers); V villager, M militia (buildings)",
+         H house, B barracks, T town centre, R archery range (villagers); V villager, M militia, E archer (buildings)",
         carrying.raw() >> Fixed::FRAC_BITS
     );
     if let Some(name) = game.placing.map(|t| &game.sim.data().unit_type(t).name) {
         text += &format!("\nPlacing {name}: left click to build, right click or Esc to cancel");
+    }
+    if game.sim.is_defeated(sandbox::LOCAL_PLAYER) {
+        text += "\nDefeat";
+    } else if game.sim.is_defeated(oar_sim::PlayerId(1)) {
+        text += "\nVictory";
     }
     if let Some((reason, _)) = &game.feedback {
         text += &format!("\n{reason}");

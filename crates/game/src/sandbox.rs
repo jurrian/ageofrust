@@ -50,6 +50,9 @@ pub fn setup(data: &GameData) -> GameSetup {
         start(Some(PlayerId(1)), unit("militia"), 40, 40),
         start(Some(PlayerId(1)), unit("militia"), 41, 40),
         start(Some(PlayerId(1)), unit("militia"), 42, 40),
+        start(Some(PlayerId(1)), unit("archery_range"), 36, 42),
+        start(Some(PlayerId(1)), unit("archer"), 40, 42),
+        start(Some(PlayerId(1)), unit("archer"), 41, 42),
     ];
     // A forest to the north-west of the town centre, with a few gaps.
     for ne in 1..6 {
