@@ -211,8 +211,65 @@ fn build_and_train_case_builds_and_trains() {
     );
 }
 
+/// Player 0: three militia (0-2) and two archers (3-4) in the west;
+/// player 1: three militia (5-7) and a scout (8) in the east.
+fn battle() -> GameSetup {
+    let unit = |owner: u8, unit_type: u16, ne, se| StartUnit {
+        owner: Some(PlayerId(owner)),
+        unit_type: UnitTypeId(unit_type),
+        pos: c(ne, se),
+    };
+    GameSetup {
+        seed: 13,
+        players: 2,
+        resources: [0; 4],
+        map: Map::new(24, 24, TerrainId(0)),
+        units: vec![
+            unit(0, 1, 4, 10),
+            unit(0, 1, 4, 11),
+            unit(0, 1, 4, 12),
+            unit(0, 10, 2, 10),
+            unit(0, 10, 2, 12),
+            unit(1, 1, 18, 10),
+            unit(1, 1, 18, 11),
+            unit(1, 1, 18, 12),
+            unit(1, 2, 19, 11),
+        ],
+    }
+}
+
+fn battle_commands() -> Vec<Command> {
+    let attack = CommandPayload::Attack {
+        units: (0..5).map(UnitId).collect(),
+        target: UnitId(6),
+    };
+    vec![order(5, attack)]
+}
+
+#[test]
+fn battle_case_ends_with_a_defeat() {
+    let mut sim = Sim::new(data(), &battle()).unwrap();
+    let commands = battle_commands();
+    for tick in 0..1500 {
+        let now: Vec<Command> = commands
+            .iter()
+            .filter(|c| c.tick == tick)
+            .cloned()
+            .collect();
+        sim.step(&now).unwrap();
+    }
+    let defeated = [sim.is_defeated(PlayerId(0)), sim.is_defeated(PlayerId(1))];
+    assert_eq!(defeated.iter().filter(|&&d| d).count(), 1, "{defeated:?}");
+}
+
 fn cases() -> Vec<Case> {
     vec![
+        Case {
+            name: "battle",
+            setup: battle(),
+            ticks: 1500,
+            commands: battle_commands(),
+        },
         Case {
             name: "build_and_train",
             setup: build_and_train(),
