@@ -9,3 +9,5 @@ pub mod fixed;
 pub use fixed::Fixed;
 pub mod rng;
 pub use rng::Rng;
+pub mod checksum;
+pub use checksum::{Checksum, Hasher, StateHash};
