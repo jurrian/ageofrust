@@ -10,7 +10,6 @@ use oar_data::{TechId, UnitTypeId};
 use oar_sim::grid::footprint_tiles;
 use oar_sim::{CommandPayload, PlayerId, Sim, UnitId};
 
-use crate::sandbox::LOCAL_PLAYER;
 use crate::{Game, view};
 
 /// Camera pan speed in screen pixels per second at zoom 1.
@@ -93,7 +92,7 @@ pub fn select(
         .sim
         .units()
         .iter()
-        .filter(|u| u.owner == Some(LOCAL_PLAYER));
+        .filter(|u| u.owner == Some(game.player));
     let picked: Vec<_> = if rect.width().max(rect.height()) < CLICK_SLOP {
         let clicked = view::phys_of(pos);
         own.filter(|u| {
@@ -125,7 +124,7 @@ pub fn order(buttons: Res<ButtonInput<MouseButton>>, cursor: Cursor, mut game: R
     };
     let target = view::phys_of(pos);
     let mut walk: Vec<UnitId> = game.selected.iter().copied().collect();
-    if let Some(enemy) = pick_enemy(&game.sim, target, LOCAL_PLAYER) {
+    if let Some(enemy) = pick_enemy(&game.sim, target, game.player) {
         let attack;
         (attack, walk) = split_attackers(&game.sim, &game.selected);
         if !attack.is_empty() {
@@ -245,7 +244,7 @@ pub fn hotkeys(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
             }
         }
     }
-    let options = research_options(&game.sim, LOCAL_PLAYER, &game.selected);
+    let options = research_options(&game.sim, game.player, &game.selected);
     for (n, (building, tech)) in options.into_iter().enumerate().take(RESEARCH_KEYS.len()) {
         if keys.just_pressed(RESEARCH_KEYS[n]) {
             game.pending

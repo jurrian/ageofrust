@@ -14,6 +14,17 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 On Ubuntu, the presenter (later milestones) also needs `libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev`.
 
+## Play
+
+```sh
+cargo run -p oar-game                                  # the sandbox, alone
+cargo run -p oar-game -- --host 47000 --name ana       # host a 2-player game on UDP port 47000
+cargo run -p oar-game -- --join 192.0.2.7:47000 --name bo
+```
+
+The game starts once every player has joined.
+Over the internet, the host must forward its UDP port; there is no relay yet.
+
 ## Game files
 
 ageofrust reads your own AoE2 DE installation.

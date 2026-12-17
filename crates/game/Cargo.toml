@@ -8,6 +8,7 @@ license.workspace = true
 oar-core.workspace = true
 oar-data.workspace = true
 oar-sim.workspace = true
+oar-net.workspace = true
 # Audio, gamepads and Wayland stay off until the milestones that need them.
 bevy = { version = "0.20", default-features = false, features = [
     "default_app",

@@ -1,6 +1,7 @@
 //! The game client: draws the simulation with Bevy and turns input into commands.
 
 mod input;
+mod net;
 mod sandbox;
 mod view;
 
@@ -11,7 +12,13 @@ use std::time::Duration;
 use bevy::prelude::*;
 use oar_core::{Fixed, Phys2};
 use oar_data::{GameData, ResourceKind, UnitTypeId};
-use oar_sim::{Command, CommandPayload, Sim, TICKS_PER_SECOND, Unit, UnitId};
+use oar_net::{ClientLobby, DesyncReport, HostLobby, NetError, write_report};
+use oar_sim::{Command, CommandPayload, GameSetup, PlayerId, Sim, TICKS_PER_SECOND, Unit, UnitId};
+
+use crate::net::{Mode, Net, Options};
+
+/// Input delay of network games in ticks (200 ms).
+const INPUT_DELAY: u64 = 4;
 
 /// Most ticks simulated in one frame, so a stall cannot snowball.
 const MAX_TICKS_PER_FRAME: u32 = 5;
@@ -23,9 +30,18 @@ const PLAYER_COLORS: [Color; 2] = [Color::srgb(0.2, 0.45, 0.95), Color::srgb(0.9
 const GAIA_COLOR: Color = Color::srgb(0.1, 0.35, 0.1);
 
 fn main() -> AppExit {
+    let options = match net::parse(std::env::args().skip(1)) {
+        Ok(options) => options,
+        Err(e) => {
+            eprintln!("{e}\n{}", net::USAGE);
+            return AppExit::error();
+        }
+    };
     let data = load_data();
-    let sim = Sim::new(data.clone(), &sandbox::setup(&data)).expect("sandbox setup is valid");
+    let setup = sandbox::setup(&data);
+    let sim = Sim::new(data.clone(), &setup).expect("sandbox setup is valid");
     let previous = positions(&sim);
+    let net = connect(&options, &data, &setup);
 
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -36,7 +52,14 @@ fn main() -> AppExit {
             ..default()
         }))
         .insert_resource(ClearColor(Color::srgb(0.05, 0.05, 0.08)))
+        .init_resource::<Stopped>()
         .insert_resource(Game {
+            data,
+            setup,
+            player: sandbox::LOCAL_PLAYER,
+            net,
+            recenter: true,
+            stop_at: options.exit_at,
             sim,
             previous,
             accumulator: Duration::ZERO,
@@ -49,6 +72,7 @@ fn main() -> AppExit {
         .add_systems(
             Update,
             (
+                center_camera,
                 input::camera,
                 input::hotkeys,
                 input::select,
@@ -60,10 +84,80 @@ fn main() -> AppExit {
                 draw_selection,
                 draw_health,
                 draw_resources,
+                exit_at,
             )
                 .chain(),
         )
         .run()
+}
+
+/// Opens the lobby the options ask for; the game starts at once offline.
+fn connect(options: &Options, data: &GameData, setup: &GameSetup) -> Net {
+    let opened = match options.mode {
+        Mode::Offline => return Net::Offline,
+        Mode::Host(port) => {
+            let addr = (std::net::Ipv4Addr::UNSPECIFIED, port).into();
+            HostLobby::open(
+                options.name.clone(),
+                data.checksum(),
+                setup.clone(),
+                INPUT_DELAY,
+                addr,
+            )
+            .map(Net::Hosting)
+        }
+        Mode::Join(addr) => {
+            ClientLobby::join(addr, options.name.clone(), data.checksum()).map(Net::Joining)
+        }
+    };
+    opened.unwrap_or_else(|e| Net::Ended(e.to_string()))
+}
+
+/// How long the game lingers after `--exit-at`, so other peers reach the tick too.
+const EXIT_LINGER: Duration = Duration::from_secs(5);
+
+/// When the game reached its `--exit-at` tick.
+#[derive(Resource, Default)]
+struct Stopped(Option<Duration>);
+
+/// Logs the checksum at the `--exit-at` tick, then quits after [`EXIT_LINGER`].
+fn exit_at(
+    time: Res<Time>,
+    game: Res<Game>,
+    mut stopped: ResMut<Stopped>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    if game.stop_at != Some(game.sim.tick()) {
+        return;
+    }
+    let now = time.elapsed();
+    let since = *stopped.0.get_or_insert_with(|| {
+        info!(
+            "stopped at tick {} with checksum {:016x}",
+            game.sim.tick(),
+            game.sim.checksum().0
+        );
+        now
+    });
+    if now - since >= EXIT_LINGER {
+        exit.write(AppExit::Success);
+    }
+}
+
+/// Centres the camera on the local player's units when the game starts.
+fn center_camera(mut game: ResMut<Game>, mut camera: Single<&mut Transform, With<Camera2d>>) {
+    if !game.recenter {
+        return;
+    }
+    game.recenter = false;
+    if let Some(unit) = game
+        .sim
+        .units()
+        .iter()
+        .find(|u| u.owner == Some(game.player))
+    {
+        camera.translation = view::screen_of(unit.pos).extend(camera.translation.z);
+    }
 }
 
 /// Loads the sandbox data from the workspace's `assets/`.
@@ -76,6 +170,18 @@ fn load_data() -> Arc<GameData> {
 /// The simulation and what the client keeps around it.
 #[derive(Resource)]
 pub struct Game {
+    /// The game data.
+    data: Arc<GameData>,
+    /// How the game started, for desync reports.
+    setup: GameSetup,
+    /// The local player.
+    pub player: PlayerId,
+    /// The connection to the other players.
+    net: Net,
+    /// Whether the camera should move to the local player's units.
+    recenter: bool,
+    /// The tick the game stops at, if any.
+    stop_at: Option<u64>,
     /// The simulation.
     pub sim: Sim,
     /// Unit positions before the last tick, for interpolated drawing.
@@ -97,6 +203,66 @@ const FEEDBACK_TIME: Duration = Duration::from_secs(3);
 
 fn positions(sim: &Sim) -> BTreeMap<UnitId, Phys2> {
     sim.units().iter().map(|u| (u.id, u.pos)).collect()
+}
+
+/// Starts the network game once the lobby is done.
+fn start_network_game(game: &mut Game) -> Result<(), NetError> {
+    match &mut game.net {
+        Net::Hosting(lobby) => {
+            lobby.poll()?;
+            if lobby.full() {
+                let Net::Hosting(lobby) = std::mem::replace(&mut game.net, Net::Offline) else {
+                    unreachable!()
+                };
+                game.net = Net::Playing(lobby.start()?);
+            }
+        }
+        Net::Joining(lobby) => {
+            if lobby.poll()? {
+                let Net::Joining(lobby) = std::mem::replace(&mut game.net, Net::Offline) else {
+                    unreachable!()
+                };
+                let setup = lobby.setup().expect("started lobbies have a setup").clone();
+                game.player = lobby.player().expect("started lobbies have a player");
+                game.sim = Sim::new(game.data.clone(), &setup)
+                    .map_err(|e| NetError::Malformed(format!("the host's setup: {e}")))?;
+                game.previous = positions(&game.sim);
+                game.setup = setup;
+                game.recenter = true;
+                game.net = Net::Playing(lobby.start());
+            }
+        }
+        Net::Offline | Net::Playing(_) | Net::Ended(_) => {}
+    }
+    Ok(())
+}
+
+/// Simulates one tick of the local game.
+fn step(game: &mut Game, commands: &[Command]) {
+    step_sim(
+        &mut game.sim,
+        &mut game.previous,
+        &mut game.feedback,
+        game.player,
+        commands,
+    );
+}
+
+/// Simulates one tick, keeping positions for interpolation and the reason
+/// the simulation refused a local order.
+fn step_sim(
+    sim: &mut Sim,
+    previous: &mut BTreeMap<UnitId, Phys2>,
+    feedback: &mut Option<(String, Duration)>,
+    player: PlayerId,
+    commands: &[Command],
+) -> oar_core::Checksum {
+    *previous = positions(sim);
+    let checksum = sim.step(commands).expect("orders are well-formed");
+    if let Some(r) = sim.rejections().iter().find(|r| r.player == player) {
+        *feedback = Some((r.reason.to_string(), FEEDBACK_TIME));
+    }
+    checksum
 }
 
 /// Draws a unit of the simulation; remembers whether it was drawn complete.
@@ -135,10 +301,7 @@ fn spawn_world(
 ) {
     let sim = &game.sim;
     let map = sim.map();
-    commands.spawn((
-        Camera2d,
-        Transform::from_translation(view::phys_to_screen(12.0, 12.0).extend(0.0)),
-    ));
+    commands.spawn((Camera2d, Transform::default()));
 
     let diamond = meshes.add(Rhombus::new(view::TILE_W, view::TILE_H));
     let terrain_materials: Vec<_> = sim
@@ -171,36 +334,95 @@ fn spawn_world(
     ));
 }
 
-/// Runs as many fixed ticks as real time demands, applying pending orders on the first.
+/// Runs as many fixed ticks as real time demands, applying pending orders on
+/// the first; in a network game, only ticks every player's input arrived for.
 fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>) {
-    let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
     game.accumulator += time.delta();
+    if let Err(e) = start_network_game(&mut game) {
+        game.net = Net::Ended(e.to_string());
+    }
+    let game = &mut *game;
+    let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
     let mut steps = 0;
-    while game.accumulator >= tick && steps < MAX_TICKS_PER_FRAME {
-        game.previous = positions(&game.sim);
-        let at = game.sim.tick();
-        let commands: Vec<Command> = game
-            .pending
-            .drain(..)
-            .map(|payload| Command {
-                tick: at,
-                player: sandbox::LOCAL_PLAYER,
-                payload,
-            })
-            .collect();
-        game.sim
-            .step(&commands)
-            .expect("local orders are well-formed");
-        if let Some(r) = game
-            .sim
-            .rejections()
-            .iter()
-            .find(|r| r.player == sandbox::LOCAL_PLAYER)
-        {
-            game.feedback = Some((r.reason.to_string(), FEEDBACK_TIME));
+    if game.stop_at == Some(game.sim.tick()) {
+        return;
+    }
+    match &mut game.net {
+        Net::Offline => {
+            while game.accumulator >= tick
+                && steps < MAX_TICKS_PER_FRAME
+                && game.stop_at != Some(game.sim.tick())
+            {
+                let at = game.sim.tick();
+                let commands: Vec<Command> = game
+                    .pending
+                    .drain(..)
+                    .map(|payload| Command {
+                        tick: at,
+                        player: sandbox::LOCAL_PLAYER,
+                        payload,
+                    })
+                    .collect();
+                step(game, &commands);
+                game.accumulator -= tick;
+                steps += 1;
+            }
         }
-        game.accumulator -= tick;
-        steps += 1;
+        Net::Playing(session) => {
+            for payload in game.pending.drain(..) {
+                session.queue(payload);
+            }
+            let result = (|| {
+                session.pump(game.sim.tick())?;
+                while game.accumulator >= tick
+                    && steps < MAX_TICKS_PER_FRAME
+                    && game.stop_at != Some(game.sim.tick())
+                {
+                    let at = game.sim.tick();
+                    let Some(commands) = session.ready(at) else {
+                        // Waiting for another player: do not catch up in a burst later.
+                        game.accumulator = game.accumulator.min(tick);
+                        break;
+                    };
+                    let checksum = step_sim(
+                        &mut game.sim,
+                        &mut game.previous,
+                        &mut game.feedback,
+                        game.player,
+                        &commands,
+                    );
+                    session.advance(at, checksum)?;
+                    session.pump(game.sim.tick())?;
+                    game.accumulator -= tick;
+                    steps += 1;
+                }
+                Ok::<(), NetError>(())
+            })();
+            if let Err(e) = result {
+                let mut message = e.to_string();
+                if let NetError::Desync {
+                    tick,
+                    local,
+                    remote,
+                    ..
+                } = e
+                {
+                    let report = DesyncReport {
+                        replay: session.report(game.setup.clone(), game.data.checksum()),
+                        tick,
+                        local,
+                        remote,
+                    };
+                    let path = std::path::PathBuf::from(format!("desync-{tick}.ron"));
+                    message += &match write_report(&path, &report) {
+                        Ok(()) => format!("; report written to {}", path.display()),
+                        Err(e) => format!("; writing the report failed: {e}"),
+                    };
+                }
+                game.net = Net::Ended(message);
+            }
+        }
+        Net::Hosting(_) | Net::Joining(_) | Net::Ended(_) => game.accumulator = Duration::ZERO,
     }
     if steps == MAX_TICKS_PER_FRAME {
         game.accumulator = Duration::ZERO;
@@ -326,31 +548,27 @@ fn draw_health(game: Res<Game>, views: Query<(&UnitView, &Transform)>, mut gizmo
 
 /// Shows the local player's stockpile.
 fn draw_resources(game: Res<Game>, mut bar: Single<&mut Text, With<ResourceBar>>) {
-    let [food, wood, gold, stone] = game.sim.stockpile(sandbox::LOCAL_PLAYER);
+    let [food, wood, gold, stone] = game.sim.stockpile(game.player);
     let carrying: Fixed = game
         .sim
         .units()
         .iter()
-        .filter(|u| u.owner == Some(sandbox::LOCAL_PLAYER))
+        .filter(|u| u.owner == Some(game.player))
         .filter_map(|u| u.carrying.map(|(_, a)| a))
         .fold(Fixed::ZERO, |sum, a| sum + a);
-    let (used, space) = game.sim.population(sandbox::LOCAL_PLAYER);
+    let (used, space) = game.sim.population(game.player);
     let mut text = format!(
         "Food {food}   Wood {wood}   Gold {gold}   Stone {stone}   Pop {used}/{space}      (carried {})\n\
          H house, B barracks, T town centre, R archery range (villagers); V villager, M militia, E archer (buildings)",
         carrying.raw() >> Fixed::FRAC_BITS
     );
     let age = match game.sim.data().tech_id("feudal_age") {
-        Some(feudal) if game.sim.has_researched(sandbox::LOCAL_PLAYER, feudal) => "Feudal Age",
+        Some(feudal) if game.sim.has_researched(game.player, feudal) => "Feudal Age",
         _ => "Dark Age",
     };
-    let civ = &game
-        .sim
-        .data()
-        .civ(game.sim.civ(sandbox::LOCAL_PLAYER))
-        .name;
+    let civ = &game.sim.data().civ(game.sim.civ(game.player)).name;
     text += &format!("\n{civ}, {age}");
-    let options = input::research_options(&game.sim, sandbox::LOCAL_PLAYER, &game.selected);
+    let options = input::research_options(&game.sim, game.player, &game.selected);
     for (n, (_, tech)) in options.iter().enumerate().take(9) {
         let t = game.sim.data().tech(*tech);
         let cost: Vec<String> = ["food", "wood", "gold", "stone"]
@@ -364,10 +582,35 @@ fn draw_resources(game: Res<Game>, mut bar: Single<&mut Text, With<ResourceBar>>
     if let Some(name) = game.placing.map(|t| &game.sim.data().unit_type(t).name) {
         text += &format!("\nPlacing {name}: left click to build, right click or Esc to cancel");
     }
-    if game.sim.is_defeated(sandbox::LOCAL_PLAYER) {
+    let others = (0..game.setup.players)
+        .map(PlayerId)
+        .filter(|&p| p != game.player);
+    if game.sim.is_defeated(game.player) {
         text += "\nDefeat";
-    } else if game.sim.is_defeated(oar_sim::PlayerId(1)) {
+    } else if others.into_iter().all(|p| game.sim.is_defeated(p)) {
         text += "\nVictory";
+    }
+    match &game.net {
+        Net::Offline | Net::Playing(_) => {}
+        Net::Hosting(lobby) => {
+            let port = lobby.local_addr().map_or(0, |a| a.port());
+            text += &format!(
+                "\nHosting on UDP port {port}: {} of {} players ({})",
+                lobby.names().len(),
+                game.setup.players,
+                lobby.names().join(", ")
+            );
+        }
+        Net::Joining(lobby) => match lobby.player() {
+            Some(p) => {
+                text += &format!(
+                    "\nJoined as player {}, waiting for the host to start",
+                    p.0 + 1
+                )
+            }
+            None => text += "\nConnecting to the host",
+        },
+        Net::Ended(e) => text += &format!("\nGame over: {e}"),
     }
     if let Some((reason, _)) = &game.feedback {
         text += &format!("\n{reason}");

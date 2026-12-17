@@ -3382,6 +3382,7 @@ dependencies = [
  "bevy",
  "oar-core",
  "oar-data",
+ "oar-net",
  "oar-sim",
 ]
 
