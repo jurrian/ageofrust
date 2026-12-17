@@ -5,6 +5,7 @@
 
 #![deny(clippy::float_arithmetic)]
 
+pub mod build;
 pub mod command;
 pub mod gather;
 pub mod grid;

@@ -2,7 +2,8 @@
 
 use std::fmt;
 
-use oar_core::Phys2;
+use oar_core::{Phys2, Tile};
+use oar_data::UnitTypeId;
 use serde::{Deserialize, Serialize};
 
 use crate::unit::UnitId;
@@ -39,6 +40,16 @@ pub enum CommandPayload {
         units: Vec<UnitId>,
         /// The site.
         target: UnitId,
+    },
+    /// The units place a foundation with its west corner at `at`, paying its cost,
+    /// and construct it.
+    Build {
+        /// The builders.
+        units: Vec<UnitId>,
+        /// What to build.
+        unit_type: UnitTypeId,
+        /// The west-corner tile of its footprint.
+        at: Tile,
     },
     /// The units walk to `target`; units that cannot reach it ignore the command.
     Move {
@@ -85,6 +96,12 @@ pub enum Rejection {
     /// The unit cannot gather from the target: it is no gatherer, or the target
     /// has no resource it can gather.
     CannotGather(UnitId),
+    /// The unit cannot build that type.
+    CannotBuild(UnitId),
+    /// The footprint is off the map, impassable or occupied.
+    CannotBuildThere,
+    /// The player has too few resources.
+    CannotAfford,
 }
 
 impl fmt::Display for Rejection {
@@ -93,6 +110,9 @@ impl fmt::Display for Rejection {
             Rejection::UnknownUnit(_) => write!(f, "that unit no longer exists"),
             Rejection::NotOwner(_) => write!(f, "that unit is not yours"),
             Rejection::CannotGather(_) => write!(f, "cannot gather that"),
+            Rejection::CannotBuild(_) => write!(f, "cannot build that"),
+            Rejection::CannotBuildThere => write!(f, "cannot build there"),
+            Rejection::CannotAfford => write!(f, "not enough resources"),
         }
     }
 }

@@ -1,7 +1,7 @@
 //! Units: the movable things players own.
 
 use oar_core::{Fixed, Hasher, Phys2, StateHash};
-use oar_data::{ResourceKind, UnitTypeId};
+use oar_data::{GameData, ResourceKind, UnitTypeId};
 use serde::{Deserialize, Serialize};
 
 use crate::command::PlayerId;
@@ -25,6 +25,8 @@ pub struct Unit {
     pub supply_left: Option<u32>,
     /// Resource a gatherer carries.
     pub carrying: Option<(ResourceKind, Fixed)>,
+    /// Seconds of construction done on a foundation; `None` once complete.
+    pub construction: Option<Fixed>,
     pub(crate) task: Task,
     pub(crate) path: Vec<Phys2>,
 }
@@ -46,9 +48,40 @@ pub enum Task {
         /// The site to return to.
         site: UnitId,
     },
+    /// Walking to or constructing a foundation.
+    Build {
+        /// The foundation.
+        site: UnitId,
+    },
 }
 
 impl Unit {
+    /// A complete, idle unit as it starts or appears.
+    pub(crate) fn new(
+        id: UnitId,
+        owner: Option<PlayerId>,
+        unit_type: UnitTypeId,
+        pos: Phys2,
+        data: &GameData,
+    ) -> Unit {
+        Unit {
+            id,
+            owner,
+            unit_type,
+            pos,
+            supply_left: data.unit_type(unit_type).supply.map(|s| s.amount),
+            carrying: None,
+            construction: None,
+            task: Task::Idle,
+            path: Vec::new(),
+        }
+    }
+
+    /// Whether construction is finished; units that are not built are always complete.
+    pub fn is_complete(&self) -> bool {
+        self.construction.is_none()
+    }
+
     /// Whether the unit is walking somewhere.
     pub fn is_moving(&self) -> bool {
         !self.path.is_empty()
@@ -78,6 +111,7 @@ impl StateHash for Unit {
         self.unit_type.hash_state(h);
         self.pos.hash_state(h);
         self.supply_left.hash_state(h);
+        self.construction.hash_state(h);
         self.carrying
             .map(|(k, a)| (k.index() as u8, a))
             .hash_state(h);
@@ -86,6 +120,7 @@ impl StateHash for Unit {
             Task::Move => (1, None),
             Task::Gather { site } => (2, Some(site)),
             Task::Deliver { site } => (3, Some(site)),
+            Task::Build { site } => (4, Some(site)),
         };
         tag.hash_state(h);
         site.hash_state(h);

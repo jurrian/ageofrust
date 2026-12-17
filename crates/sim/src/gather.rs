@@ -31,19 +31,6 @@ impl Sim {
         }
     }
 
-    /// Acts on unit `i`'s task once it has arrived where the task needs it.
-    pub(crate) fn act(&mut self, i: usize) {
-        match self.units[i].task {
-            Task::Idle => {}
-            Task::Move => self.units[i].task = Task::Idle,
-            Task::Gather { site } => match self.index_of(site) {
-                Some(j) => self.gather_from(i, j),
-                None => self.units[i].task = Task::Idle,
-            },
-            Task::Deliver { site } => self.deposit(i, site),
-        }
-    }
-
     /// Removes sites without resources left; their gatherers move on.
     pub(crate) fn remove_exhausted_sites(&mut self) {
         let exhausted: Vec<(UnitId, ResourceKind)> = self
@@ -76,7 +63,7 @@ impl Sim {
     }
 
     /// One tick of gathering by unit `i` from site `j`.
-    fn gather_from(&mut self, i: usize, j: usize) {
+    pub(crate) fn gather_from(&mut self, i: usize, j: usize) {
         let site = self.units[j].id;
         let kind = self
             .data
@@ -128,7 +115,9 @@ impl Sim {
             .units
             .iter()
             .filter(|u| {
-                u.owner == owner && self.data.unit_type(u.unit_type).dropsite.contains(&kind)
+                u.owner == owner
+                    && u.is_complete()
+                    && self.data.unit_type(u.unit_type).dropsite.contains(&kind)
             })
             .map(|u| (distance_squared(from, u.pos), u.id))
             .collect();
@@ -144,7 +133,7 @@ impl Sim {
     }
 
     /// Unit `i` has arrived at a dropsite: deposits its load and returns to work.
-    fn deposit(&mut self, i: usize, site: UnitId) {
+    pub(crate) fn deposit(&mut self, i: usize, site: UnitId) {
         let unit = &mut self.units[i];
         let (kind, amount) = unit
             .carrying
@@ -191,7 +180,7 @@ impl Sim {
     }
 
     /// Path from `from` to a free tile next to `target`'s footprint.
-    fn path_next_to_unit(&self, from: Phys2, target: UnitId) -> Option<Vec<Phys2>> {
+    pub(crate) fn path_next_to_unit(&self, from: Phys2, target: UnitId) -> Option<Vec<Phys2>> {
         let t = self.unit(target)?;
         let size = self.data.unit_type(t.unit_type).footprint.unwrap_or(1);
         find_path_next_to(&self.grid(), from, (t.pos.tile(), size))

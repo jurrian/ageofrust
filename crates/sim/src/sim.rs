@@ -93,6 +93,8 @@ pub struct Sim {
     pub(crate) rejections: Vec<Rejected>,
     map: Map,
     pub(crate) units: Vec<Unit>,
+    /// ID of the next unit to appear; IDs are never reused.
+    next_id: u32,
     /// Tiles covered by unit footprints, row-major as [`Map::index`].
     blocked: Vec<bool>,
 }
@@ -121,16 +123,14 @@ impl Sim {
             if map.get(start.pos.tile()).is_none() {
                 return Err(SetupError::OffMap { index });
             }
-            units.push(Unit {
-                id: UnitId(u32::try_from(index).expect("fewer than 2^32 start units")),
-                owner: start.owner,
-                unit_type: start.unit_type,
-                pos: start.pos,
-                supply_left: data.unit_type(start.unit_type).supply.map(|s| s.amount),
-                carrying: None,
-                task: Task::Idle,
-                path: Vec::new(),
-            });
+            let id = UnitId(u32::try_from(index).expect("fewer than 2^32 start units"));
+            units.push(Unit::new(
+                id,
+                start.owner,
+                start.unit_type,
+                start.pos,
+                &data,
+            ));
         }
 
         let mut sim = Sim {
@@ -141,6 +141,7 @@ impl Sim {
             stockpiles: vec![setup.resources; usize::from(setup.players)],
             rejections: Vec::new(),
             map: setup.map.clone(),
+            next_id: u32::try_from(units.len()).expect("fewer than 2^32 start units"),
             units,
             blocked: Vec::new(),
         };
@@ -207,6 +208,35 @@ impl Sim {
         self.stockpiles[usize::from(player.0)]
     }
 
+    /// Adds a complete, idle unit with the next ID; returns its index in [`Sim::units`].
+    pub(crate) fn spawn(
+        &mut self,
+        owner: Option<PlayerId>,
+        unit_type: UnitTypeId,
+        pos: Phys2,
+    ) -> usize {
+        let id = UnitId(self.next_id);
+        self.next_id = self
+            .next_id
+            .checked_add(1)
+            .expect("fewer than 2^32 units per game");
+        self.units
+            .push(Unit::new(id, owner, unit_type, pos, &self.data));
+        self.units.len() - 1
+    }
+
+    /// Takes `cost` from a player's stockpile if it suffices.
+    pub(crate) fn pay(&mut self, player: PlayerId, cost: [u32; 4]) -> bool {
+        let stock = &mut self.stockpiles[usize::from(player.0)];
+        if stock.iter().zip(cost).any(|(&have, need)| have < need) {
+            return false;
+        }
+        for (have, need) in stock.iter_mut().zip(cost) {
+            *have -= need;
+        }
+        true
+    }
+
     /// Position of a unit in [`Sim::units`].
     pub(crate) fn index_of(&self, id: UnitId) -> Option<usize> {
         self.units.binary_search_by_key(&id, |u| u.id).ok()
@@ -257,6 +287,7 @@ impl Sim {
             .collect::<Vec<u32>>()
             .hash_state(&mut h);
         self.units.hash_state(&mut h);
+        self.next_id.hash_state(&mut h);
         h.finish()
     }
 
@@ -274,7 +305,7 @@ impl Sim {
     }
 
     /// The unit with this ID if `player` owns it; records a rejection otherwise.
-    fn owned(&mut self, player: PlayerId, id: UnitId) -> Option<usize> {
+    pub(crate) fn owned(&mut self, player: PlayerId, id: UnitId) -> Option<usize> {
         let reason = match self.index_of(id) {
             Some(i) if self.units[i].owner == Some(player) => return Some(i),
             Some(_) => Rejection::NotOwner(id),
@@ -299,6 +330,11 @@ impl Sim {
                     }
                 }
             }
+            CommandPayload::Build {
+                units,
+                unit_type,
+                at,
+            } => self.place(player, units, *unit_type, *at),
             CommandPayload::Gather { units, target } => {
                 let Some(site) = self.unit(*target) else {
                     let reason = Rejection::UnknownUnit(*target);
@@ -338,6 +374,20 @@ impl Sim {
             }
         }
         self.remove_exhausted_sites();
+    }
+
+    /// Acts on unit `i`'s task once it has arrived where the task needs it.
+    fn act(&mut self, i: usize) {
+        match self.units[i].task {
+            Task::Idle => {}
+            Task::Move => self.units[i].task = Task::Idle,
+            Task::Gather { site } => match self.index_of(site) {
+                Some(j) => self.gather_from(i, j),
+                None => self.units[i].task = Task::Idle,
+            },
+            Task::Deliver { site } => self.deposit(i, site),
+            Task::Build { site } => self.construct(i, site),
+        }
     }
 
     /// Moves a unit one tick along its path.
