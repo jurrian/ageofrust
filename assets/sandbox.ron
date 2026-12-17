@@ -1,0 +1,15 @@
+// Hand-written content for the sandbox, until converted AoE2 DE data exists.
+(
+    terrains: [
+        (name: "grass", cost: Some(1), color: (96, 140, 56)),
+        (name: "dirt", cost: Some(1), color: (150, 120, 70)),
+        (name: "forest", cost: None, color: (34, 80, 34)),
+        (name: "shallows", cost: Some(3), color: (90, 150, 170)),
+        (name: "water", cost: None, color: (40, 80, 150)),
+    ],
+    unit_types: [
+        (name: "villager", hp: 25, speed: 0.8, radius: 0.2),
+        (name: "militia", hp: 40, speed: 0.9, radius: 0.2),
+        (name: "scout", hp: 45, speed: 1.2, radius: 0.3),
+    ],
+)
