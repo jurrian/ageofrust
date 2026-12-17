@@ -3,7 +3,7 @@
 use std::fmt;
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 /// A signed fixed-point number with 16 fractional bits (Q47.16), stored in an `i64`.
 ///
@@ -11,10 +11,9 @@ use serde::{Deserialize, Serialize};
 /// because integer arithmetic gives identical results on every platform.
 /// Multiplication and division round toward negative infinity.
 /// Any overflow or division by zero panics.
-#[derive(
-    Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default, Serialize, Deserialize,
-)]
-#[serde(transparent)]
+///
+/// In data files it is written as a plain number (`0.8`), read exactly and rounded down.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
 pub struct Fixed(i64);
 
 impl Fixed {
@@ -68,6 +67,50 @@ impl Fixed {
         // sqrt(raw / 2^16) * 2^16 == sqrt(raw * 2^16)
         let root = ((self.0 as u128) << Self::FRAC_BITS).isqrt();
         Fixed::from_wide(root as i128)
+    }
+
+    /// Converts an IEEE 754 double, given as its bits, exactly and rounded down.
+    ///
+    /// Integer-only, so the result is identical on every platform.
+    ///
+    /// # Panics
+    /// If the value is not finite or does not fit.
+    pub fn from_f64_bits(bits: u64) -> Fixed {
+        Fixed::try_from_f64_bits(bits).expect("f64 value does not fit Fixed")
+    }
+
+    fn try_from_f64_bits(bits: u64) -> Option<Fixed> {
+        let negative = bits >> 63 == 1;
+        let exp = i32::try_from((bits >> 52) & 0x7ff).ok()?;
+        let frac = bits & ((1 << 52) - 1);
+        if exp == 0x7ff {
+            return None;
+        }
+
+        // value = mantissa * 2^(exp - 1075), so raw = mantissa * 2^(exp - 1075 + 16).
+        let (mantissa, shift) = if exp == 0 {
+            (frac, -1074 + 16)
+        } else {
+            (frac | (1 << 52), exp - 1075 + 16)
+        };
+        let mantissa = i128::from(mantissa);
+        let raw = if shift >= 0 {
+            let magnitude = mantissa.checked_shl(u32::try_from(shift).ok()?)?;
+            if magnitude >> shift != mantissa {
+                return None;
+            }
+            if negative { -magnitude } else { magnitude }
+        } else {
+            let k = shift.unsigned_abs();
+            let floor = if k >= 127 { 0 } else { mantissa >> k };
+            let exact = mantissa == 0 || (k < 127 && floor << k == mantissa);
+            match (negative, exact) {
+                (false, _) => floor,
+                (true, true) => -floor,
+                (true, false) => -floor - 1,
+            }
+        };
+        i64::try_from(raw).ok().map(Fixed)
     }
 
     fn from_wide(v: i128) -> Fixed {
@@ -151,6 +194,54 @@ impl MulAssign for Fixed {
 impl DivAssign for Fixed {
     fn div_assign(&mut self, rhs: Fixed) {
         *self = *self / rhs;
+    }
+}
+
+impl Serialize for Fixed {
+    #[allow(
+        clippy::float_arithmetic,
+        clippy::cast_precision_loss,
+        reason = "exact: the value fits the f64 mantissa and the divisor is a power of two"
+    )]
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        if self.0.unsigned_abs() >= 1 << 53 {
+            return Err(serde::ser::Error::custom(format!(
+                "{self} cannot be written exactly"
+            )));
+        }
+        s.serialize_f64(self.0 as f64 / f64::from(1u32 << Self::FRAC_BITS))
+    }
+}
+
+impl<'de> Deserialize<'de> for Fixed {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Fixed, D::Error> {
+        struct Visitor;
+
+        impl de::Visitor<'_> for Visitor {
+            type Value = Fixed;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a number")
+            }
+
+            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Fixed, E> {
+                v.checked_mul(1 << Fixed::FRAC_BITS)
+                    .map(Fixed)
+                    .ok_or_else(|| E::custom(format!("{v} is out of range")))
+            }
+
+            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Fixed, E> {
+                let v = i64::try_from(v).map_err(|_| E::custom(format!("{v} is out of range")))?;
+                self.visit_i64(v)
+            }
+
+            fn visit_f64<E: de::Error>(self, v: f64) -> Result<Fixed, E> {
+                Fixed::try_from_f64_bits(v.to_bits())
+                    .ok_or_else(|| E::custom(format!("{v} is out of range")))
+            }
+        }
+
+        d.deserialize_any(Visitor)
     }
 }
 
@@ -306,8 +397,50 @@ mod tests {
     }
 
     #[test]
-    fn ron_round_trip_uses_raw_value() {
-        assert_eq!(ron::to_string(&Fixed::ONE).unwrap(), "65536");
-        assert_eq!(ron::from_str::<Fixed>("65536").unwrap(), Fixed::ONE);
+    fn ron_reads_plain_numbers_rounding_down() {
+        assert_eq!(ron::from_str::<Fixed>("0.8").unwrap().raw(), 52428);
+        assert_eq!(ron::from_str::<Fixed>("-0.8").unwrap().raw(), -52429);
+        assert_eq!(ron::from_str::<Fixed>("3").unwrap(), Fixed::from_int(3));
+        assert_eq!(ron::from_str::<Fixed>("-3").unwrap(), Fixed::from_int(-3));
+        assert_eq!(
+            ron::from_str::<Fixed>("1.25").unwrap(),
+            Fixed::from_ratio(5, 4)
+        );
+        assert_eq!(ron::from_str::<Fixed>("1e-300").unwrap(), Fixed::ZERO);
+        assert_eq!(
+            ron::from_str::<Fixed>("-1e-300").unwrap(),
+            Fixed::from_raw(-1)
+        );
+    }
+
+    #[test]
+    fn ron_rejects_out_of_range_numbers() {
+        assert!(ron::from_str::<Fixed>("1e300").is_err());
+        assert!(ron::from_str::<Fixed>("inf").is_err());
+    }
+
+    #[test]
+    fn ron_writes_exact_values() {
+        assert_eq!(ron::to_string(&Fixed::from_ratio(5, 4)).unwrap(), "1.25");
+        for raw in [1, -1, 52428, -52429, 1 << 40] {
+            let f = Fixed::from_raw(raw);
+            assert_eq!(
+                ron::from_str::<Fixed>(&ron::to_string(&f).unwrap()).unwrap(),
+                f
+            );
+        }
+    }
+
+    #[test]
+    fn f64_bits_decoding() {
+        assert_eq!(
+            Fixed::from_f64_bits(0.5f64.to_bits()),
+            Fixed::from_ratio(1, 2)
+        );
+        assert_eq!(Fixed::from_f64_bits((-0.0f64).to_bits()), Fixed::ZERO);
+        assert_eq!(
+            Fixed::from_f64_bits(1024.0f64.to_bits()),
+            Fixed::from_int(1024)
+        );
     }
 }
