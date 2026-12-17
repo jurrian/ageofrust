@@ -1,0 +1,154 @@
+//! The messages peers exchange, and their wire format.
+//!
+//! Messages travel as RON text: at 20 tick messages per second per player
+//! the size does not matter, and readable messages help debugging. Only
+//! [`encode`] and [`decode`] know the format.
+
+use std::fmt;
+
+use oar_core::Checksum;
+use oar_sim::{CommandPayload, GameSetup, PlayerId, Tick};
+use serde::{Deserialize, Serialize};
+
+/// Version of the messages and their meaning; peers must match exactly.
+pub const PROTOCOL_VERSION: u32 = 1;
+
+/// A message between peers.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Message {
+    /// A client asks the host to join.
+    Hello {
+        /// The client's [`PROTOCOL_VERSION`].
+        version: u32,
+        /// Checksum of the client's game data.
+        data: Checksum,
+        /// The player's display name.
+        name: String,
+    },
+    /// The host accepts a client.
+    Welcome {
+        /// The client's player slot.
+        player: PlayerId,
+        /// The game to play.
+        setup: GameSetup,
+        /// Input delay in ticks.
+        delay: u64,
+    },
+    /// The host refuses a client.
+    Reject {
+        /// Why, for the player to read.
+        reason: String,
+    },
+    /// The host starts the game.
+    Start,
+    /// One player's input for one tick.
+    Tick(TickInput),
+}
+
+/// One player's commands for one tick, sent for every tick, empty or not.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct TickInput {
+    /// The tick the commands execute on.
+    pub tick: Tick,
+    /// The sending player.
+    pub player: PlayerId,
+    /// The commands, in the order the player gave them.
+    pub commands: Vec<CommandPayload>,
+    /// The sender's state checksum after an earlier checkpoint tick, if one is due.
+    pub checksum: Option<(Tick, Checksum)>,
+}
+
+/// What went wrong between peers; every one ends the game.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum NetError {
+    /// A message could not be decoded.
+    Malformed(String),
+}
+
+impl fmt::Display for NetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NetError::Malformed(e) => write!(f, "malformed message: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for NetError {}
+
+/// Encodes a message for the wire.
+pub fn encode(message: &Message) -> String {
+    ron::to_string(message).expect("messages always serialize")
+}
+
+/// Decodes a message from the wire.
+pub fn decode(text: &str) -> Result<Message, NetError> {
+    ron::from_str(text).map_err(|e| NetError::Malformed(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use oar_core::{Checksum, Phys2, Tile};
+    use oar_data::{CivId, TerrainId, UnitTypeId};
+    use oar_sim::{CommandPayload, GameSetup, Map, PlayerId, StartUnit, UnitId};
+
+    use super::{Message, NetError, PROTOCOL_VERSION, TickInput, decode, encode};
+
+    fn setup() -> GameSetup {
+        GameSetup {
+            seed: 1,
+            players: 2,
+            resources: [200; 4],
+            civs: vec![CivId(0), CivId(1)],
+            map: Map::new(8, 8, TerrainId(0)),
+            units: vec![StartUnit {
+                owner: Some(PlayerId(1)),
+                unit_type: UnitTypeId(0),
+                pos: Tile::new(2, 3).center(),
+            }],
+        }
+    }
+
+    #[test]
+    fn every_message_round_trips() {
+        let tick = TickInput {
+            tick: 42,
+            player: PlayerId(1),
+            commands: vec![
+                CommandPayload::Move {
+                    units: vec![UnitId(3)],
+                    target: Phys2::default(),
+                },
+                CommandPayload::Resign,
+            ],
+            checksum: Some((39, Checksum(0xdead_beef))),
+        };
+        for message in [
+            Message::Hello {
+                version: PROTOCOL_VERSION,
+                data: Checksum(7),
+                name: "ana".into(),
+            },
+            Message::Welcome {
+                player: PlayerId(1),
+                setup: setup(),
+                delay: 4,
+            },
+            Message::Reject {
+                reason: "full".into(),
+            },
+            Message::Start,
+            Message::Tick(tick),
+        ] {
+            assert_eq!(decode(&encode(&message)).unwrap(), message);
+        }
+    }
+
+    #[test]
+    fn garbage_is_malformed() {
+        assert!(matches!(
+            decode("Tick((tick: banana))"),
+            Err(NetError::Malformed(_))
+        ));
+        assert!(matches!(decode(""), Err(NetError::Malformed(_))));
+    }
+}

@@ -11,5 +11,6 @@ license = "GPL-3.0-or-later"
 oar-core = { path = "crates/core" }
 oar-sim = { path = "crates/sim" }
 oar-data = { path = "crates/data" }
+oar-net = { path = "crates/net" }
 serde = { version = "1", features = ["derive"] }
 ron = "0.12"

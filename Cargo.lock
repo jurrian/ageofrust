@@ -3221,6 +3221,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oar-net"
+version = "0.1.0"
+dependencies = [
+ "oar-core",
+ "oar-data",
+ "oar-sim",
+ "ron",
+ "serde",
+]
+
+[[package]]
 name = "oar-sim"
 version = "0.1.0"
 dependencies = [
