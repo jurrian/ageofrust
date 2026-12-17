@@ -70,7 +70,7 @@ pub fn setup(data: &GameData) -> GameSetup {
     GameSetup {
         seed: 1,
         players: 2,
-        resources: [0; 4],
+        resources: [200; 4],
         map,
         units,
     }
@@ -115,6 +115,34 @@ mod tests {
         }
         let stockpile = sim.stockpile(super::LOCAL_PLAYER);
         assert!(stockpile.iter().all(|&n| n > 0), "{stockpile:?}");
+    }
+
+    #[test]
+    fn villagers_can_build_a_house_in_the_sandbox() {
+        let data =
+            Arc::new(GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap());
+        let mut sim = Sim::new(data.clone(), &super::setup(&data)).unwrap();
+        let house = data.unit_type_id("house").unwrap();
+        let build = Command {
+            tick: 0,
+            player: super::LOCAL_PLAYER,
+            payload: CommandPayload::Build {
+                units: vec![UnitId(1), UnitId(2)],
+                unit_type: house,
+                at: oar_core::Tile::new(10, 3),
+            },
+        };
+        sim.step(&[build]).unwrap();
+        assert!(sim.rejections().is_empty(), "{:?}", sim.rejections());
+        for _ in 0..1000 {
+            sim.step(&[]).unwrap();
+        }
+        assert!(
+            sim.units()
+                .iter()
+                .any(|u| u.unit_type == house && u.is_complete())
+        );
+        assert_eq!(sim.population(super::LOCAL_PLAYER).1, 10);
     }
 
     #[test]

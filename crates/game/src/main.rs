@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use oar_core::{Fixed, Phys2};
-use oar_data::{GameData, ResourceKind};
+use oar_data::{GameData, ResourceKind, UnitTypeId};
 use oar_sim::{Command, CommandPayload, Sim, TICKS_PER_SECOND, Unit, UnitId};
 
 /// Most ticks simulated in one frame, so a stall cannot snowball.
@@ -42,15 +42,20 @@ fn main() -> AppExit {
             accumulator: Duration::ZERO,
             pending: Vec::new(),
             selected: BTreeSet::new(),
+            placing: None,
+            feedback: None,
         })
         .add_systems(Startup, spawn_world)
         .add_systems(
             Update,
             (
                 input::camera,
+                input::hotkeys,
                 input::select,
+                input::place,
                 input::order,
                 advance_simulation,
+                sync_views,
                 draw_units,
                 draw_selection,
                 draw_resources,
@@ -80,15 +85,22 @@ pub struct Game {
     pub pending: Vec<CommandPayload>,
     /// The local player's selected units.
     pub selected: BTreeSet<UnitId>,
+    /// The building type being placed, if any.
+    pub placing: Option<UnitTypeId>,
+    /// The latest refusal of a local order, and the real time it is still shown.
+    feedback: Option<(String, Duration)>,
 }
+
+/// How long the reason for a refused order stays on screen.
+const FEEDBACK_TIME: Duration = Duration::from_secs(3);
 
 fn positions(sim: &Sim) -> BTreeMap<UnitId, Phys2> {
     sim.units().iter().map(|u| (u.id, u.pos)).collect()
 }
 
-/// Draws a unit of the simulation.
+/// Draws a unit of the simulation; remembers whether it was drawn complete.
 #[derive(Component)]
-struct UnitView(UnitId);
+struct UnitView(UnitId, bool);
 
 /// The local player's stockpile display.
 #[derive(Component)]
@@ -112,7 +124,8 @@ fn unit_color(sim: &Sim, unit: &Unit) -> Color {
         (Some(ResourceKind::Wood), _) => Color::srgb(0.05, 0.3, 0.08),
         (Some(ResourceKind::Gold), _) => Color::srgb(0.95, 0.8, 0.1),
         (Some(ResourceKind::Stone), _) => Color::srgb(0.6, 0.6, 0.6),
-        (None, Some(p)) => PLAYER_COLORS[usize::from(p.0)],
+        (None, Some(p)) if unit.is_complete() => PLAYER_COLORS[usize::from(p.0)],
+        (None, Some(p)) => PLAYER_COLORS[usize::from(p.0)].with_alpha(0.35),
         (None, None) => GAIA_COLOR,
     }
 }
@@ -149,30 +162,6 @@ fn spawn_world(
         }
     }
 
-    for unit in sim.units() {
-        let unit_type = sim.data().unit_type(unit.unit_type);
-        let shape = match unit_type.footprint {
-            Some(size) => {
-                // Slightly smaller than the footprint, so neighbouring trees stay distinguishable.
-                let size = f32::from(size) * 0.8;
-                meshes.add(Rhombus::new(size * view::TILE_W, size * view::TILE_H))
-            }
-            None => {
-                let radius = unit_type.radius.to_f32();
-                meshes.add(Ellipse::new(
-                    radius * view::TILE_W / 2.0,
-                    radius * view::TILE_H / 2.0,
-                ))
-            }
-        };
-        commands.spawn((
-            UnitView(unit.id),
-            Mesh2d(shape),
-            MeshMaterial2d(materials.add(unit_color(sim, unit))),
-            Transform::default(),
-        ));
-    }
-
     commands.spawn((
         ResourceBar,
         Text::new(""),
@@ -202,12 +191,72 @@ fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>) {
                 payload,
             })
             .collect();
-        game.sim.step(&commands).expect("local orders are valid");
+        game.sim
+            .step(&commands)
+            .expect("local orders are well-formed");
+        if let Some(r) = game
+            .sim
+            .rejections()
+            .iter()
+            .find(|r| r.player == sandbox::LOCAL_PLAYER)
+        {
+            game.feedback = Some((r.reason.to_string(), FEEDBACK_TIME));
+        }
         game.accumulator -= tick;
         steps += 1;
     }
     if steps == MAX_TICKS_PER_FRAME {
         game.accumulator = Duration::ZERO;
+    }
+    if let Some((_, left)) = &mut game.feedback {
+        *left = left.saturating_sub(time.delta());
+        if left.is_zero() {
+            game.feedback = None;
+        }
+    }
+}
+
+/// Spawns views for units without one and redraws foundations once they are complete.
+fn sync_views(
+    mut commands: Commands,
+    game: Res<Game>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
+    mut views: Query<(&mut UnitView, &mut MeshMaterial2d<ColorMaterial>)>,
+) {
+    let sim = &game.sim;
+    let mut drawn = BTreeSet::new();
+    for (mut view, mut material) in &mut views {
+        drawn.insert(view.0);
+        if let Some(unit) = sim.unit(view.0)
+            && unit.is_complete() != view.1
+        {
+            view.1 = unit.is_complete();
+            material.0 = materials.add(unit_color(sim, unit));
+        }
+    }
+    for unit in sim.units().iter().filter(|u| !drawn.contains(&u.id)) {
+        let unit_type = sim.data().unit_type(unit.unit_type);
+        let shape = match unit_type.footprint {
+            Some(size) => {
+                // Slightly smaller than the footprint, so neighbouring trees stay distinguishable.
+                let size = f32::from(size) * 0.8;
+                meshes.add(Rhombus::new(size * view::TILE_W, size * view::TILE_H))
+            }
+            None => {
+                let radius = unit_type.radius.to_f32();
+                meshes.add(Ellipse::new(
+                    radius * view::TILE_W / 2.0,
+                    radius * view::TILE_H / 2.0,
+                ))
+            }
+        };
+        commands.spawn((
+            UnitView(unit.id, unit.is_complete()),
+            Mesh2d(shape),
+            MeshMaterial2d(materials.add(unit_color(sim, unit))),
+            Transform::from_translation(Vec3::new(0.0, 0.0, -10.0)),
+        ));
     }
 }
 
@@ -261,8 +310,17 @@ fn draw_resources(game: Res<Game>, mut bar: Single<&mut Text, With<ResourceBar>>
         .filter(|u| u.owner == Some(sandbox::LOCAL_PLAYER))
         .filter_map(|u| u.carrying.map(|(_, a)| a))
         .fold(Fixed::ZERO, |sum, a| sum + a);
-    bar.0 = format!(
-        "Food {food}   Wood {wood}   Gold {gold}   Stone {stone}      (carried {})",
+    let (used, space) = game.sim.population(sandbox::LOCAL_PLAYER);
+    let mut text = format!(
+        "Food {food}   Wood {wood}   Gold {gold}   Stone {stone}   Pop {used}/{space}      (carried {})\n\
+         H house, B barracks, T town centre (villagers); V villager, M militia (buildings)",
         carrying.raw() >> Fixed::FRAC_BITS
     );
+    if let Some(name) = game.placing.map(|t| &game.sim.data().unit_type(t).name) {
+        text += &format!("\nPlacing {name}: left click to build, right click or Esc to cancel");
+    }
+    if let Some((reason, _)) = &game.feedback {
+        text += &format!("\n{reason}");
+    }
+    bar.0 = text;
 }

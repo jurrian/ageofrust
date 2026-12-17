@@ -5,7 +5,8 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use std::collections::BTreeSet;
 
-use oar_core::Phys2;
+use oar_core::{Phys2, Tile};
+use oar_data::UnitTypeId;
 use oar_sim::grid::footprint_tiles;
 use oar_sim::{CommandPayload, Sim, UnitId};
 
@@ -64,6 +65,9 @@ pub fn select(
     mut game: ResMut<Game>,
     mut gizmos: Gizmos,
 ) {
+    if game.placing.is_some() {
+        return;
+    }
     let Some(pos) = cursor.world() else {
         return;
     };
@@ -110,7 +114,10 @@ pub fn select(
 /// Right click on a resource site sends the selected gatherers there and the
 /// other selected units next to it; elsewhere it orders a move.
 pub fn order(buttons: Res<ButtonInput<MouseButton>>, cursor: Cursor, mut game: ResMut<Game>) {
-    if !buttons.just_pressed(MouseButton::Right) || game.selected.is_empty() {
+    if !buttons.just_pressed(MouseButton::Right)
+        || game.selected.is_empty()
+        || game.placing.is_some()
+    {
         return;
     }
     let Some(pos) = cursor.world() else {
@@ -167,6 +174,122 @@ fn split_gatherers(
     })
 }
 
+/// Keys for buildings to place with the selected villagers.
+const BUILD_KEYS: [(KeyCode, &str); 3] = [
+    (KeyCode::KeyH, "house"),
+    (KeyCode::KeyB, "barracks"),
+    (KeyCode::KeyT, "town_center"),
+];
+
+/// Keys for units to train in the selected buildings.
+const TRAIN_KEYS: [(KeyCode, &str); 2] = [(KeyCode::KeyV, "villager"), (KeyCode::KeyM, "militia")];
+
+/// Build keys enter placement for the selected builders; train keys queue a unit
+/// in every selected building that trains it.
+pub fn hotkeys(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
+    let game = &mut *game;
+    let data = game.sim.data().clone();
+    for (key, name) in BUILD_KEYS {
+        let unit_type = data.unit_type_id(name).expect("sandbox data has the type");
+        if keys.just_pressed(key)
+            && !able_to(&game.sim, &game.selected, Ability::Build(unit_type)).is_empty()
+        {
+            game.placing = Some(unit_type);
+        }
+    }
+    for (key, name) in TRAIN_KEYS {
+        let unit_type = data.unit_type_id(name).expect("sandbox data has the type");
+        if keys.just_pressed(key) {
+            for building in able_to(&game.sim, &game.selected, Ability::Train(unit_type)) {
+                game.pending.push(CommandPayload::Train {
+                    building,
+                    unit_type,
+                });
+            }
+        }
+    }
+    if keys.just_pressed(KeyCode::Escape) {
+        game.placing = None;
+    }
+}
+
+/// While placing, shows the footprint under the cursor (green where it fits);
+/// left click orders the selected builders to build there, right click cancels.
+pub fn place(
+    buttons: Res<ButtonInput<MouseButton>>,
+    cursor: Cursor,
+    mut game: ResMut<Game>,
+    mut gizmos: Gizmos,
+) {
+    let Some(unit_type) = game.placing else {
+        return;
+    };
+    if buttons.just_pressed(MouseButton::Right) {
+        game.placing = None;
+        return;
+    }
+    let Some(pos) = cursor.world() else {
+        return;
+    };
+    let size = game
+        .sim
+        .data()
+        .unit_type(unit_type)
+        .footprint
+        .expect("buildings have a footprint");
+    let at = placement_anchor(view::phys_of(pos).tile(), size);
+    let color = if game.sim.can_place(unit_type, at) {
+        Color::srgb(0.2, 0.9, 0.3)
+    } else {
+        Color::srgb(0.9, 0.2, 0.2)
+    };
+    for t in footprint_tiles(at, size) {
+        let corners = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]
+            .map(|(ne, se)| view::phys_to_screen((t.ne + ne) as f32, (t.se + se) as f32));
+        gizmos.linestrip_2d(corners, color);
+    }
+    if buttons.just_pressed(MouseButton::Left) {
+        let units = able_to(&game.sim, &game.selected, Ability::Build(unit_type));
+        game.pending.push(CommandPayload::Build {
+            units,
+            unit_type,
+            at,
+        });
+        game.placing = None;
+    }
+}
+
+/// The west-corner tile that centres a footprint of `size` on `cursor`.
+pub fn placement_anchor(cursor: Tile, size: u8) -> Tile {
+    let back = i32::from(size.saturating_sub(1) / 2);
+    Tile::new(cursor.ne - back, cursor.se - back)
+}
+
+/// Something a selected unit may be able to do.
+#[derive(Clone, Copy)]
+pub enum Ability {
+    /// Build this type.
+    Build(UnitTypeId),
+    /// Train this type (complete buildings only).
+    Train(UnitTypeId),
+}
+
+/// The units of `selected` that can do `ability`.
+pub fn able_to(sim: &Sim, selected: &BTreeSet<UnitId>, ability: Ability) -> Vec<UnitId> {
+    selected
+        .iter()
+        .filter_map(|&id| sim.unit(id))
+        .filter(|u| {
+            let t = sim.data().unit_type(u.unit_type);
+            match ability {
+                Ability::Build(b) => t.build_ids.contains(&b),
+                Ability::Train(b) => u.is_complete() && t.train_ids.contains(&b),
+            }
+        })
+        .map(|u| u.id)
+        .collect()
+}
+
 /// The mouse cursor in world coordinates.
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct Cursor<'w, 's> {
@@ -193,7 +316,7 @@ mod tests {
     use oar_data::GameData;
     use oar_sim::{Sim, UnitId};
 
-    use super::{pick_target, split_gatherers};
+    use super::{Ability, able_to, pick_target, placement_anchor, split_gatherers};
     use crate::sandbox;
 
     fn sim() -> Sim {
@@ -216,6 +339,44 @@ mod tests {
         let tree = named(&sim, "tree");
         assert_eq!(pick_target(&sim, sim.unit(tree).unwrap().pos), Some(tree));
         assert_eq!(pick_target(&sim, Tile::new(0, 0).center()), None);
+    }
+
+    #[test]
+    fn placement_centres_the_footprint_on_the_cursor() {
+        assert_eq!(placement_anchor(Tile::new(10, 10), 1), Tile::new(10, 10));
+        assert_eq!(placement_anchor(Tile::new(10, 10), 2), Tile::new(10, 10));
+        assert_eq!(placement_anchor(Tile::new(10, 10), 3), Tile::new(9, 9));
+        assert_eq!(placement_anchor(Tile::new(10, 10), 4), Tile::new(9, 9));
+    }
+
+    #[test]
+    fn only_able_units_build_or_train() {
+        let sim = sim();
+        let house = sim.data().unit_type_id("house").unwrap();
+        let villager = sim.data().unit_type_id("villager").unwrap();
+        let selection: BTreeSet<_> = [
+            named(&sim, "villager"),
+            named(&sim, "scout"),
+            named(&sim, "town_center"),
+        ]
+        .into();
+        assert_eq!(
+            able_to(&sim, &selection, Ability::Build(house)),
+            vec![named(&sim, "villager")]
+        );
+        assert_eq!(
+            able_to(&sim, &selection, Ability::Train(villager)),
+            vec![named(&sim, "town_center")]
+        );
+    }
+
+    #[test]
+    fn houses_fit_on_open_grass_but_not_on_trees() {
+        let sim = sim();
+        let house = sim.data().unit_type_id("house").unwrap();
+        assert!(sim.can_place(house, Tile::new(20, 6)));
+        let tree = sim.unit(named(&sim, "tree")).unwrap().pos.tile();
+        assert!(!sim.can_place(house, tree));
     }
 
     #[test]
