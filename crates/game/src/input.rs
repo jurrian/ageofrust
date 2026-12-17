@@ -215,19 +215,29 @@ fn split_gatherers(
 }
 
 /// Keys for buildings to place with the selected villagers.
-const BUILD_KEYS: [(KeyCode, &str); 4] = [
+pub(crate) const BUILD_KEYS: [(KeyCode, &str); 5] = [
     (KeyCode::KeyH, "house"),
     (KeyCode::KeyB, "barracks"),
     (KeyCode::KeyT, "town_center"),
     (KeyCode::KeyR, "archery_range"),
+    (KeyCode::KeyK, "blacksmith"),
 ];
 
 /// Keys for units to train in the selected buildings.
-const TRAIN_KEYS: [(KeyCode, &str); 3] = [
+pub(crate) const TRAIN_KEYS: [(KeyCode, &str); 3] = [
     (KeyCode::KeyV, "villager"),
     (KeyCode::KeyM, "militia"),
     (KeyCode::KeyE, "archer"),
 ];
+
+/// The letter or digit printed on a key.
+pub fn key_name(key: KeyCode) -> String {
+    let name = format!("{key:?}");
+    name.strip_prefix("Key")
+        .or_else(|| name.strip_prefix("Digit"))
+        .unwrap_or(&name)
+        .to_string()
+}
 
 /// Build keys enter placement for the selected builders; train keys queue a unit
 /// in every selected building that trains it.

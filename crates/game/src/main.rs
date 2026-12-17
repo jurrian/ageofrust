@@ -1,6 +1,7 @@
 //! The game client: draws the simulation with Bevy and turns input into commands.
 
 mod fog;
+mod hud;
 mod input;
 mod minimap;
 mod net;
@@ -12,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use oar_core::{Fixed, Phys2};
+use oar_core::Phys2;
 use oar_data::{GameData, ResourceKind, UnitTypeId};
 use oar_net::{ClientLobby, DesyncReport, HostLobby, NetError, write_report};
 use oar_sim::{Command, CommandPayload, GameSetup, PlayerId, Sim, TICKS_PER_SECOND, Unit, UnitId};
@@ -75,7 +76,7 @@ fn main() -> AppExit {
             feedback: None,
         })
         .init_resource::<PointerOverUi>()
-        .add_systems(Startup, (spawn_world, minimap::spawn).chain())
+        .add_systems(Startup, (spawn_world, minimap::spawn, hud::spawn).chain())
         .add_systems(
             Update,
             (
@@ -95,7 +96,7 @@ fn main() -> AppExit {
                 draw_selection,
                 draw_health,
                 minimap::draw,
-                draw_resources,
+                hud::draw,
                 exit_at,
             )
                 .chain(),
@@ -197,11 +198,11 @@ pub struct Game {
     /// The game data.
     data: Arc<GameData>,
     /// How the game started, for desync reports.
-    setup: GameSetup,
+    pub(crate) setup: GameSetup,
     /// The local player.
     pub player: PlayerId,
     /// The connection to the other players.
-    net: Net,
+    pub(crate) net: Net,
     /// Whether the camera should move to the local player's units.
     recenter: bool,
     /// The tick the game stops at, if any.
@@ -223,7 +224,7 @@ pub struct Game {
     /// The building type being placed, if any.
     pub placing: Option<UnitTypeId>,
     /// The latest refusal of a local order, and the real time it is still shown.
-    feedback: Option<(String, Duration)>,
+    pub(crate) feedback: Option<(String, Duration)>,
 }
 
 /// How long the reason for a refused order stays on screen.
@@ -355,10 +356,6 @@ fn draw_fog(
 #[derive(Component)]
 struct UnitView(UnitId, bool);
 
-/// The local player's stockpile display.
-#[derive(Component)]
-struct ResourceBar;
-
 /// Offset from a unit's position (the centre of its anchor tile) to the centre of its footprint.
 fn footprint_offset(sim: &Sim, unit: &Unit) -> Vec2 {
     let size = sim.type_of(unit).footprint.map_or(1.0, f32::from);
@@ -418,17 +415,6 @@ fn spawn_world(
         }
     }
     commands.insert_resource(TerrainMaterials(terrain_materials));
-
-    commands.spawn((
-        ResourceBar,
-        Text::new(""),
-        Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(8.0),
-            left: Val::Px(12.0),
-            ..default()
-        },
-    ));
 }
 
 /// Runs as many fixed ticks as real time demands, applying pending orders on
@@ -650,76 +636,4 @@ fn draw_health(game: Res<Game>, views: Query<(&UnitView, &Transform)>, mut gizmo
             Color::srgb(0.2, 0.9, 0.2),
         );
     }
-}
-
-/// Shows the local player's stockpile.
-fn draw_resources(game: Res<Game>, mut bar: Single<&mut Text, With<ResourceBar>>) {
-    let [food, wood, gold, stone] = game.sim.stockpile(game.player);
-    let carrying: Fixed = game
-        .sim
-        .units()
-        .iter()
-        .filter(|u| u.owner == Some(game.player))
-        .filter_map(|u| u.carrying.map(|(_, a)| a))
-        .fold(Fixed::ZERO, |sum, a| sum + a);
-    let (used, space) = game.sim.population(game.player);
-    let mut text = format!(
-        "Food {food}   Wood {wood}   Gold {gold}   Stone {stone}   Pop {used}/{space}      (carried {})\n\
-         H house, B barracks, T town centre, R archery range (villagers); V villager, M militia, E archer (buildings)",
-        carrying.raw() >> Fixed::FRAC_BITS
-    );
-    let age = match game.sim.data().tech_id("feudal_age") {
-        Some(feudal) if game.sim.has_researched(game.player, feudal) => "Feudal Age",
-        _ => "Dark Age",
-    };
-    let civ = &game.sim.data().civ(game.sim.civ(game.player)).name;
-    text += &format!("\n{civ}, {age}");
-    let options = input::research_options(&game.sim, game.player, &game.selected);
-    for (n, (_, tech)) in options.iter().enumerate().take(9) {
-        let t = game.sim.data().tech(*tech);
-        let cost: Vec<String> = ["food", "wood", "gold", "stone"]
-            .iter()
-            .zip(t.cost.as_array())
-            .filter(|(_, c)| *c > 0)
-            .map(|(name, c)| format!("{c} {name}"))
-            .collect();
-        text += &format!("\n{}: research {} ({})", n + 1, t.name, cost.join(", "));
-    }
-    if let Some(name) = game.placing.map(|t| &game.sim.data().unit_type(t).name) {
-        text += &format!("\nPlacing {name}: left click to build, right click or Esc to cancel");
-    }
-    let others = (0..game.setup.players)
-        .map(PlayerId)
-        .filter(|&p| p != game.player);
-    if game.sim.is_defeated(game.player) {
-        text += "\nDefeat";
-    } else if others.into_iter().all(|p| game.sim.is_defeated(p)) {
-        text += "\nVictory";
-    }
-    match &game.net {
-        Net::Offline | Net::Playing(_) => {}
-        Net::Hosting(lobby) => {
-            let port = lobby.local_addr().map_or(0, |a| a.port());
-            text += &format!(
-                "\nHosting on UDP port {port}: {} of {} players ({})",
-                lobby.names().len(),
-                game.setup.players,
-                lobby.names().join(", ")
-            );
-        }
-        Net::Joining(lobby) => match lobby.player() {
-            Some(p) => {
-                text += &format!(
-                    "\nJoined as player {}, waiting for the host to start",
-                    p.0 + 1
-                )
-            }
-            None => text += "\nConnecting to the host",
-        },
-        Net::Ended(e) => text += &format!("\nGame over: {e}"),
-    }
-    if let Some((reason, _)) = &game.feedback {
-        text += &format!("\n{reason}");
-    }
-    bar.0 = text;
 }
