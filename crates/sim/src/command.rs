@@ -51,6 +51,13 @@ pub enum CommandPayload {
         /// The west-corner tile of its footprint.
         at: Tile,
     },
+    /// The building queues a unit of `unit_type`, paying its cost.
+    Train {
+        /// The building.
+        building: UnitId,
+        /// What to train.
+        unit_type: UnitTypeId,
+    },
     /// The units walk to `target`; units that cannot reach it ignore the command.
     Move {
         /// The units to move.
@@ -102,6 +109,8 @@ pub enum Rejection {
     CannotBuildThere,
     /// The player has too few resources.
     CannotAfford,
+    /// The building is unfinished, does not train that type, or its queue is full.
+    CannotTrain,
 }
 
 impl fmt::Display for Rejection {
@@ -113,6 +122,7 @@ impl fmt::Display for Rejection {
             Rejection::CannotBuild(_) => write!(f, "cannot build that"),
             Rejection::CannotBuildThere => write!(f, "cannot build there"),
             Rejection::CannotAfford => write!(f, "not enough resources"),
+            Rejection::CannotTrain => write!(f, "cannot train that now"),
         }
     }
 }

@@ -14,6 +14,7 @@ pub mod pathfinding;
 pub mod replay;
 pub mod sim;
 pub mod timer;
+pub mod train;
 pub mod unit;
 
 pub use command::{

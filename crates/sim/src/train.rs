@@ -1,0 +1,382 @@
+//! Training: buildings turn queued unit types into units, within the population limit.
+//!
+//! The cost is paid when a unit is queued. The front of a queue trains one
+//! second per second; a finished unit waits while the population is full or no
+//! tile around the building is free.
+
+use oar_core::{Fixed, Tile};
+use oar_data::UnitTypeId;
+
+use crate::command::{PlayerId, Rejected, Rejection, TICKS_PER_SECOND};
+use crate::sim::Sim;
+use crate::unit::UnitId;
+
+/// Most unit types queued in one building.
+pub const MAX_QUEUE: usize = 15;
+
+/// Highest population space a player can have.
+pub const MAX_POPULATION: u32 = 200;
+
+/// How many rings of tiles around a building are searched for a free tile.
+const SPAWN_RINGS: i32 = 3;
+
+impl Sim {
+    /// A player's population: (used by its units, space of its complete buildings).
+    pub fn population(&self, player: PlayerId) -> (u32, u32) {
+        let (mut used, mut space) = (0, 0);
+        for u in self.units.iter().filter(|u| u.owner == Some(player)) {
+            let t = self.data.unit_type(u.unit_type);
+            used += u32::from(t.pop_cost);
+            if u.is_complete() {
+                space += u32::from(t.pop_space);
+            }
+        }
+        (used, space.min(MAX_POPULATION))
+    }
+
+    /// Applies a train command: pays and queues the unit type.
+    pub(crate) fn enqueue(&mut self, player: PlayerId, building: UnitId, unit_type: UnitTypeId) {
+        let Some(i) = self.owned(player, building) else {
+            return;
+        };
+        let b = &self.units[i];
+        let trains = self
+            .data
+            .unit_type(b.unit_type)
+            .train_ids
+            .contains(&unit_type);
+        if !trains || !b.is_complete() || b.queue.len() >= MAX_QUEUE {
+            self.rejections.push(Rejected {
+                player,
+                reason: Rejection::CannotTrain,
+            });
+            return;
+        }
+        if !self.pay(player, self.data.unit_type(unit_type).cost.as_array()) {
+            self.rejections.push(Rejected {
+                player,
+                reason: Rejection::CannotAfford,
+            });
+            return;
+        }
+        self.units[i].queue.push(unit_type);
+    }
+
+    /// One tick of training in building `i`, whose queue is not empty.
+    pub(crate) fn train(&mut self, i: usize) {
+        let unit_type = self.units[i].queue[0];
+        let t = self.data.unit_type(unit_type);
+        let needed = t.create_time.expect("validated create_time");
+        if self.units[i].progress < needed {
+            let ticks = Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
+            self.units[i].progress += Fixed::from_int(1) / ticks;
+        }
+        if self.units[i].progress < needed {
+            return;
+        }
+
+        let owner = self.units[i]
+            .owner
+            .expect("buildings that train have an owner");
+        let (used, space) = self.population(owner);
+        if used + u32::from(t.pop_cost) > space {
+            return;
+        }
+        let Some(tile) = self.free_tile_around(i) else {
+            return;
+        };
+        self.units[i].queue.remove(0);
+        self.units[i].progress = Fixed::ZERO;
+        self.spawn(Some(owner), unit_type, tile.center());
+    }
+
+    /// The first free, passable tile in the rings around unit `i`'s footprint.
+    fn free_tile_around(&self, i: usize) -> Option<Tile> {
+        let anchor = self.units[i].pos.tile();
+        let size = i32::from(
+            self.data
+                .unit_type(self.units[i].unit_type)
+                .footprint
+                .unwrap_or(1),
+        );
+        let grid = self.grid();
+        let occupied = |t: Tile| self.units.iter().any(|u| u.pos.tile() == t);
+        (1..=SPAWN_RINGS).find_map(|r| {
+            let (lo_ne, lo_se) = (anchor.ne - r, anchor.se - r);
+            let (hi_ne, hi_se) = (anchor.ne + size - 1 + r, anchor.se + size - 1 + r);
+            (lo_se..=hi_se)
+                .flat_map(|se| (lo_ne..=hi_ne).map(move |ne| Tile::new(ne, se)))
+                .filter(|t| t.ne == lo_ne || t.ne == hi_ne || t.se == lo_se || t.se == hi_se)
+                .find(|&t| grid.cost(t).is_some() && !occupied(t))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use oar_core::{Phys2, Tile};
+    use oar_data::{TerrainId, UnitTypeId};
+
+    use crate::command::{Command, CommandPayload, PlayerId, Rejected, Rejection};
+    use crate::map::Map;
+    use crate::sim::tests::data;
+    use crate::sim::{GameSetup, Sim, StartUnit};
+    use crate::unit::UnitId;
+
+    const VILLAGER: UnitTypeId = UnitTypeId(0);
+    const MILITIA: UnitTypeId = UnitTypeId(1);
+    const TREE: UnitTypeId = UnitTypeId(3);
+    const TOWN_CENTER: UnitTypeId = UnitTypeId(7);
+    const HOUSE: UnitTypeId = UnitTypeId(8);
+    const P0: PlayerId = PlayerId(0);
+    const TC: UnitId = UnitId(0);
+    const WATER: TerrainId = TerrainId(4);
+
+    fn unit(owner: Option<PlayerId>, unit_type: UnitTypeId, ne: i32, se: i32) -> StartUnit {
+        StartUnit {
+            owner,
+            unit_type,
+            pos: Tile::new(ne, se).center(),
+        }
+    }
+
+    /// 16×16 grass; unit 0 is a town centre covering (4..8, 4..8).
+    fn sim_with(map: Map, mut others: Vec<StartUnit>) -> Sim {
+        let mut units = vec![unit(Some(P0), TOWN_CENTER, 4, 4)];
+        units.append(&mut others);
+        let setup = GameSetup {
+            seed: 9,
+            players: 1,
+            resources: [500; 4],
+            map,
+            units,
+        };
+        Sim::new(data(), &setup).unwrap()
+    }
+
+    fn grass() -> Map {
+        Map::new(16, 16, TerrainId(0))
+    }
+
+    fn train(sim: &Sim, building: UnitId, unit_type: UnitTypeId) -> Command {
+        Command {
+            tick: sim.tick(),
+            player: P0,
+            payload: CommandPayload::Train {
+                building,
+                unit_type,
+            },
+        }
+    }
+
+    /// Steps until a unit appears; returns the number of steps.
+    fn ticks_to_next_unit(sim: &mut Sim, limit: u32) -> u32 {
+        let before = sim.units().len();
+        for n in 1..=limit {
+            sim.step(&[]).unwrap();
+            if sim.units().len() > before {
+                return n;
+            }
+        }
+        panic!("no unit after {limit} ticks");
+    }
+
+    fn is_next_to_town_centre(p: Phys2) -> bool {
+        let t = p.tile();
+        (3..=8).contains(&t.ne)
+            && (3..=8).contains(&t.se)
+            && !((4..8).contains(&t.ne) && (4..8).contains(&t.se))
+    }
+
+    #[test]
+    fn training_pays_and_queues() {
+        let mut sim = sim_with(grass(), vec![]);
+        sim.step(&[train(&sim, TC, VILLAGER)]).unwrap();
+        assert!(sim.rejections().is_empty(), "{:?}", sim.rejections());
+        assert_eq!(sim.stockpile(P0), [450, 500, 500, 500]);
+        assert_eq!(sim.unit(TC).unwrap().queue(), [VILLAGER]);
+    }
+
+    #[test]
+    fn a_villager_appears_next_to_the_town_centre_after_its_create_time() {
+        let mut sim = sim_with(grass(), vec![]);
+        sim.step(&[train(&sim, TC, VILLAGER)]).unwrap();
+        // Villager create_time 25 s at 20 ticks per second.
+        let ticks = ticks_to_next_unit(&mut sim, 600);
+        assert!(ticks.abs_diff(500) <= 1, "{ticks}");
+        let villager = sim.unit(UnitId(1)).expect("the next ID");
+        assert_eq!((villager.unit_type, villager.owner), (VILLAGER, Some(P0)));
+        assert!(
+            is_next_to_town_centre(villager.pos),
+            "{:?}",
+            villager.pos.tile()
+        );
+        assert!(sim.unit(TC).unwrap().queue().is_empty());
+        assert_eq!(sim.population(P0), (1, 5));
+    }
+
+    #[test]
+    fn a_queue_trains_one_after_another() {
+        let mut sim = sim_with(grass(), vec![]);
+        sim.step(&[train(&sim, TC, VILLAGER), train(&sim, TC, VILLAGER)])
+            .unwrap();
+        assert_eq!(sim.stockpile(P0)[0], 400);
+        let first = ticks_to_next_unit(&mut sim, 600);
+        let second = ticks_to_next_unit(&mut sim, 600);
+        assert!(
+            first.abs_diff(500) <= 1 && second.abs_diff(500) <= 1,
+            "{first}, {second}"
+        );
+        assert_ne!(
+            sim.unit(UnitId(1)).unwrap().pos,
+            sim.unit(UnitId(2)).unwrap().pos
+        );
+    }
+
+    #[test]
+    fn full_population_holds_training_until_a_house_is_built() {
+        let villagers = (0..5)
+            .map(|i| unit(Some(P0), VILLAGER, 10, 2 + i))
+            .collect();
+        let mut sim = sim_with(grass(), villagers);
+        assert_eq!(sim.population(P0), (5, 5));
+        sim.step(&[train(&sim, TC, VILLAGER)]).unwrap();
+        for _ in 0..700 {
+            sim.step(&[]).unwrap();
+        }
+        assert_eq!(sim.units().len(), 6, "held by the population limit");
+        assert_eq!(sim.unit(TC).unwrap().queue(), [VILLAGER]);
+
+        let build = Command {
+            tick: sim.tick(),
+            player: P0,
+            payload: CommandPayload::Build {
+                units: vec![UnitId(1)],
+                unit_type: HOUSE,
+                at: Tile::new(11, 2),
+            },
+        };
+        sim.step(&[build]).unwrap();
+        let house = UnitId(6);
+        while !sim.unit(house).unwrap().is_complete() {
+            assert_eq!(sim.units().len(), 7, "still held while the house is a foundation");
+            sim.step(&[]).unwrap();
+        }
+        // Construction runs before training, so the villager appears in the same tick.
+        assert_eq!(sim.unit(UnitId(7)).map(|u| u.unit_type), Some(VILLAGER));
+        assert_eq!(sim.population(P0), (6, 10));
+    }
+
+    #[test]
+    fn units_appear_only_on_free_passable_tiles() {
+        // Ring around the town centre: water at (3, 3), (8, 8) free, trees elsewhere.
+        let mut map = grass();
+        map.set(Tile::new(3, 3), WATER);
+        let mut trees = Vec::new();
+        for ne in 3..=8 {
+            for se in 3..=8 {
+                let t = Tile { ne, se };
+                let ring = !((4..8).contains(&ne) && (4..8).contains(&se));
+                if ring && t != Tile::new(3, 3) && t != Tile::new(8, 8) {
+                    trees.push(unit(None, TREE, ne, se));
+                }
+            }
+        }
+        let mut sim = sim_with(map, trees);
+        let id = UnitId(u32::try_from(sim.units().len()).unwrap());
+        sim.step(&[train(&sim, TC, VILLAGER)]).unwrap();
+        ticks_to_next_unit(&mut sim, 600);
+        assert_eq!(sim.unit(id).unwrap().pos.tile(), Tile::new(8, 8));
+    }
+
+    #[test]
+    fn invalid_training_is_rejected_without_cost() {
+        let mut sim = sim_with(grass(), vec![unit(None, TREE, 12, 12)]);
+        let cases = [
+            (train(&sim, TC, MILITIA), Rejection::CannotTrain),
+            (
+                train(&sim, UnitId(1), VILLAGER),
+                Rejection::NotOwner(UnitId(1)),
+            ),
+            (
+                train(&sim, UnitId(9), VILLAGER),
+                Rejection::UnknownUnit(UnitId(9)),
+            ),
+        ];
+        for (mut order, reason) in cases {
+            order.tick = sim.tick();
+            sim.step(&[order]).unwrap();
+            assert_eq!(sim.rejections(), [Rejected { player: P0, reason }]);
+        }
+        assert_eq!(sim.stockpile(P0), [500; 4]);
+    }
+
+    #[test]
+    fn queues_hold_fifteen() {
+        let mut sim = sim_with(grass(), vec![]);
+        sim.stockpiles[0] = [5000; 4];
+        let orders: Vec<Command> = (0..16).map(|_| train(&sim, TC, VILLAGER)).collect();
+        sim.step(&orders).unwrap();
+        assert_eq!(sim.unit(TC).unwrap().queue().len(), 15);
+        assert_eq!(
+            sim.rejections(),
+            [Rejected {
+                player: P0,
+                reason: Rejection::CannotTrain
+            }]
+        );
+        assert_eq!(sim.stockpile(P0)[0], 5000 - 15 * 50);
+    }
+
+    #[test]
+    fn unaffordable_training_is_rejected() {
+        let mut sim = sim_with(grass(), vec![]);
+        sim.stockpiles[0] = [49, 500, 500, 500];
+        sim.step(&[train(&sim, TC, VILLAGER)]).unwrap();
+        assert_eq!(
+            sim.rejections(),
+            [Rejected {
+                player: P0,
+                reason: Rejection::CannotAfford
+            }]
+        );
+        assert!(sim.unit(TC).unwrap().queue().is_empty());
+    }
+
+    #[test]
+    fn foundations_cannot_train() {
+        let mut sim = sim_with(grass(), vec![unit(Some(P0), VILLAGER, 12, 1)]);
+        let build = Command {
+            tick: 0,
+            player: P0,
+            payload: CommandPayload::Build {
+                units: vec![UnitId(1)],
+                unit_type: TOWN_CENTER,
+                at: Tile::new(11, 11),
+            },
+        };
+        sim.step(&[build]).unwrap();
+        sim.step(&[train(&sim, UnitId(2), VILLAGER)]).unwrap();
+        assert_eq!(
+            sim.rejections(),
+            [Rejected {
+                player: P0,
+                reason: Rejection::CannotTrain
+            }]
+        );
+        assert_eq!(
+            sim.population(P0),
+            (1, 5),
+            "a foundation gives no population space"
+        );
+    }
+
+    #[test]
+    fn training_changes_checksums() {
+        let (mut a, mut b) = (sim_with(grass(), vec![]), sim_with(grass(), vec![]));
+        assert_ne!(
+            a.step(&[train(&a, TC, VILLAGER)]).unwrap(),
+            b.step(&[]).unwrap()
+        );
+    }
+}

@@ -29,6 +29,10 @@ pub struct Unit {
     pub construction: Option<Fixed>,
     pub(crate) task: Task,
     pub(crate) path: Vec<Phys2>,
+    /// Unit types waiting to be trained, the front one in training.
+    pub(crate) queue: Vec<UnitTypeId>,
+    /// Seconds spent training the front of the queue.
+    pub(crate) progress: Fixed,
 }
 
 /// What a unit is doing; tasks with a path walk it first.
@@ -74,12 +78,24 @@ impl Unit {
             construction: None,
             task: Task::Idle,
             path: Vec::new(),
+            queue: Vec::new(),
+            progress: Fixed::ZERO,
         }
     }
 
     /// Whether construction is finished; units that are not built are always complete.
     pub fn is_complete(&self) -> bool {
         self.construction.is_none()
+    }
+
+    /// Unit types waiting to be trained, the front one in training.
+    pub fn queue(&self) -> &[UnitTypeId] {
+        &self.queue
+    }
+
+    /// Seconds spent training the front of the queue.
+    pub fn progress(&self) -> Fixed {
+        self.progress
     }
 
     /// Whether the unit is walking somewhere.
@@ -125,5 +141,11 @@ impl StateHash for Unit {
         tag.hash_state(h);
         site.hash_state(h);
         self.path.hash_state(h);
+        self.queue
+            .iter()
+            .map(|t| t.0)
+            .collect::<Vec<u16>>()
+            .hash_state(h);
+        self.progress.hash_state(h);
     }
 }

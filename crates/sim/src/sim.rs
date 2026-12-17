@@ -330,6 +330,10 @@ impl Sim {
                     }
                 }
             }
+            CommandPayload::Train {
+                building,
+                unit_type,
+            } => self.enqueue(player, *building, *unit_type),
             CommandPayload::Build {
                 units,
                 unit_type,
@@ -371,6 +375,11 @@ impl Sim {
                 self.act(i);
             } else {
                 self.walk(i);
+            }
+        }
+        for i in 0..self.units.len() {
+            if !self.units[i].queue.is_empty() {
+                self.train(i);
             }
         }
         self.remove_exhausted_sites();
