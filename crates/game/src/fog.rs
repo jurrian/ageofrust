@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 
 use oar_core::{Fixed, Phys2, Tile};
+use oar_sim::grid::footprint_tiles;
 use oar_sim::{PlayerId, Sim, Unit, UnitId};
 
 /// What the player knows of a tile.
@@ -78,10 +79,7 @@ impl Fog {
         self.visible = visible;
         self.all = all;
         for unit in sim.units() {
-            if unit.owner != Some(player)
-                && is_static(sim, unit)
-                && self.tile(unit.pos.tile()) == TileFog::Visible
-            {
+            if unit.owner != Some(player) && is_static(sim, unit) && self.in_sight(sim, unit) {
                 self.seen.insert(unit.id);
             }
         }
@@ -120,7 +118,7 @@ impl Fog {
     pub fn shows(&self, sim: &Sim, player: PlayerId, unit: &Unit) -> bool {
         self.all
             || unit.owner == Some(player)
-            || self.tile(unit.pos.tile()) == TileFog::Visible
+            || self.in_sight(sim, unit)
             || (is_static(sim, unit) && self.seen.contains(&unit.id))
     }
 
@@ -128,6 +126,12 @@ impl Fog {
     #[cfg(test)]
     pub fn reveal_all(&mut self) {
         self.all = true;
+    }
+
+    /// Whether any tile the unit stands on is visible.
+    fn in_sight(&self, sim: &Sim, unit: &Unit) -> bool {
+        let size = sim.type_of(unit).footprint.unwrap_or(1);
+        footprint_tiles(unit.pos.tile(), size).any(|t| self.tile(t) == TileFog::Visible)
     }
 
     /// Changes whenever any tile's fog changes.
@@ -294,6 +298,19 @@ mod tests {
         assert!(!shows(&fog, &away, 1));
         assert!(shows(&fog, &away, 2) && shows(&fog, &away, 3));
         assert!(shows(&fog, &away, 0), "own units always show");
+    }
+
+    #[test]
+    fn buildings_partly_in_sight_show() {
+        // The villager at (10, 10) sees 4 tiles. The town centre covers
+        // (7..11, 13..17): its anchor (7, 13) is 4.24 tiles away, (10, 13) only 3.
+        let near = sim(vec![
+            unit(Some(ME), VILLAGER, 10, 10),
+            unit(Some(THEM), TOWN_CENTER, 7, 13),
+        ]);
+        let fog = seen(&near);
+        assert_eq!(fog.tile(Tile::new(7, 13)), TileFog::Unexplored);
+        assert!(fog.shows(&near, ME, near.unit(UnitId(1)).unwrap()));
     }
 
     #[test]
