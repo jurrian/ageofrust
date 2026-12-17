@@ -24,6 +24,7 @@ bevy = { version = "0.20", default-features = false, features = [
     "ui_api",
     "ui_bevy_render",
     "bevy_ui_widgets",
+    "png",
 ] }
 
 [features]

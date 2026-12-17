@@ -52,6 +52,7 @@ fn main() -> AppExit {
             ..default()
         }))
         .insert_resource(ClearColor(Color::srgb(0.05, 0.05, 0.08)))
+        .insert_resource(ScreenshotPath(options.screenshot.clone()))
         .init_resource::<Stopped>()
         .insert_resource(Game {
             data,
@@ -116,15 +117,22 @@ fn connect(options: &Options, data: &GameData, setup: &GameSetup) -> Net {
 /// How long the game lingers after `--exit-at`, so other peers reach the tick too.
 const EXIT_LINGER: Duration = Duration::from_secs(5);
 
+/// Where to save a screenshot at the `--exit-at` tick.
+#[derive(Resource)]
+struct ScreenshotPath(Option<std::path::PathBuf>);
+
 /// When the game reached its `--exit-at` tick.
 #[derive(Resource, Default)]
 struct Stopped(Option<Duration>);
 
-/// Logs the checksum at the `--exit-at` tick, then quits after [`EXIT_LINGER`].
+/// Logs the checksum at the `--exit-at` tick and takes the screenshot asked
+/// for, then quits after [`EXIT_LINGER`].
 fn exit_at(
     time: Res<Time>,
     game: Res<Game>,
     mut stopped: ResMut<Stopped>,
+    screenshot: Res<ScreenshotPath>,
+    mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
     if game.stop_at != Some(game.sim.tick()) {
@@ -137,6 +145,11 @@ fn exit_at(
             game.sim.tick(),
             game.sim.checksum().0
         );
+        if let Some(path) = &screenshot.0 {
+            commands
+                .spawn(bevy::render::view::screenshot::Screenshot::primary_window())
+                .observe(bevy::render::view::screenshot::save_to_disk(path.clone()));
+        }
         now
     });
     if now - since >= EXIT_LINGER {

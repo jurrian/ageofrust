@@ -25,11 +25,12 @@ pub struct Options {
     pub name: String,
     /// Stop at this tick, log its checksum and quit 5 s later.
     pub exit_at: Option<u64>,
+    /// Save the window to this PNG at the `exit_at` tick.
+    pub screenshot: Option<std::path::PathBuf>,
 }
 
 /// How to use the options.
-pub const USAGE: &str =
-    "usage: oar-game [--host PORT | --join ADDRESS:PORT] [--name NAME] [--exit-at TICK]";
+pub const USAGE: &str = "usage: oar-game [--host PORT | --join ADDRESS:PORT] [--name NAME] [--exit-at TICK [--screenshot PATH.png]]";
 
 /// Parses the command-line arguments, without the program name.
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -37,6 +38,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
         mode: Mode::Offline,
         name: "player".into(),
         exit_at: None,
+        screenshot: None,
     };
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -58,12 +60,16 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
                 );
             }
             "--name" => options.name = value()?,
+            "--screenshot" => options.screenshot = Some(value()?.into()),
             "--exit-at" => {
                 let tick = value()?;
                 options.exit_at = Some(tick.parse().map_err(|_| format!("bad tick {tick:?}"))?);
             }
             _ => return Err(format!("unknown option {arg:?}")),
         }
+    }
+    if options.screenshot.is_some() && options.exit_at.is_none() {
+        return Err("--screenshot needs --exit-at".into());
     }
     Ok(options)
 }
@@ -98,7 +104,8 @@ mod tests {
             Ok(Options {
                 mode: Mode::Offline,
                 name: "player".into(),
-                exit_at: None
+                exit_at: None,
+                screenshot: None
             })
         );
     }
@@ -113,6 +120,14 @@ mod tests {
         let join = args("--join 127.0.0.1:47000 --exit-at 400").unwrap();
         assert_eq!(join.mode, Mode::Join("127.0.0.1:47000".parse().unwrap()));
         assert_eq!(join.exit_at, Some(400));
+    }
+
+    #[test]
+    fn screenshots_need_a_stop_tick() {
+        let shot = args("--exit-at 100 --screenshot shot.png").unwrap();
+        assert_eq!(shot.screenshot, Some("shot.png".into()));
+        assert!(args("--screenshot shot.png").is_err());
+        assert!(args("--exit-at 100 --screenshot").is_err());
     }
 
     #[test]
