@@ -79,6 +79,17 @@ pub enum NetError {
     },
     /// An input from a player not in the game.
     UnknownPlayer(PlayerId),
+    /// A player's state differs from the local one at a checkpoint.
+    Desync {
+        /// The checkpoint tick.
+        tick: Tick,
+        /// The player whose checksum differs.
+        player: PlayerId,
+        /// The local checksum.
+        local: Checksum,
+        /// The player's checksum.
+        remote: Checksum,
+    },
 }
 
 impl fmt::Display for NetError {
@@ -96,6 +107,16 @@ impl fmt::Display for NetError {
                 )
             }
             NetError::UnknownPlayer(p) => write!(f, "input from unknown player {}", p.0),
+            NetError::Desync {
+                tick,
+                player,
+                local,
+                remote,
+            } => write!(
+                f,
+                "desync at tick {tick}: player {} has {:x}, this peer {:x}",
+                player.0, remote.0, local.0
+            ),
         }
     }
 }

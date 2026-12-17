@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use oar_core::Checksum;
-use oar_sim::{Command, CommandPayload, PlayerId, Tick};
+use oar_sim::replay::{CHECKSUM_INTERVAL, REPLAY_FORMAT, Replay};
+use oar_sim::{Command, CommandPayload, GameSetup, PlayerId, Tick};
 
 use crate::message::{NetError, TickInput};
 
@@ -23,6 +24,16 @@ pub struct Lockstep {
     next_tick: Tick,
     /// Inputs for ticks from `next_tick` on, one slot per player.
     inputs: BTreeMap<Tick, Vec<Option<Vec<CommandPayload>>>>,
+    /// Every command simulated so far, in order.
+    history: Vec<Command>,
+    /// Local checksums after every [`CHECKSUM_INTERVAL`] ticks, as replays store them.
+    checksums: Vec<(Tick, Checksum)>,
+    /// The checksum after the last simulated tick.
+    last: Option<Checksum>,
+    /// The latest local checkpoint, not sent yet.
+    unsent: Option<(Tick, Checksum)>,
+    /// Other players' checkpoints this peer has not reached yet.
+    remote: BTreeMap<Tick, Vec<(PlayerId, Checksum)>>,
 }
 
 impl Lockstep {
@@ -38,6 +49,11 @@ impl Lockstep {
             next_send: delay,
             next_tick: 0,
             inputs: BTreeMap::new(),
+            history: Vec::new(),
+            checksums: Vec::new(),
+            last: None,
+            unsent: None,
+            remote: BTreeMap::new(),
         }
     }
 
@@ -62,7 +78,7 @@ impl Lockstep {
             tick,
             player,
             commands,
-            checksum: None,
+            checksum: self.unsent.take(),
         })
     }
 
@@ -84,6 +100,15 @@ impl Lockstep {
             return Err(NetError::Duplicate { tick, player });
         }
         *slot = Some(input.commands);
+        if let Some((at, checksum)) = input.checksum {
+            if at == 0 || !at.is_multiple_of(CHECKSUM_INTERVAL) {
+                return Err(NetError::Malformed(format!(
+                    "checksum for tick {at}, not a checkpoint"
+                )));
+            }
+            self.remote.entry(at).or_default().push((player, checksum));
+            self.compare()?;
+        }
         Ok(())
     }
 
@@ -105,12 +130,65 @@ impl Lockstep {
         Some(commands)
     }
 
-    /// Records that `tick` was simulated, ending in `checksum`.
+    /// Records that `tick` was simulated, ending in `checksum`; fails if a
+    /// checkpoint differs from another player's.
     pub fn advance(&mut self, tick: Tick, checksum: Checksum) -> Result<(), NetError> {
         assert_eq!(tick, self.next_tick, "ticks are simulated in order");
-        let _ = checksum;
+        let commands = self.ready(tick).expect("only ready ticks are simulated");
+        self.history.extend(commands);
         self.inputs.remove(&tick);
         self.next_tick += 1;
+        self.last = Some(checksum);
+
+        let after = tick + 1;
+        if after.is_multiple_of(CHECKSUM_INTERVAL) {
+            self.checksums.push((after, checksum));
+            self.unsent = Some((after, checksum));
+        }
+        self.compare()
+    }
+
+    /// The game so far as this peer simulated it, for a desync report.
+    pub fn report(&self, setup: GameSetup, data: Checksum) -> Replay {
+        let mut checksums = self.checksums.clone();
+        if let Some(last) = self.last
+            && checksums.last().is_none_or(|&(t, _)| t != self.next_tick)
+        {
+            checksums.push((self.next_tick, last));
+        }
+        Replay {
+            format: REPLAY_FORMAT,
+            data,
+            setup,
+            ticks: self.next_tick,
+            commands: self.history.clone(),
+            checksums,
+        }
+    }
+
+    /// Checks other players' checkpoints this peer has reached, then forgets them.
+    fn compare(&mut self) -> Result<(), NetError> {
+        while let Some(entry) = self.remote.first_entry() {
+            let tick = *entry.key();
+            if tick > self.next_tick {
+                break;
+            }
+            let (_, local) = *self
+                .checksums
+                .iter()
+                .rfind(|(t, _)| *t == tick)
+                .expect("every checkpoint reached is stored");
+            for (player, remote) in entry.remove() {
+                if remote != local {
+                    return Err(NetError::Desync {
+                        tick,
+                        player,
+                        local,
+                        remote,
+                    });
+                }
+            }
+        }
         Ok(())
     }
 
@@ -129,7 +207,7 @@ pub(crate) mod tests {
 
     use oar_core::{Checksum, Tile};
     use oar_data::{CivId, GameData, TerrainId, UnitTypeId};
-    use oar_sim::{CommandPayload, GameSetup, Map, PlayerId, Sim, StartUnit, UnitId};
+    use oar_sim::{Command, CommandPayload, GameSetup, Map, PlayerId, Sim, StartUnit, UnitId};
 
     use super::Lockstep;
     use crate::message::{NetError, TickInput};
@@ -165,6 +243,8 @@ pub(crate) mod tests {
         pub(crate) checksums: Vec<Checksum>,
         /// Whether it still sends and simulates.
         pub(crate) running: bool,
+        /// Commands it applies to its own next step without sending them.
+        pub(crate) tamper: Vec<CommandPayload>,
     }
 
     pub(crate) fn peers() -> Vec<Peer> {
@@ -176,6 +256,7 @@ pub(crate) mod tests {
                 inbox: VecDeque::new(),
                 checksums: Vec::new(),
                 running: true,
+                tamper: Vec::new(),
             })
             .collect()
     }
@@ -201,7 +282,15 @@ pub(crate) mod tests {
                 peer.lockstep.receive(input)?;
             }
             let tick = peer.sim.tick();
-            if let Some(commands) = peer.lockstep.ready(tick) {
+            if let Some(mut commands) = peer.lockstep.ready(tick) {
+                // Player 0's unit, so the command is valid and changes the state.
+                for payload in peer.tamper.drain(..) {
+                    commands.push(Command {
+                        tick,
+                        player: PlayerId(0),
+                        payload,
+                    });
+                }
                 let checksum = peer.sim.step(&commands).unwrap();
                 peer.checksums.push(checksum);
                 peer.lockstep.advance(tick, checksum)?;
@@ -210,7 +299,7 @@ pub(crate) mod tests {
         Ok(())
     }
 
-    fn walk(unit: u32, ne: i32) -> CommandPayload {
+    pub(crate) fn walk(unit: u32, ne: i32) -> CommandPayload {
         CommandPayload::Move {
             units: vec![UnitId(unit)],
             target: Tile::new(ne, 12).center(),
@@ -277,6 +366,32 @@ pub(crate) mod tests {
             assert_eq!(p.sim.tick(), stalled);
             assert!(p.lockstep.ready(stalled).is_none());
         }
+    }
+
+    #[test]
+    fn desyncs_are_caught_at_the_next_checkpoint() {
+        let mut peers = peers();
+        while peers[1].sim.tick() < 25 {
+            round(&mut peers).unwrap();
+        }
+        peers[1].tamper.push(walk(0, 3));
+        let error = loop {
+            match round(&mut peers) {
+                Ok(()) => assert!(peers[0].sim.tick() <= 41, "no desync found by tick 41"),
+                Err(e) => break e,
+            }
+        };
+        let NetError::Desync {
+            tick,
+            local,
+            remote,
+            ..
+        } = error
+        else {
+            panic!("{error:?}")
+        };
+        assert_eq!(tick, 40, "the first checkpoint after tick 25");
+        assert_ne!(local, remote);
     }
 
     #[test]
