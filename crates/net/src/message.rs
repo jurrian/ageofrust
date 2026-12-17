@@ -88,6 +88,10 @@ pub enum NetError {
     },
     /// An input from a player not in the game.
     UnknownPlayer(PlayerId),
+    /// The connection to a peer ended.
+    Closed(String),
+    /// The network could not be used.
+    Io(String),
     /// A player's state differs from the local one at a checkpoint.
     Desync {
         /// The checkpoint tick.
@@ -125,6 +129,8 @@ impl fmt::Display for NetError {
                 player.0
             ),
             NetError::UnknownPlayer(p) => write!(f, "input from unknown player {}", p.0),
+            NetError::Closed(e) => write!(f, "connection lost: {e}"),
+            NetError::Io(e) => write!(f, "network error: {e}"),
             NetError::Desync {
                 tick,
                 player,
