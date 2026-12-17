@@ -1,0 +1,2 @@
+# Same bytes on every platform: data files and tests rely on LF line endings.
+* text=auto eol=lf
