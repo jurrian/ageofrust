@@ -136,8 +136,89 @@ fn economy_case_gathers_every_ordered_kind() {
     );
 }
 
+/// One player's town centre (unit 0) and three villagers (1-3) with 500 of
+/// each resource; they build a house (4) and a barracks (5), the town centre
+/// trains villagers, then the barracks militia.
+fn build_and_train() -> GameSetup {
+    let unit = |unit_type: u16, ne, se| StartUnit {
+        owner: Some(PlayerId(0)),
+        unit_type: UnitTypeId(unit_type),
+        pos: c(ne, se),
+    };
+    GameSetup {
+        seed: 7,
+        players: 1,
+        resources: [500; 4],
+        map: Map::new(24, 24, TerrainId(0)),
+        units: vec![
+            unit(7, 10, 10),
+            unit(0, 8, 9),
+            unit(0, 8, 10),
+            unit(0, 8, 11),
+        ],
+    }
+}
+
+fn order(tick: Tick, payload: CommandPayload) -> Command {
+    Command {
+        tick,
+        player: PlayerId(0),
+        payload,
+    }
+}
+
+fn build_and_train_commands() -> Vec<Command> {
+    let build = |units: &[u32], unit_type, ne, se| CommandPayload::Build {
+        units: units.iter().map(|&u| UnitId(u)).collect(),
+        unit_type: UnitTypeId(unit_type),
+        at: Tile::new(ne, se),
+    };
+    let train = |building, unit_type| CommandPayload::Train {
+        building: UnitId(building),
+        unit_type: UnitTypeId(unit_type),
+    };
+    vec![
+        order(5, build(&[1], 8, 4, 4)),
+        order(5, build(&[2, 3], 9, 3, 15)),
+        order(5, train(0, 0)),
+        order(5, train(0, 0)),
+        order(1200, train(5, 1)),
+    ]
+}
+
+#[test]
+fn build_and_train_case_builds_and_trains() {
+    let mut sim = Sim::new(data(), &build_and_train()).unwrap();
+    let commands = build_and_train_commands();
+    for tick in 0..3000 {
+        let now: Vec<Command> = commands
+            .iter()
+            .filter(|c| c.tick == tick)
+            .cloned()
+            .collect();
+        sim.step(&now).unwrap();
+        assert!(
+            sim.rejections().is_empty(),
+            "tick {tick}: {:?}",
+            sim.rejections()
+        );
+    }
+    assert!(sim.unit(UnitId(5)).unwrap().is_complete());
+    assert_eq!(sim.population(PlayerId(0)), (6, 10));
+    assert_eq!(
+        sim.stockpile(PlayerId(0)),
+        [500 - 100 - 60, 500 - 25 - 175, 500 - 20, 500]
+    );
+}
+
 fn cases() -> Vec<Case> {
     vec![
+        Case {
+            name: "build_and_train",
+            setup: build_and_train(),
+            ticks: 3000,
+            commands: build_and_train_commands(),
+        },
         Case {
             name: "economy",
             setup: economy(),

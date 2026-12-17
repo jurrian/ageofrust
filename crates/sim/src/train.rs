@@ -259,7 +259,11 @@ mod tests {
         sim.step(&[build]).unwrap();
         let house = UnitId(6);
         while !sim.unit(house).unwrap().is_complete() {
-            assert_eq!(sim.units().len(), 7, "still held while the house is a foundation");
+            assert_eq!(
+                sim.units().len(),
+                7,
+                "still held while the house is a foundation"
+            );
             sim.step(&[]).unwrap();
         }
         // Construction runs before training, so the villager appears in the same tick.
