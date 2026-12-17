@@ -12,7 +12,7 @@
         (
             name: "villager", hp: 25, speed: 0.8, radius: 0.2,
             cost: (food: 50), create_time: 25, pop_cost: 1,
-            builds: ["house", "barracks", "town_center", "archery_range"],
+            builds: ["house", "barracks", "town_center", "archery_range", "blacksmith"],
             attack: (damage: 3, kind: Melee, range: 0, reload: 2), line_of_sight: 4,
             gatherer: (
                 capacity: 10,
@@ -45,7 +45,57 @@
         ),
         (
             name: "archery_range", hp: 1200, radius: 1.5, footprint: 3, cost: (wood: 175), create_time: 50,
-            trains: ["archer"], armor: (pierce: 7),
+            trains: ["archer"], armor: (pierce: 7), requires: ["feudal_age"],
+        ),
+        (
+            name: "blacksmith", hp: 1800, radius: 1.5, footprint: 3, cost: (wood: 150), create_time: 40,
+            armor: (pierce: 7), requires: ["feudal_age"],
+        ),
+    ],
+    techs: [
+        (
+            name: "loom", cost: (gold: 50), research_time: 25, researched_at: ["town_center"],
+            effects: [
+                (units: ["villager"], attribute: Hp, op: Add, value: 15),
+                (units: ["villager"], attribute: MeleeArmor, op: Add, value: 1),
+                (units: ["villager"], attribute: PierceArmor, op: Add, value: 2),
+            ],
+        ),
+        (name: "feudal_age", cost: (food: 500), research_time: 130, researched_at: ["town_center"]),
+        (
+            name: "wheelbarrow", cost: (food: 175, wood: 50), research_time: 75, researched_at: ["town_center"],
+            requires: ["feudal_age"],
+            effects: [
+                (units: ["villager"], attribute: Speed, op: Multiply, value: 1.1),
+                (units: ["villager"], attribute: Capacity, op: Add, value: 3),
+            ],
+        ),
+        (
+            name: "double_bit_axe", cost: (food: 100, wood: 50), research_time: 25, researched_at: ["town_center"],
+            requires: ["feudal_age"],
+            effects: [(units: ["villager"], attribute: GatherRate(Wood), op: Multiply, value: 1.2)],
+        ),
+        (
+            name: "forging", cost: (food: 150), research_time: 50, researched_at: ["blacksmith"],
+            requires: ["feudal_age"],
+            effects: [(units: ["militia", "scout"], attribute: Damage, op: Add, value: 1)],
+        ),
+        (
+            name: "fletching", cost: (food: 100, wood: 50), research_time: 30, researched_at: ["blacksmith"],
+            requires: ["feudal_age"],
+            effects: [
+                (units: ["archer"], attribute: Damage, op: Add, value: 1),
+                (units: ["archer"], attribute: Range, op: Add, value: 1),
+                (units: ["archer"], attribute: LineOfSight, op: Add, value: 1),
+            ],
+        ),
+        (
+            name: "scale_mail", cost: (food: 100), research_time: 40, researched_at: ["blacksmith"],
+            requires: ["feudal_age"],
+            effects: [
+                (units: ["militia"], attribute: MeleeArmor, op: Add, value: 1),
+                (units: ["militia"], attribute: PierceArmor, op: Add, value: 1),
+            ],
         ),
     ],
 )

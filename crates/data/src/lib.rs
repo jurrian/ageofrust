@@ -7,6 +7,10 @@
 
 use std::fmt;
 
+mod tech;
+
+pub use tech::{Attribute, Effect, Op, Tech, TechId};
+
 use oar_core::{Checksum, Fixed, Hasher, StateHash};
 use serde::{Deserialize, Serialize};
 
@@ -80,6 +84,12 @@ pub struct UnitType {
     /// How far, in tiles, it notices enemies.
     #[serde(default)]
     pub line_of_sight: Fixed,
+    /// Names of the techs researched before it can be trained or built.
+    #[serde(default)]
+    pub requires: Vec<String>,
+    /// [`UnitType::requires`] resolved on load.
+    #[serde(skip)]
+    pub requires_ids: Vec<TechId>,
     /// [`UnitType::trains`] resolved on load.
     #[serde(skip)]
     pub train_ids: Vec<UnitTypeId>,
@@ -220,6 +230,9 @@ pub struct GameData {
     pub terrains: Vec<Terrain>,
     /// Unit types, indexed by [`UnitTypeId`].
     pub unit_types: Vec<UnitType>,
+    /// Technologies, indexed by [`TechId`].
+    #[serde(default)]
+    pub techs: Vec<Tech>,
 }
 
 /// Why game data failed to load.
@@ -304,9 +317,48 @@ impl GameData {
             }
             resolved.push((trains, builds));
         }
-        for (u, (trains, builds)) in self.unit_types.iter_mut().zip(resolved) {
+        let techs = |names: &[String], owner: &str| -> Result<Vec<TechId>, DataError> {
+            names
+                .iter()
+                .map(|n| {
+                    self.tech_id(n)
+                        .ok_or_else(|| invalid(owner, format!("unknown tech {n:?}")))
+                })
+                .collect()
+        };
+        let unit_requires = self
+            .unit_types
+            .iter()
+            .map(|u| techs(&u.requires, &u.name))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut tech_ids = Vec::with_capacity(self.techs.len());
+        for t in &self.techs {
+            let at = ids(&t.researched_at, &t.name)?;
+            let requires = techs(&t.requires, &t.name)?;
+            if requires.iter().any(|&r| self.tech(r).name == t.name) {
+                return Err(invalid(&t.name, "requires itself".to_owned()));
+            }
+            let effects = t
+                .effects
+                .iter()
+                .map(|e| ids(&e.units, &t.name))
+                .collect::<Result<Vec<_>, _>>()?;
+            tech_ids.push((at, requires, effects));
+        }
+
+        for ((u, (trains, builds)), requires) in
+            self.unit_types.iter_mut().zip(resolved).zip(unit_requires)
+        {
             u.train_ids = trains;
             u.build_ids = builds;
+            u.requires_ids = requires;
+        }
+        for (t, (at, requires, effects)) in self.techs.iter_mut().zip(tech_ids) {
+            t.researched_at_ids = at;
+            t.requires_ids = requires;
+            for (e, units) in t.effects.iter_mut().zip(effects) {
+                e.unit_ids = units;
+            }
         }
         Ok(())
     }
@@ -314,6 +366,7 @@ impl GameData {
     fn validate(&self) -> Result<(), DataError> {
         unique_names("terrain", self.terrains.iter().map(|t| t.name.as_str()))?;
         unique_names("unit type", self.unit_types.iter().map(|u| u.name.as_str()))?;
+        unique_names("tech", self.techs.iter().map(|t| t.name.as_str()))?;
 
         let invalid = |name: &str, reason: &str| DataError::Invalid {
             name: name.to_owned(),
@@ -369,6 +422,14 @@ impl GameData {
                 return Err(invalid(&u.name, "radius must be positive"));
             }
         }
+        for t in &self.techs {
+            if t.research_time <= Fixed::ZERO {
+                return Err(invalid(&t.name, "research time must be positive"));
+            }
+            if t.researched_at.is_empty() {
+                return Err(invalid(&t.name, "needs a building to research it"));
+            }
+        }
         Ok(())
     }
 
@@ -386,6 +447,17 @@ impl GameData {
     pub fn terrain_id(&self, name: &str) -> Option<TerrainId> {
         let i = self.terrains.iter().position(|t| t.name == name)?;
         Some(TerrainId(u16::try_from(i).ok()?))
+    }
+
+    /// The tech with this ID.
+    pub fn tech(&self, id: TechId) -> &Tech {
+        &self.techs[usize::from(id.0)]
+    }
+
+    /// Looks up a tech by name.
+    pub fn tech_id(&self, name: &str) -> Option<TechId> {
+        let i = self.techs.iter().position(|t| t.name == name)?;
+        Some(TechId(u16::try_from(i).ok()?))
     }
 
     /// Looks up a unit type by name.
@@ -437,6 +509,49 @@ impl GameData {
             let ids = |v: &[UnitTypeId]| v.iter().map(|i| i.0).collect::<Vec<u16>>();
             ids(&u.train_ids).hash_state(&mut h);
             ids(&u.build_ids).hash_state(&mut h);
+            u.requires_ids
+                .iter()
+                .map(|t| t.0)
+                .collect::<Vec<u16>>()
+                .hash_state(&mut h);
+        }
+        (self.techs.len() as u64).hash_state(&mut h);
+        for t in &self.techs {
+            hash_str(&t.name, &mut h);
+            t.cost.as_array().hash_state(&mut h);
+            t.research_time.hash_state(&mut h);
+            t.researched_at_ids
+                .iter()
+                .map(|u| u.0)
+                .collect::<Vec<u16>>()
+                .hash_state(&mut h);
+            t.requires_ids
+                .iter()
+                .map(|r| r.0)
+                .collect::<Vec<u16>>()
+                .hash_state(&mut h);
+            (t.effects.len() as u64).hash_state(&mut h);
+            for e in &t.effects {
+                e.unit_ids
+                    .iter()
+                    .map(|u| u.0)
+                    .collect::<Vec<u16>>()
+                    .hash_state(&mut h);
+                let (attribute, kind) = match e.attribute {
+                    Attribute::Hp => (0u8, 0u8),
+                    Attribute::Speed => (1, 0),
+                    Attribute::Damage => (2, 0),
+                    Attribute::Range => (3, 0),
+                    Attribute::MeleeArmor => (4, 0),
+                    Attribute::PierceArmor => (5, 0),
+                    Attribute::LineOfSight => (6, 0),
+                    Attribute::Capacity => (7, 0),
+                    Attribute::GatherRate(k) => (8, k.index() as u8),
+                };
+                (attribute, kind).hash_state(&mut h);
+                (e.op as u8).hash_state(&mut h);
+                e.value.hash_state(&mut h);
+            }
         }
         h.finish()
     }
@@ -633,7 +748,8 @@ mod tests {
                 id("house"),
                 id("barracks"),
                 id("town_center"),
-                id("archery_range")
+                id("archery_range"),
+                id("blacksmith")
             ]
         );
         assert_eq!(villager.cost.as_array(), [50, 0, 0, 0]);
@@ -744,6 +860,59 @@ mod tests {
         let mut sighted = base.clone();
         sighted.unit_types[1].line_of_sight = Fixed::from_int(9);
         assert_ne!(sighted.checksum(), base.checksum());
+    }
+
+    #[test]
+    fn invalid_techs_are_rejected() {
+        for (from, to, name) in [
+            (
+                "requires: [\"feudal_age\"],\n            effects: [\n                (units: [\"villager\"], attribute: Speed",
+                "requires: [\"bronze_age\"],\n            effects: [\n                (units: [\"villager\"], attribute: Speed",
+                "wheelbarrow",
+            ),
+            (
+                "research_time: 25, researched_at: [\"town_center\"],\n            effects",
+                "research_time: 0, researched_at: [\"town_center\"],\n            effects",
+                "loom",
+            ),
+            (
+                "(name: \"feudal_age\", cost: (food: 500), research_time: 130, researched_at: [\"town_center\"])",
+                "(name: \"feudal_age\", cost: (food: 500), research_time: 130, researched_at: [\"town_center\"], requires: [\"feudal_age\"])",
+                "feudal_age",
+            ),
+            (
+                "researched_at: [\"blacksmith\"],\n            requires: [\"feudal_age\"],\n            effects: [(units: [\"militia\", \"scout\"]",
+                "researched_at: [\"smithy\"],\n            requires: [\"feudal_age\"],\n            effects: [(units: [\"militia\", \"scout\"]",
+                "forging",
+            ),
+            (
+                "trains: [\"archer\"], armor: (pierce: 7), requires: [\"feudal_age\"]",
+                "trains: [\"archer\"], armor: (pierce: 7), requires: [\"iron_age\"]",
+                "archery_range",
+            ),
+        ] {
+            let text = SANDBOX.replace(from, to);
+            assert_ne!(text, SANDBOX, "{from}");
+            assert!(
+                matches!(GameData::from_ron(&text), Err(DataError::Invalid { name: n, .. }) if n == name),
+                "{to}: {:?}",
+                GameData::from_ron(&text)
+            );
+        }
+    }
+
+    #[test]
+    fn checksum_covers_techs() {
+        let base = sandbox();
+        let mut dearer = base.clone();
+        dearer.techs[0].cost.gold += 1;
+        assert_ne!(dearer.checksum(), base.checksum());
+        let mut stronger = base.clone();
+        stronger.techs[0].effects[0].value = Fixed::from_int(16);
+        assert_ne!(stronger.checksum(), base.checksum());
+        let mut free = base.clone();
+        free.unit_types[11].requires_ids.clear();
+        assert_ne!(free.checksum(), base.checksum());
     }
 
     #[test]
