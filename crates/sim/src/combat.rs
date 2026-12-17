@@ -104,6 +104,27 @@ impl Sim {
         self.walk(i);
     }
 
+    /// Points idle military unit `i` at the nearest enemy in its line of sight
+    /// (ties to the lower ID). Villagers and other gatherers do not seek fights.
+    pub(crate) fn seek_enemy(&mut self, i: usize) {
+        let a = &self.units[i];
+        let t = self.data.unit_type(a.unit_type);
+        let Some(owner) = a.owner else {
+            return;
+        };
+        if a.task != Task::Idle || t.attack.is_none() || t.gatherer.is_some() {
+            return;
+        }
+        let nearest = (0..self.units.len())
+            .filter(|&j| self.units[j].owner.is_some_and(|o| o != owner) && self.units[j].hp > 0)
+            .map(|j| (self.gap(i, j), self.units[j].id))
+            .filter(|&(gap, _)| gap <= t.line_of_sight)
+            .min();
+        if let Some((_, target)) = nearest {
+            self.units[i].task = Task::Attack { target };
+        }
+    }
+
     /// Unit `i` hits unit `j` and starts reloading.
     fn hit(&mut self, i: usize, j: usize) {
         let attack = self
@@ -408,13 +429,14 @@ mod tests {
 
     #[test]
     fn deliveries_to_a_destroyed_dropsite_do_not_count() {
+        // Player 0's villager does not attack on its own, only when ordered.
         let mut sim = sim_of(
             data_with(&[(TOWN_CENTER, 1)]),
             vec![
                 unit(Some(P1), VILLAGER, 3, 3),
                 unit(None, TREE, 4, 3),
                 unit(Some(P1), TOWN_CENTER, 10, 2),
-                unit(Some(P0), MILITIA, 9, 7),
+                unit(Some(P0), VILLAGER, 9, 7),
             ],
         );
         let gather = CommandPayload::Gather {
@@ -422,9 +444,13 @@ mod tests {
             target: UnitId(1),
         };
         sim.step(&order(&sim, P1, gather)).unwrap();
-        while !matches!(sim.unit(UnitId(0)).unwrap().task(), Task::Deliver { .. }) {
+        for _ in 0..2000 {
+            if matches!(task(&sim, 0), Task::Deliver { .. }) {
+                break;
+            }
             sim.step(&[]).unwrap();
         }
+        assert!(matches!(task(&sim, 0), Task::Deliver { .. }));
         sim.step(&attack(&sim, &[3], 2)).unwrap();
         for _ in 0..400 {
             sim.step(&[]).unwrap();
@@ -443,7 +469,10 @@ mod tests {
             unit(Some(P1), VILLAGER, 6, 5),
         ]);
         sim.step(&attack(&sim, &[0], 1)).unwrap();
-        while sim.unit(UnitId(1)).is_some() {
+        for _ in 0..1000 {
+            if sim.unit(UnitId(1)).is_none() {
+                break;
+            }
             assert!(!sim.is_defeated(P1));
             sim.step(&[]).unwrap();
         }
@@ -451,12 +480,82 @@ mod tests {
         assert!(!sim.is_defeated(P0));
     }
 
+    fn task(sim: &Sim, id: u32) -> Task {
+        sim.unit(UnitId(id)).unwrap().task()
+    }
+
+    #[test]
+    fn idle_military_attacks_an_enemy_coming_into_sight() {
+        let mut sim = sim(vec![
+            unit(Some(P0), MILITIA, 5, 5),
+            unit(Some(P1), VILLAGER, 15, 5),
+        ]);
+        let approach = CommandPayload::Move {
+            units: vec![UnitId(1)],
+            target: Tile::new(8, 5).center(),
+        };
+        sim.step(&order(&sim, P1, approach)).unwrap();
+        assert_eq!(task(&sim, 0), Task::Idle, "out of sight at first");
+        for _ in 0..300 {
+            sim.step(&[]).unwrap();
+        }
+        assert!(hp(&sim, 1).is_none_or(|h| h < 25), "attacked once in sight");
+    }
+
+    #[test]
+    fn auto_attack_ignores_distant_enemies_gaia_and_own_units() {
+        let mut sim = sim(vec![
+            unit(Some(P0), MILITIA, 5, 5),
+            unit(Some(P1), VILLAGER, 12, 5),
+            unit(None, TREE, 6, 5),
+            unit(Some(P0), VILLAGER, 5, 6),
+        ]);
+        for _ in 0..200 {
+            sim.step(&[]).unwrap();
+        }
+        assert_eq!(task(&sim, 0), Task::Idle);
+        assert_eq!(hp(&sim, 1), Some(25));
+        assert_eq!(hp(&sim, 3), Some(25));
+    }
+
+    #[test]
+    fn idle_villagers_do_not_seek_fights() {
+        let mut sim = sim(vec![
+            unit(Some(P0), VILLAGER, 5, 5),
+            unit(Some(P1), VILLAGER, 6, 5),
+        ]);
+        for _ in 0..100 {
+            sim.step(&[]).unwrap();
+        }
+        assert_eq!((task(&sim, 0), task(&sim, 1)), (Task::Idle, Task::Idle));
+    }
+
+    #[test]
+    fn auto_attack_picks_the_nearest_enemy_then_the_lowest_id() {
+        let mut nearest = sim(vec![
+            unit(Some(P0), ARCHER, 5, 5),
+            unit(Some(P1), VILLAGER, 8, 5),
+            unit(Some(P1), VILLAGER, 5, 7),
+        ]);
+        nearest.step(&[]).unwrap();
+        assert_eq!(task(&nearest, 0), Task::Attack { target: UnitId(2) });
+
+        let mut tie = sim(vec![
+            unit(Some(P0), ARCHER, 5, 5),
+            unit(Some(P1), VILLAGER, 7, 5),
+            unit(Some(P1), VILLAGER, 5, 7),
+        ]);
+        tie.step(&[]).unwrap();
+        assert_eq!(task(&tie, 0), Task::Attack { target: UnitId(1) });
+    }
+
     #[test]
     fn combat_changes_checksums() {
+        // Out of sight, so only the order makes a difference.
         let units = || {
             vec![
                 unit(Some(P0), MILITIA, 5, 5),
-                unit(Some(P1), VILLAGER, 6, 5),
+                unit(Some(P1), VILLAGER, 15, 5),
             ]
         };
         let (mut a, mut b) = (sim(units()), sim(units()));

@@ -372,8 +372,9 @@ impl Sim {
     /// Advances every unit by one tick, in ID order, then removes exhausted sites.
     fn update_units(&mut self) {
         for i in 0..self.units.len() {
-            let unit = &mut self.units[i];
-            unit.cooldown = unit.cooldown.saturating_sub(1);
+            self.units[i].cooldown = self.units[i].cooldown.saturating_sub(1);
+            self.seek_enemy(i);
+            let unit = &self.units[i];
             if let Task::Attack { target } = unit.task {
                 self.fight(i, target);
             } else if unit.path.is_empty() {
@@ -447,7 +448,7 @@ pub(crate) mod tests {
         Command, CommandError, CommandPayload, PlayerId, Rejected, Rejection, TICKS_PER_SECOND,
     };
     use crate::map::Map;
-    use crate::unit::UnitId;
+    use crate::unit::{Task, UnitId};
 
     pub(crate) fn data() -> Arc<GameData> {
         Arc::new(GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap())
@@ -612,7 +613,6 @@ pub(crate) mod tests {
     #[test]
     fn moving_another_players_or_unknown_unit_is_skipped_and_reported() {
         let mut s = sim(1);
-        let start = s.unit(UnitId(1)).unwrap().pos;
         s.step(&[mv(0, 0, 1, c(5, 5)), mv(0, 0, 0, c(5, 5))])
             .unwrap();
         assert_eq!(
@@ -634,7 +634,11 @@ pub(crate) mod tests {
                 reason: Rejection::UnknownUnit(UnitId(7))
             }]
         );
-        assert_eq!(s.unit(UnitId(1)).unwrap().pos, start);
+        assert_ne!(
+            s.unit(UnitId(1)).unwrap().task(),
+            Task::Move,
+            "player 0's order did not apply"
+        );
         s.step(&[]).unwrap();
         assert!(
             s.rejections().is_empty(),
