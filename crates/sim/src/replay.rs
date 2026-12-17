@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn different_data_is_rejected() {
         let mut other = (*data()).clone();
-        other.unit_types[0].speed = Fixed::ONE;
+        other.unit_types[0].speed = Some(Fixed::ONE);
         let other = Arc::new(other);
         assert_eq!(
             verify(other.clone(), &sample()),

@@ -247,7 +247,10 @@ impl Sim {
             let Some(&next) = unit.path.first() else {
                 continue;
             };
-            let step = self.data.unit_type(unit.unit_type).speed / ticks;
+            let Some(speed) = self.data.unit_type(unit.unit_type).speed else {
+                continue;
+            };
+            let step = speed / ticks;
             let delta = next - unit.pos;
             let distance = delta.length();
             if distance <= step {
@@ -447,7 +450,7 @@ pub(crate) mod tests {
         let target = c(6, 1);
         s.step(&[mv(0, 0, 0, target)]).unwrap();
         // Villager speed 0.8 tiles/s; 5 tiles take 6.25 s, i.e. about 125 ticks.
-        let step = s.data().unit_types[0].speed / Fixed::from_int(TICKS_PER_SECOND as i32);
+        let step = s.data().unit_types[0].speed.unwrap() / Fixed::from_int(TICKS_PER_SECOND as i32);
         let distance = Fixed::from_int(5);
         let ticks = (distance / step)
             .raw()

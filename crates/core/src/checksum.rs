@@ -99,6 +99,13 @@ impl<T: StateHash> StateHash for Vec<T> {
     }
 }
 
+impl<A: StateHash, B: StateHash> StateHash for (A, B) {
+    fn hash_state(&self, h: &mut Hasher) {
+        self.0.hash_state(h);
+        self.1.hash_state(h);
+    }
+}
+
 impl<T: StateHash> StateHash for Option<T> {
     fn hash_state(&self, h: &mut Hasher) {
         match self {
@@ -144,6 +151,17 @@ mod tests {
         vec![1u32].hash_state(&mut split);
         2u32.hash_state(&mut split);
         assert_ne!(checksum_of(&vec![1u32, 2]), split.finish());
+    }
+
+    #[test]
+    fn tuples_hash_both_parts_in_order() {
+        assert_eq!(checksum_of(&(1u8, 2u32)), {
+            let mut h = Hasher::new();
+            1u8.hash_state(&mut h);
+            2u32.hash_state(&mut h);
+            h.finish()
+        });
+        assert_ne!(checksum_of(&(1u8, 2u8)), checksum_of(&(2u8, 1u8)));
     }
 
     #[test]
