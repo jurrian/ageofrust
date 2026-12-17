@@ -73,7 +73,7 @@ pub fn setup(data: &GameData) -> GameSetup {
     GameSetup {
         seed: 1,
         players: 2,
-        resources: [200; 4],
+        resources: [1000; 4],
         map,
         units,
     }

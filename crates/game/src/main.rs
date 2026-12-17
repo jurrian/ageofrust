@@ -340,6 +340,22 @@ fn draw_resources(game: Res<Game>, mut bar: Single<&mut Text, With<ResourceBar>>
          H house, B barracks, T town centre, R archery range (villagers); V villager, M militia, E archer (buildings)",
         carrying.raw() >> Fixed::FRAC_BITS
     );
+    let age = match game.sim.data().tech_id("feudal_age") {
+        Some(feudal) if game.sim.has_researched(sandbox::LOCAL_PLAYER, feudal) => "Feudal Age",
+        _ => "Dark Age",
+    };
+    text += &format!("\n{age}");
+    let options = input::research_options(&game.sim, sandbox::LOCAL_PLAYER, &game.selected);
+    for (n, (_, tech)) in options.iter().enumerate().take(9) {
+        let t = game.sim.data().tech(*tech);
+        let cost: Vec<String> = ["food", "wood", "gold", "stone"]
+            .iter()
+            .zip(t.cost.as_array())
+            .filter(|(_, c)| *c > 0)
+            .map(|(name, c)| format!("{c} {name}"))
+            .collect();
+        text += &format!("\n{}: research {} ({})", n + 1, t.name, cost.join(", "));
+    }
     if let Some(name) = game.placing.map(|t| &game.sim.data().unit_type(t).name) {
         text += &format!("\nPlacing {name}: left click to build, right click or Esc to cancel");
     }

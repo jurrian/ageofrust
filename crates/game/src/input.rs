@@ -6,7 +6,7 @@ use bevy::window::PrimaryWindow;
 use std::collections::BTreeSet;
 
 use oar_core::{Phys2, Tile};
-use oar_data::UnitTypeId;
+use oar_data::{TechId, UnitTypeId};
 use oar_sim::grid::footprint_tiles;
 use oar_sim::{CommandPayload, PlayerId, Sim, UnitId};
 
@@ -245,9 +245,49 @@ pub fn hotkeys(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
             }
         }
     }
+    let options = research_options(&game.sim, LOCAL_PLAYER, &game.selected);
+    for (n, (building, tech)) in options.into_iter().enumerate().take(RESEARCH_KEYS.len()) {
+        if keys.just_pressed(RESEARCH_KEYS[n]) {
+            game.pending
+                .push(CommandPayload::Research { building, tech });
+        }
+    }
     if keys.just_pressed(KeyCode::Escape) {
         game.placing = None;
     }
+}
+
+/// Keys for the research options, in [`research_options`] order.
+const RESEARCH_KEYS: [KeyCode; 9] = [
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+    KeyCode::Digit5,
+    KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
+];
+
+/// The techs the selected buildings can research now, costs aside, as
+/// (building, tech) in selection then data order.
+pub fn research_options(
+    sim: &Sim,
+    player: PlayerId,
+    selected: &BTreeSet<UnitId>,
+) -> Vec<(UnitId, TechId)> {
+    let techs =
+        (0..sim.data().techs.len()).map(|t| TechId(u16::try_from(t).expect("tech IDs fit u16")));
+    selected
+        .iter()
+        .flat_map(|&b| {
+            techs
+                .clone()
+                .filter(move |&t| sim.can_research(player, b, t))
+                .map(move |t| (b, t))
+        })
+        .collect()
 }
 
 /// While placing, shows the footprint under the cursor (green where it fits);
@@ -354,8 +394,8 @@ mod tests {
     use oar_sim::{Sim, UnitId};
 
     use super::{
-        Ability, able_to, pick_enemy, pick_target, placement_anchor, split_attackers,
-        split_gatherers,
+        Ability, able_to, pick_enemy, pick_target, placement_anchor, research_options,
+        split_attackers, split_gatherers,
     };
     use crate::sandbox;
 
@@ -443,6 +483,20 @@ mod tests {
         let (attack, walk) = split_attackers(&sim, &selection);
         assert_eq!(attack, vec![named(&sim, "villager"), named(&sim, "scout")]);
         assert_eq!(walk, vec![named(&sim, "town_center")]);
+    }
+
+    #[test]
+    fn research_options_list_what_selected_buildings_can_research_now() {
+        let sim = sim();
+        let tc = named(&sim, "town_center");
+        let tech = |n: &str| sim.data().tech_id(n).unwrap();
+        let selection: BTreeSet<_> = [tc, named(&sim, "villager")].into();
+        assert_eq!(
+            research_options(&sim, sandbox::LOCAL_PLAYER, &selection),
+            vec![(tc, tech("loom")), (tc, tech("feudal_age"))],
+            "wheelbarrow and the rest need the Feudal Age"
+        );
+        assert!(research_options(&sim, sandbox::LOCAL_PLAYER, &BTreeSet::new()).is_empty());
     }
 
     #[test]
