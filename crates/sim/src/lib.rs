@@ -12,4 +12,6 @@ pub mod timer;
 pub use command::{Command, CommandError, CommandPayload, PlayerId, TICKS_PER_SECOND, Tick};
 pub use sim::{GameSetup, Sim};
 pub use timer::TimerQueue;
+pub mod map;
+pub mod pathfinding;
 pub mod replay;

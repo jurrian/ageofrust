@@ -33,6 +33,7 @@ name = "oar-sim"
 version = "0.1.0"
 dependencies = [
  "oar-core",
+ "oar-data",
  "ron",
  "serde",
 ]
