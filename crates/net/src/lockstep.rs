@@ -22,6 +22,8 @@ pub struct Lockstep {
     next_send: Tick,
     /// The next tick to simulate.
     next_tick: Tick,
+    /// The next tick due from each player.
+    expected: Vec<Tick>,
     /// Inputs for ticks from `next_tick` on, one slot per player.
     inputs: BTreeMap<Tick, Vec<Option<Vec<CommandPayload>>>>,
     /// Every command simulated so far, in order.
@@ -48,6 +50,7 @@ impl Lockstep {
             queued: Vec::new(),
             next_send: delay,
             next_tick: 0,
+            expected: vec![delay; usize::from(players)],
             inputs: BTreeMap::new(),
             history: Vec::new(),
             checksums: Vec::new(),
@@ -95,11 +98,20 @@ impl Lockstep {
         if player == self.player {
             return Err(NetError::Duplicate { tick, player });
         }
-        let slot = &mut self.slot(tick)[usize::from(player.0)];
-        if slot.is_some() {
+        let expected = &mut self.expected[usize::from(player.0)];
+        if tick < *expected {
             return Err(NetError::Duplicate { tick, player });
         }
-        *slot = Some(input.commands);
+        if tick > *expected {
+            let expected = *expected;
+            return Err(NetError::OutOfOrder {
+                tick,
+                expected,
+                player,
+            });
+        }
+        *expected += 1;
+        self.slot(tick)[usize::from(player.0)] = Some(input.commands);
         if let Some((at, checksum)) = input.checksum {
             if at == 0 || !at.is_multiple_of(CHECKSUM_INTERVAL) {
                 return Err(NetError::Malformed(format!(
@@ -392,6 +404,26 @@ pub(crate) mod tests {
         };
         assert_eq!(tick, 40, "the first checkpoint after tick 25");
         assert_ne!(local, remote);
+    }
+
+    #[test]
+    fn skipped_ticks_are_errors() {
+        let mut lockstep = Lockstep::new(PlayerId(0), 2, DELAY);
+        let input = |tick| TickInput {
+            tick,
+            player: PlayerId(1),
+            commands: Vec::new(),
+            checksum: None,
+        };
+        assert_eq!(lockstep.receive(input(DELAY)), Ok(()));
+        assert_eq!(
+            lockstep.receive(input(DELAY + 2)),
+            Err(NetError::OutOfOrder {
+                tick: DELAY + 2,
+                expected: DELAY + 1,
+                player: PlayerId(1)
+            })
+        );
     }
 
     #[test]

@@ -77,6 +77,15 @@ pub enum NetError {
         /// The sender.
         player: PlayerId,
     },
+    /// An input that skips ticks: each player's inputs arrive in tick order.
+    OutOfOrder {
+        /// The input's tick.
+        tick: Tick,
+        /// The tick due from that player.
+        expected: Tick,
+        /// The sender.
+        player: PlayerId,
+    },
     /// An input from a player not in the game.
     UnknownPlayer(PlayerId),
     /// A player's state differs from the local one at a checkpoint.
@@ -106,6 +115,15 @@ impl fmt::Display for NetError {
                     player.0
                 )
             }
+            NetError::OutOfOrder {
+                tick,
+                expected,
+                player,
+            } => write!(
+                f,
+                "input from player {} for tick {tick}, expected tick {expected}",
+                player.0
+            ),
             NetError::UnknownPlayer(p) => write!(f, "input from unknown player {}", p.0),
             NetError::Desync {
                 tick,
