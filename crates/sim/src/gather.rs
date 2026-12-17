@@ -37,16 +37,7 @@ impl Sim {
             .units
             .iter()
             .filter(|u| u.supply_left == Some(0))
-            .map(|u| {
-                (
-                    u.id,
-                    self.data
-                        .unit_type(u.unit_type)
-                        .supply
-                        .expect("site has supply")
-                        .kind,
-                )
-            })
+            .map(|u| (u.id, self.type_of(u).supply.expect("site has supply").kind))
             .collect();
         if exhausted.is_empty() {
             return;
@@ -66,14 +57,12 @@ impl Sim {
     pub(crate) fn gather_from(&mut self, i: usize, j: usize) {
         let site = self.units[j].id;
         let kind = self
-            .data
-            .unit_type(self.units[j].unit_type)
+            .type_of(&self.units[j])
             .supply
             .expect("site has supply")
             .kind;
         let gatherer = self
-            .data
-            .unit_type(self.units[i].unit_type)
+            .type_of(&self.units[i])
             .gatherer
             .as_ref()
             .expect("validated gatherer");
@@ -115,9 +104,7 @@ impl Sim {
             .units
             .iter()
             .filter(|u| {
-                u.owner == owner
-                    && u.is_complete()
-                    && self.data.unit_type(u.unit_type).dropsite.contains(&kind)
+                u.owner == owner && u.is_complete() && self.type_of(u).dropsite.contains(&kind)
             })
             .map(|u| (distance_squared(from, u.pos), u.id))
             .collect();
@@ -158,12 +145,7 @@ impl Sim {
             .units
             .iter()
             .filter(|u| u.supply_left.is_some_and(|n| n > 0))
-            .filter(|u| {
-                self.data
-                    .unit_type(u.unit_type)
-                    .supply
-                    .is_some_and(|s| s.kind == kind)
-            })
+            .filter(|u| self.type_of(u).supply.is_some_and(|s| s.kind == kind))
             .map(|u| (distance_squared(from, u.pos), u.id))
             .filter(|&(d, _)| d <= range)
             .collect();
@@ -182,7 +164,7 @@ impl Sim {
     /// Path from `from` to a free tile next to `target`'s footprint.
     pub(crate) fn path_next_to_unit(&self, from: Phys2, target: UnitId) -> Option<Vec<Phys2>> {
         let t = self.unit(target)?;
-        let size = self.data.unit_type(t.unit_type).footprint.unwrap_or(1);
+        let size = self.type_of(t).footprint.unwrap_or(1);
         find_path_next_to(&self.grid(), from, (t.pos.tile(), size))
     }
 }

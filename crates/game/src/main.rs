@@ -109,17 +109,13 @@ struct ResourceBar;
 
 /// Offset from a unit's position (the centre of its anchor tile) to the centre of its footprint.
 fn footprint_offset(sim: &Sim, unit: &Unit) -> Vec2 {
-    let size = sim
-        .data()
-        .unit_type(unit.unit_type)
-        .footprint
-        .map_or(1.0, f32::from);
+    let size = sim.type_of(unit).footprint.map_or(1.0, f32::from);
     let half = (size - 1.0) / 2.0;
     view::phys_to_screen(half, half)
 }
 
 fn unit_color(sim: &Sim, unit: &Unit) -> Color {
-    let kind = sim.data().unit_type(unit.unit_type).supply.map(|s| s.kind);
+    let kind = sim.type_of(unit).supply.map(|s| s.kind);
     match (kind, unit.owner) {
         (Some(ResourceKind::Food), _) => Color::srgb(0.8, 0.2, 0.6),
         (Some(ResourceKind::Wood), _) => Color::srgb(0.05, 0.3, 0.08),
@@ -237,7 +233,7 @@ fn sync_views(
         }
     }
     for unit in sim.units().iter().filter(|u| !drawn.contains(&u.id)) {
-        let unit_type = sim.data().unit_type(unit.unit_type);
+        let unit_type = sim.type_of(unit);
         let shape = match unit_type.footprint {
             Some(size) => {
                 // Slightly smaller than the footprint, so neighbouring trees stay distinguishable.
@@ -291,7 +287,7 @@ fn draw_selection(game: Res<Game>, views: Query<(&UnitView, &Transform)>, mut gi
         let Some(unit) = game.sim.unit(view.0) else {
             continue;
         };
-        let radius = game.sim.data().unit_type(unit.unit_type).radius.to_f32() * 1.4;
+        let radius = game.sim.type_of(unit).radius.to_f32() * 1.4;
         let half = Vec2::new(radius * view::TILE_W / 2.0, radius * view::TILE_H / 2.0);
         gizmos.ellipse_2d(
             Isometry2d::from_translation(transform.translation.truncate()),
@@ -307,7 +303,7 @@ fn draw_health(game: Res<Game>, views: Query<(&UnitView, &Transform)>, mut gizmo
         let Some(unit) = game.sim.unit(view.0) else {
             continue;
         };
-        let t = game.sim.data().unit_type(unit.unit_type);
+        let t = game.sim.type_of(unit);
         if unit.hp >= t.hp {
             continue;
         }

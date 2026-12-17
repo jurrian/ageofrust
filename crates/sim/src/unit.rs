@@ -1,7 +1,7 @@
 //! Units: the movable things players own.
 
 use oar_core::{Fixed, Hasher, Phys2, StateHash};
-use oar_data::{GameData, ResourceKind, UnitTypeId};
+use oar_data::{ResourceKind, UnitType, UnitTypeId};
 use serde::{Deserialize, Serialize};
 
 use crate::command::PlayerId;
@@ -77,16 +77,16 @@ impl Unit {
         owner: Option<PlayerId>,
         unit_type: UnitTypeId,
         pos: Phys2,
-        data: &GameData,
+        t: &UnitType,
     ) -> Unit {
         Unit {
             id,
             owner,
             unit_type,
             pos,
-            supply_left: data.unit_type(unit_type).supply.map(|s| s.amount),
+            supply_left: t.supply.map(|s| s.amount),
             carrying: None,
-            hp: data.unit_type(unit_type).hp,
+            hp: t.hp,
             cooldown: 0,
             construction: None,
             task: Task::Idle,

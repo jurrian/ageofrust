@@ -39,12 +39,7 @@ impl Sim {
             let Some(i) = self.owned(player, id) else {
                 continue;
             };
-            if self
-                .data
-                .unit_type(self.units[i].unit_type)
-                .attack
-                .is_none()
-            {
+            if self.type_of(&self.units[i]).attack.is_none() {
                 self.rejections.push(Rejected {
                     player,
                     reason: Rejection::CannotAttack(id),
@@ -63,8 +58,7 @@ impl Sim {
             return;
         };
         let attack = self
-            .data
-            .unit_type(self.units[i].unit_type)
+            .type_of(&self.units[i])
             .attack
             .expect("attackers have an attack");
         if self.gap(i, j) <= attack.range + contact() {
@@ -76,11 +70,7 @@ impl Sim {
         }
 
         let target_pos = self.units[j].pos;
-        let building = self
-            .data
-            .unit_type(self.units[j].unit_type)
-            .footprint
-            .is_some();
+        let building = self.type_of(&self.units[j]).footprint.is_some();
         // Buildings stay put; units are re-pathed once they move a tile from the path's end.
         let stale = match self.units[i].path.last() {
             None => true,
@@ -108,7 +98,7 @@ impl Sim {
     /// (ties to the lower ID). Villagers and other gatherers do not seek fights.
     pub(crate) fn seek_enemy(&mut self, i: usize) {
         let a = &self.units[i];
-        let t = self.data.unit_type(a.unit_type);
+        let t = self.type_of(a);
         let Some(owner) = a.owner else {
             return;
         };
@@ -128,15 +118,10 @@ impl Sim {
     /// Unit `i` hits unit `j` and starts reloading.
     fn hit(&mut self, i: usize, j: usize) {
         let attack = self
-            .data
-            .unit_type(self.units[i].unit_type)
+            .type_of(&self.units[i])
             .attack
             .expect("attackers have an attack");
-        let armor = self
-            .data
-            .unit_type(self.units[j].unit_type)
-            .armor
-            .against(attack.kind);
+        let armor = self.type_of(&self.units[j]).armor.against(attack.kind);
         let damage = attack.damage.saturating_sub(armor).max(1);
         self.units[j].hp = self.units[j].hp.saturating_sub(damage);
         let ticks = attack.reload
@@ -148,8 +133,8 @@ impl Sim {
     /// Gap between unit `i`'s edge and unit `j`'s edge or footprint, in tiles.
     fn gap(&self, i: usize, j: usize) -> Fixed {
         let (a, b) = (&self.units[i], &self.units[j]);
-        let radius = self.data.unit_type(a.unit_type).radius;
-        let target = self.data.unit_type(b.unit_type);
+        let radius = self.type_of(a).radius;
+        let target = self.type_of(b);
         match target.footprint {
             Some(size) => {
                 let anchor = b.pos.tile();

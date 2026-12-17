@@ -25,7 +25,7 @@ impl Sim {
     pub fn population(&self, player: PlayerId) -> (u32, u32) {
         let (mut used, mut space) = (0, 0);
         for u in self.units.iter().filter(|u| u.owner == Some(player)) {
-            let t = self.data.unit_type(u.unit_type);
+            let t = self.type_of(u);
             used += u32::from(t.pop_cost);
             if u.is_complete() {
                 space += u32::from(t.pop_space);
@@ -40,11 +40,7 @@ impl Sim {
             return;
         };
         let b = &self.units[i];
-        let trains = self
-            .data
-            .unit_type(b.unit_type)
-            .train_ids
-            .contains(&unit_type);
+        let trains = self.type_of(b).train_ids.contains(&unit_type);
         if !trains || !b.is_complete() || b.queue.len() >= MAX_QUEUE {
             self.rejections.push(Rejected {
                 player,
@@ -52,7 +48,10 @@ impl Sim {
             });
             return;
         }
-        if !self.pay(player, self.data.unit_type(unit_type).cost.as_array()) {
+        if !self.pay(
+            player,
+            self.unit_type(Some(player), unit_type).cost.as_array(),
+        ) {
             self.rejections.push(Rejected {
                 player,
                 reason: Rejection::CannotAfford,
@@ -65,8 +64,8 @@ impl Sim {
     /// One tick of training in building `i`, whose queue is not empty.
     pub(crate) fn train(&mut self, i: usize) {
         let unit_type = self.units[i].queue[0];
-        let t = self.data.unit_type(unit_type);
-        let needed = t.create_time.expect("validated create_time");
+        let t = self.unit_type(self.units[i].owner, unit_type);
+        let (needed, pop_cost) = (t.create_time.expect("validated create_time"), t.pop_cost);
         if self.units[i].progress < needed {
             let ticks = Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
             self.units[i].progress += Fixed::from_int(1) / ticks;
@@ -79,7 +78,7 @@ impl Sim {
             .owner
             .expect("buildings that train have an owner");
         let (used, space) = self.population(owner);
-        if used + u32::from(t.pop_cost) > space {
+        if used + u32::from(pop_cost) > space {
             return;
         }
         let Some(tile) = self.free_tile_around(i) else {
@@ -93,12 +92,7 @@ impl Sim {
     /// The first free, passable tile in the rings around unit `i`'s footprint.
     fn free_tile_around(&self, i: usize) -> Option<Tile> {
         let anchor = self.units[i].pos.tile();
-        let size = i32::from(
-            self.data
-                .unit_type(self.units[i].unit_type)
-                .footprint
-                .unwrap_or(1),
-        );
+        let size = i32::from(self.type_of(&self.units[i]).footprint.unwrap_or(1));
         let grid = self.grid();
         let occupied = |t: Tile| self.units.iter().any(|u| u.pos.tile() == t);
         (1..=SPAWN_RINGS).find_map(|r| {

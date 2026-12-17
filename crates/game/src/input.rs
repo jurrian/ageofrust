@@ -97,7 +97,7 @@ pub fn select(
     let picked: Vec<_> = if rect.width().max(rect.height()) < CLICK_SLOP {
         let clicked = view::phys_of(pos);
         own.filter(|u| {
-            let radius = game.sim.data().unit_type(u.unit_type).radius;
+            let radius = game.sim.type_of(u).radius;
             (u.pos - clicked).length() <= radius
         })
         .map(|u| u.id)
@@ -159,7 +159,7 @@ pub fn pick_target(sim: &Sim, at: Phys2) -> Option<UnitId> {
         .iter()
         .filter(|u| u.supply_left.is_some_and(|n| n > 0))
         .find(|u| {
-            let size = sim.data().unit_type(u.unit_type).footprint.unwrap_or(1);
+            let size = sim.type_of(u).footprint.unwrap_or(1);
             footprint_tiles(u.pos.tile(), size).any(|t| t == tile)
         })
         .map(|u| u.id)
@@ -173,7 +173,7 @@ pub fn pick_enemy(sim: &Sim, at: Phys2, player: PlayerId) -> Option<UnitId> {
         .iter()
         .filter(|u| u.owner.is_some_and(|o| o != player))
         .find(|u| {
-            let t = sim.data().unit_type(u.unit_type);
+            let t = sim.type_of(u);
             match t.footprint {
                 Some(size) => footprint_tiles(u.pos.tile(), size).any(|f| f == tile),
                 None => (u.pos - at).length() <= t.radius,
@@ -186,7 +186,7 @@ pub fn pick_enemy(sim: &Sim, at: Phys2, player: PlayerId) -> Option<UnitId> {
 fn split_attackers(sim: &Sim, units: &BTreeSet<UnitId>) -> (Vec<UnitId>, Vec<UnitId>) {
     units.iter().copied().partition(|&id| {
         sim.unit(id)
-            .is_some_and(|u| sim.data().unit_type(u.unit_type).attack.is_some())
+            .is_some_and(|u| sim.type_of(u).attack.is_some())
     })
 }
 
@@ -198,12 +198,10 @@ fn split_gatherers(
 ) -> (Vec<UnitId>, Vec<UnitId>) {
     let kind = sim
         .unit(site)
-        .and_then(|s| sim.data().unit_type(s.unit_type).supply)
+        .and_then(|s| sim.type_of(s).supply)
         .map(|s| s.kind);
     units.iter().copied().partition(|&id| {
-        let gatherer = sim
-            .unit(id)
-            .and_then(|u| sim.data().unit_type(u.unit_type).gatherer.as_ref());
+        let gatherer = sim.unit(id).and_then(|u| sim.type_of(u).gatherer.as_ref());
         kind.zip(gatherer).is_some_and(|(k, g)| g.rate(k).is_some())
     })
 }
@@ -319,7 +317,7 @@ pub fn able_to(sim: &Sim, selected: &BTreeSet<UnitId>, ability: Ability) -> Vec<
         .iter()
         .filter_map(|&id| sim.unit(id))
         .filter(|u| {
-            let t = sim.data().unit_type(u.unit_type);
+            let t = sim.type_of(u);
             match ability {
                 Ability::Build(b) => t.build_ids.contains(&b),
                 Ability::Train(b) => u.is_complete() && t.train_ids.contains(&b),

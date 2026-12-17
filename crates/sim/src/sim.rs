@@ -4,7 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use oar_core::{Checksum, Fixed, Hasher, Phys2, Rng, StateHash, Tile};
-use oar_data::{GameData, UnitTypeId};
+use oar_data::{GameData, UnitType, UnitTypeId};
 use serde::{Deserialize, Serialize};
 
 use crate::command::{
@@ -39,6 +39,13 @@ pub struct StartUnit {
     pub unit_type: UnitTypeId,
     /// Where it starts.
     pub pos: Phys2,
+}
+
+/// What a player has made of the game data.
+#[derive(Clone, Debug)]
+pub(crate) struct PlayerState {
+    /// Unit types with the player's research applied, indexed by [`UnitTypeId`].
+    pub(crate) types: Vec<UnitType>,
 }
 
 /// Why a game setup cannot start; `index` is the position in [`GameSetup::units`].
@@ -89,6 +96,8 @@ pub struct Sim {
     pub(crate) defeated: Vec<bool>,
     /// Resources per player, indexed by [`ResourceKind::index`].
     pub(crate) stockpiles: Vec<[u32; 4]>,
+    /// What each player has made of the game data.
+    pub(crate) players: Vec<PlayerState>,
     /// Commands of the last step that the game state did not allow; not part of the checksum.
     pub(crate) rejections: Vec<Rejected>,
     map: Map,
@@ -124,21 +133,23 @@ impl Sim {
                 return Err(SetupError::OffMap { index });
             }
             let id = UnitId(u32::try_from(index).expect("fewer than 2^32 start units"));
-            units.push(Unit::new(
-                id,
-                start.owner,
-                start.unit_type,
-                start.pos,
-                &data,
-            ));
+            // No research yet, so every player's types are the base data.
+            let t = data.unit_type(start.unit_type);
+            units.push(Unit::new(id, start.owner, start.unit_type, start.pos, t));
         }
 
         let mut sim = Sim {
-            data,
+            data: data.clone(),
             tick: 0,
             rng: Rng::new(setup.seed),
             defeated: vec![false; usize::from(setup.players)],
             stockpiles: vec![setup.resources; usize::from(setup.players)],
+            players: vec![
+                PlayerState {
+                    types: data.unit_types.clone()
+                };
+                usize::from(setup.players)
+            ],
             rejections: Vec::new(),
             map: setup.map.clone(),
             next_id: u32::try_from(units.len()).expect("fewer than 2^32 start units"),
@@ -154,7 +165,7 @@ impl Sim {
         let map = &self.map;
         let mut blocked = vec![false; usize::from(map.width()) * usize::from(map.height())];
         for unit in &self.units {
-            if let Some(size) = self.data.unit_type(unit.unit_type).footprint {
+            if let Some(size) = self.type_of(unit).footprint {
                 for t in footprint_tiles(unit.pos.tile(), size) {
                     if let Some(i) = map.index(t) {
                         blocked[i] = true;
@@ -220,8 +231,8 @@ impl Sim {
             .next_id
             .checked_add(1)
             .expect("fewer than 2^32 units per game");
-        self.units
-            .push(Unit::new(id, owner, unit_type, pos, &self.data));
+        let unit = Unit::new(id, owner, unit_type, pos, self.unit_type(owner, unit_type));
+        self.units.push(unit);
         self.units.len() - 1
     }
 
@@ -235,6 +246,20 @@ impl Sim {
             *have -= need;
         }
         true
+    }
+
+    /// A unit type as it is for `owner`, with the owner's research applied;
+    /// gaia gets the base data.
+    pub fn unit_type(&self, owner: Option<PlayerId>, t: UnitTypeId) -> &UnitType {
+        match owner {
+            Some(p) => &self.players[usize::from(p.0)].types[usize::from(t.0)],
+            None => self.data.unit_type(t),
+        }
+    }
+
+    /// The type of a unit, as it is for the unit's owner.
+    pub fn type_of(&self, unit: &Unit) -> &UnitType {
+        self.unit_type(unit.owner, unit.unit_type)
     }
 
     /// Position of a unit in [`Sim::units`].
@@ -346,16 +371,12 @@ impl Sim {
                     self.rejections.push(Rejected { player, reason });
                     return;
                 };
-                let kind = self.data.unit_type(site.unit_type).supply.map(|s| s.kind);
+                let kind = self.type_of(site).supply.map(|s| s.kind);
                 for &id in units {
                     let Some(i) = self.owned(player, id) else {
                         continue;
                     };
-                    let gatherer = self
-                        .data
-                        .unit_type(self.units[i].unit_type)
-                        .gatherer
-                        .as_ref();
+                    let gatherer = self.type_of(&self.units[i]).gatherer.as_ref();
                     if kind.and_then(|k| gatherer?.rate(k)).is_none() {
                         self.rejections.push(Rejected {
                             player,
@@ -419,10 +440,9 @@ impl Sim {
     /// Moves a unit one tick along its path.
     pub(crate) fn walk(&mut self, i: usize) {
         let ticks = Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
+        let speed = self.type_of(&self.units[i]).speed;
         let unit = &mut self.units[i];
-        if let (Some(&next), Some(speed)) =
-            (unit.path.first(), self.data.unit_type(unit.unit_type).speed)
-        {
+        if let (Some(&next), Some(speed)) = (unit.path.first(), speed) {
             let step = speed / ticks;
             let delta = next - unit.pos;
             let distance = delta.length();

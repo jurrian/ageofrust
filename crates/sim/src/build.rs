@@ -16,7 +16,8 @@ impl Sim {
     /// Whether a building of `unit_type` fits with its west corner at `at`:
     /// every footprint tile is on the map, passable and free of units.
     pub fn can_place(&self, unit_type: UnitTypeId, at: Tile) -> bool {
-        let Some(size) = self.data.unit_type(unit_type).footprint else {
+        // Footprints are the same for every player.
+        let Some(size) = self.unit_type(None, unit_type).footprint else {
             return false;
         };
         let grid = self.grid();
@@ -38,12 +39,7 @@ impl Sim {
             let Some(i) = self.owned(player, id) else {
                 continue;
             };
-            if self
-                .data
-                .unit_type(self.units[i].unit_type)
-                .build_ids
-                .contains(&unit_type)
-            {
+            if self.type_of(&self.units[i]).build_ids.contains(&unit_type) {
                 builders.push(i);
             } else {
                 self.rejections.push(Rejected {
@@ -62,7 +58,10 @@ impl Sim {
             });
             return;
         }
-        if !self.pay(player, self.data.unit_type(unit_type).cost.as_array()) {
+        if !self.pay(
+            player,
+            self.unit_type(Some(player), unit_type).cost.as_array(),
+        ) {
             self.rejections.push(Rejected {
                 player,
                 reason: Rejection::CannotAfford,
@@ -106,8 +105,7 @@ impl Sim {
         let ticks = Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
         let done = done + Fixed::from_int(1) / ticks;
         let needed = self
-            .data
-            .unit_type(self.units[j].unit_type)
+            .type_of(&self.units[j])
             .create_time
             .expect("validated create_time");
         if done < needed {
