@@ -11,7 +11,7 @@ use oar_sim::{PlayerId, Production, Sim, UnitId};
 
 use crate::input::{Ability, BUILD_KEYS, TRAIN_KEYS, able_to, key_name, research_options};
 use crate::net::Net;
-use crate::{Game, HudNode};
+use crate::{AppState, Game, HudNode};
 
 /// Background of the panels.
 const PANEL: Color = Color::srgba(0.05, 0.05, 0.07, 0.85);
@@ -253,6 +253,7 @@ fn panel(commands: &mut Commands, marker: impl Component, node: Node) {
         .spawn((
             marker,
             HudNode,
+            DespawnOnExit(AppState::Playing),
             RelativeCursorPosition::default(),
             BackgroundColor(PANEL),
             node,
@@ -310,6 +311,7 @@ pub fn spawn(mut commands: Commands) {
     commands
         .spawn((
             Messages,
+            DespawnOnExit(AppState::Playing),
             Node {
                 position_type: PositionType::Absolute,
                 top: Val::Px(48.0),

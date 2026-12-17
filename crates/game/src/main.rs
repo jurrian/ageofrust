@@ -19,7 +19,7 @@ use oar_net::{ClientLobby, DesyncReport, HostLobby, NetError, write_report};
 use oar_sim::{Command, CommandPayload, GameSetup, PlayerId, Sim, TICKS_PER_SECOND, Unit, UnitId};
 
 use crate::fog::{Fog, TileFog};
-use crate::net::{Mode, Net, Options};
+use crate::net::{Mode, Net};
 
 /// Input delay of network games in ticks (200 ms).
 const INPUT_DELAY: u64 = 4;
@@ -41,77 +41,138 @@ fn main() -> AppExit {
             return AppExit::error();
         }
     };
-    let data = load_data();
-    let setup = sandbox::setup(&data);
-    let sim = Sim::new(data.clone(), &setup).expect("sandbox setup is valid");
-    let previous = positions(&sim);
-    let net = connect(&options, &data, &setup);
 
-    App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "ageofrust sandbox".into(),
-                ..default()
-            }),
+    let mut app = App::new();
+    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: "ageofrust".into(),
             ..default()
-        }))
-        .insert_resource(ClearColor(Color::srgb(0.05, 0.05, 0.08)))
-        .insert_resource(ScreenshotPath(options.screenshot.clone()))
-        .init_resource::<Stopped>()
-        .insert_resource(Game {
-            data,
-            setup,
-            player: sandbox::LOCAL_PLAYER,
-            net,
-            recenter: true,
-            stop_at: options.exit_at,
-            fog: Fog::new(sim.map().width(), sim.map().height()),
-            fog_tick: None,
-            sim,
-            previous,
-            accumulator: Duration::ZERO,
-            pending: Vec::new(),
-            selected: BTreeSet::new(),
-            placing: None,
-            feedback: None,
-        })
-        .init_resource::<PointerOverUi>()
-        .add_systems(Startup, (spawn_world, minimap::spawn, hud::spawn).chain())
-        .add_systems(
-            Update,
-            (
-                center_camera,
-                pointer_over_ui,
-                minimap::click,
-                input::camera,
-                input::hotkeys,
-                input::select,
-                input::place,
-                input::order,
-                advance_simulation,
-                update_fog,
-                draw_fog,
-                sync_views,
-                draw_units,
-                draw_selection,
-                draw_health,
-                minimap::draw,
-                hud::draw,
-                exit_at,
-            )
-                .chain(),
+        }),
+        ..default()
+    }))
+    .insert_resource(ClearColor(Color::srgb(0.05, 0.05, 0.08)))
+    .insert_resource(ScreenshotPath(options.screenshot.clone()))
+    .init_resource::<Stopped>()
+    .init_resource::<PointerOverUi>()
+    .insert_resource(Launch {
+        mode: options.mode.clone(),
+        name: options.name.clone(),
+    })
+    .add_systems(Startup, spawn_camera);
+    add_lifecycle(&mut app, AppState::Playing, options.exit_at);
+    app.add_systems(
+        Update,
+        (
+            center_camera,
+            pointer_over_ui,
+            minimap::click,
+            input::camera,
+            input::hotkeys,
+            input::select,
+            input::place,
+            input::order,
+            advance_simulation,
+            update_fog,
+            draw_fog,
+            sync_views,
+            draw_units,
+            draw_selection,
+            draw_health,
+            minimap::draw,
+            hud::draw,
+            exit_at,
         )
-        .run()
+            .chain()
+            .run_if(in_state(AppState::Playing)),
+    );
+    app.run()
 }
 
-/// Opens the lobby the options ask for; the game starts at once offline.
-fn connect(options: &Options, data: &GameData, setup: &GameSetup) -> Net {
-    let opened = match options.mode {
+/// Whether the player is in the menus or in a game.
+#[derive(States, Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum AppState {
+    /// The start screen.
+    #[default]
+    Menu,
+    /// A game, alone or over the network.
+    Playing,
+}
+
+/// How the next game starts.
+#[derive(Resource, Clone, Debug)]
+pub struct Launch {
+    /// Alone, hosting or joining.
+    pub mode: Mode,
+    /// The local player's name.
+    pub name: String,
+}
+
+/// The game data, loaded once.
+#[derive(Resource)]
+struct Data(Arc<GameData>);
+
+/// The tick games stop at, from `--exit-at`.
+#[derive(Resource)]
+struct StopAt(Option<u64>);
+
+/// Adds the app states, and creating and removing games on entering and
+/// leaving [`AppState::Playing`].
+fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
+    app.insert_resource(Data(load_data()))
+        .insert_resource(StopAt(stop_at))
+        .insert_state(initial)
+        .add_systems(
+            OnEnter(AppState::Playing),
+            (start_game, spawn_world, minimap::spawn, hud::spawn).chain(),
+        )
+        .add_systems(OnExit(AppState::Playing), end_game);
+}
+
+/// Creates the game the [`Launch`] asks for.
+fn start_game(mut commands: Commands, data: Res<Data>, launch: Res<Launch>, stop_at: Res<StopAt>) {
+    let data = data.0.clone();
+    let setup = sandbox::setup(&data);
+    let sim = Sim::new(data.clone(), &setup).expect("sandbox setup is valid");
+    let net = connect(&launch, &data, &setup);
+    commands.insert_resource(Game {
+        data,
+        setup,
+        player: sandbox::LOCAL_PLAYER,
+        net,
+        recenter: true,
+        stop_at: stop_at.0,
+        fog: Fog::new(sim.map().width(), sim.map().height()),
+        fog_tick: None,
+        previous: positions(&sim),
+        sim,
+        accumulator: Duration::ZERO,
+        pending: Vec::new(),
+        selected: BTreeSet::new(),
+        placing: None,
+        feedback: None,
+    });
+}
+
+/// Removes the game; its entities go with the state. Dropping it closes
+/// any network connection.
+fn end_game(mut commands: Commands) {
+    commands.remove_resource::<Game>();
+    commands.remove_resource::<TerrainMaterials>();
+    commands.remove_resource::<minimap::MinimapImage>();
+}
+
+fn spawn_camera(mut commands: Commands) {
+    commands.spawn((Camera2d, Transform::default()));
+}
+
+/// Opens the lobby the launch asks for; the game starts at once offline.
+fn connect(launch: &Launch, data: &GameData, setup: &GameSetup) -> Net {
+    let opened = match launch.mode {
         Mode::Offline => return Net::Offline,
         Mode::Host(port) => {
             let addr = (std::net::Ipv4Addr::UNSPECIFIED, port).into();
             HostLobby::open(
-                options.name.clone(),
+                launch.name.clone(),
                 data.checksum(),
                 setup.clone(),
                 INPUT_DELAY,
@@ -120,7 +181,7 @@ fn connect(options: &Options, data: &GameData, setup: &GameSetup) -> Net {
             .map(Net::Hosting)
         }
         Mode::Join(addr) => {
-            ClientLobby::join(addr, options.name.clone(), data.checksum()).map(Net::Joining)
+            ClientLobby::join(addr, launch.name.clone(), data.checksum()).map(Net::Joining)
         }
     };
     opened.unwrap_or_else(|e| Net::Ended(e.to_string()))
@@ -384,7 +445,6 @@ fn spawn_world(
 ) {
     let sim = &game.sim;
     let map = sim.map();
-    commands.spawn((Camera2d, Transform::default()));
 
     let diamond = meshes.add(Rhombus::new(view::TILE_W, view::TILE_H));
     let unexplored = materials.add(Color::srgb(0.02, 0.02, 0.03));
@@ -408,6 +468,7 @@ fn spawn_world(
             let terrain = map.get(tile).expect("tile on map");
             commands.spawn((
                 TileView(tile, usize::from(terrain.0)),
+                DespawnOnExit(AppState::Playing),
                 Mesh2d(diamond.clone()),
                 MeshMaterial2d(terrain_materials[usize::from(terrain.0)][2].clone()),
                 Transform::from_translation(view::screen_of(tile.center()).extend(0.0)),
@@ -555,6 +616,7 @@ fn sync_views(
         };
         commands.spawn((
             UnitView(unit.id, unit.is_complete()),
+            DespawnOnExit(AppState::Playing),
             Mesh2d(shape),
             MeshMaterial2d(materials.add(unit_color(sim, unit))),
             Transform::from_translation(Vec3::new(0.0, 0.0, -10.0)),
@@ -635,5 +697,62 @@ fn draw_health(game: Res<Game>, views: Query<(&UnitView, &Transform)>, mut gizmo
             left + Vec2::new(health, 0.0),
             Color::srgb(0.2, 0.9, 0.2),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::prelude::*;
+    use bevy::state::app::StatesPlugin;
+
+    use super::{AppState, Game, Launch, TileView, add_lifecycle};
+    use crate::net::Mode;
+
+    /// A headless app with the game's lifecycle and nothing drawn.
+    fn app(launch: Mode) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, AssetPlugin::default()))
+            .init_asset::<Mesh>()
+            .init_asset::<ColorMaterial>()
+            .init_asset::<Image>()
+            .insert_resource(Launch {
+                mode: launch,
+                name: "test".into(),
+            });
+        add_lifecycle(&mut app, AppState::Menu, None);
+        app.update();
+        app
+    }
+
+    fn enter(app: &mut App, state: AppState) {
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(state);
+        app.update();
+    }
+
+    fn tiles(app: &mut App) -> usize {
+        app.world_mut()
+            .query::<&TileView>()
+            .iter(app.world())
+            .count()
+    }
+
+    #[test]
+    fn games_come_and_go_with_play() {
+        let mut app = app(Mode::Offline);
+        assert!(
+            app.world().get_resource::<Game>().is_none(),
+            "no game in the menu"
+        );
+        enter(&mut app, AppState::Playing);
+        assert!(app.world().get_resource::<Game>().is_some());
+        let first = tiles(&mut app);
+        assert!(first > 0);
+        enter(&mut app, AppState::Menu);
+        assert!(app.world().get_resource::<Game>().is_none());
+        assert_eq!(tiles(&mut app), 0, "the world went with the game");
+        enter(&mut app, AppState::Playing);
+        assert_eq!(tiles(&mut app), first, "a second game has one world");
     }
 }

@@ -12,7 +12,7 @@ use oar_core::Tile;
 use oar_sim::grid::footprint_tiles;
 
 use crate::fog::TileFog;
-use crate::{Game, HudNode, unit_color, view};
+use crate::{AppState, Game, HudNode, unit_color, view};
 
 /// Minimap pixels per tile along the map's diagonal.
 const PIXELS_PER_TILE: u32 = 2;
@@ -76,6 +76,7 @@ pub fn spawn(mut commands: Commands, game: Res<Game>, mut images: ResMut<Assets<
     commands.spawn((
         Minimap,
         HudNode,
+        DespawnOnExit(AppState::Playing),
         ImageNode::new(handle.clone()),
         RelativeCursorPosition::default(),
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
