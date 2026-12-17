@@ -9,7 +9,7 @@
 //! certificate per game and clients accept any certificate.
 
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
@@ -39,11 +39,11 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 #[derive(Debug)]
 pub struct Link {
     outgoing: async_mpsc::UnboundedSender<Message>,
-    incoming: mpsc::Receiver<Result<Message, NetError>>,
-    /// Keeps the network thread alive as long as a link or listener uses it.
-    runtime: Arc<Runtime>,
-    /// Keeps a client's endpoint open.
-    endpoint: Option<quinn::Endpoint>,
+    /// Behind a mutex only so links can be shared between threads.
+    incoming: Mutex<mpsc::Receiver<Result<Message, NetError>>>,
+    /// A client's own network thread and endpoint; a host's links use the
+    /// listener's, and stop working when it goes.
+    client: Option<(Runtime, quinn::Endpoint)>,
     /// The task writing to the stream.
     writer: Option<tokio::task::JoinHandle<()>>,
 }
@@ -53,11 +53,11 @@ impl Drop for Link {
         // Ending the outgoing channel makes the writer deliver what is left,
         // then close the connection.
         self.outgoing = async_mpsc::unbounded_channel().0;
-        if let Some(endpoint) = self.endpoint.take() {
+        if let Some((runtime, endpoint)) = self.client.take() {
             // A client's runtime ends with its link: wait for the writer and
             // the close, and drop the endpoint inside the runtime.
             let writer = self.writer.take();
-            self.runtime.block_on(async move {
+            runtime.block_on(async move {
                 if let Some(writer) = writer {
                     let _ = tokio::time::timeout(Duration::from_secs(2), writer).await;
                 }
@@ -75,7 +75,7 @@ impl Link {
 
     /// The next received message, if one is waiting.
     pub fn try_recv(&self) -> Option<Result<Message, NetError>> {
-        match self.incoming.try_recv() {
+        match self.incoming.lock().expect("never poisoned").try_recv() {
             Ok(m) => Some(m),
             Err(mpsc::TryRecvError::Empty) => None,
             Err(mpsc::TryRecvError::Disconnected) => Some(Err(closed())),
@@ -84,7 +84,12 @@ impl Link {
 
     /// The next received message, waiting up to `timeout` for one.
     pub fn recv_timeout(&self, timeout: Duration) -> Option<Result<Message, NetError>> {
-        match self.incoming.recv_timeout(timeout) {
+        match self
+            .incoming
+            .lock()
+            .expect("never poisoned")
+            .recv_timeout(timeout)
+        {
             Ok(m) => Some(m),
             Err(mpsc::RecvTimeoutError::Timeout) => None,
             Err(mpsc::RecvTimeoutError::Disconnected) => Some(Err(closed())),
@@ -95,25 +100,27 @@ impl Link {
 /// Accepts links from clients.
 #[derive(Debug)]
 pub struct Listener {
-    runtime: Arc<Runtime>,
+    /// The network thread of the listener and its links.
+    runtime: Runtime,
     endpoint: quinn::Endpoint,
-    accepted: mpsc::Receiver<Link>,
+    /// Behind a mutex only so listeners can be shared between threads.
+    accepted: Mutex<mpsc::Receiver<Link>>,
 }
 
 impl Listener {
     /// Listens on `addr`; port 0 picks a free port.
     pub fn bind(addr: SocketAddr) -> Result<Listener, NetError> {
-        let runtime = Arc::new(runtime()?);
+        let runtime = runtime()?;
         let config = server_config()?;
         let endpoint = {
             let _guard = runtime.enter();
             quinn::Endpoint::server(config, addr).map_err(io)?
         };
         let (accepted_tx, accepted) = mpsc::channel();
-        let (accepting, rt) = (endpoint.clone(), runtime.clone());
+        let accepting = endpoint.clone();
         runtime.spawn(async move {
             while let Some(incoming) = accepting.accept().await {
-                let (accepted_tx, rt) = (accepted_tx.clone(), rt.clone());
+                let accepted_tx = accepted_tx.clone();
                 tokio::spawn(async move {
                     // A client that fails its handshake is simply not accepted.
                     let Ok(connection) = incoming.await else {
@@ -122,7 +129,13 @@ impl Listener {
                     let Ok((send, recv)) = connection.accept_bi().await else {
                         return;
                     };
-                    let link = spawn_link(rt, None, connection, send, recv);
+                    let link = spawn_link(
+                        &tokio::runtime::Handle::current(),
+                        None,
+                        connection,
+                        send,
+                        recv,
+                    );
                     let _ = accepted_tx.send(link);
                 });
             }
@@ -130,7 +143,7 @@ impl Listener {
         Ok(Listener {
             runtime,
             endpoint,
-            accepted,
+            accepted: Mutex::new(accepted),
         })
     }
 
@@ -142,7 +155,11 @@ impl Listener {
     /// A newly connected client, if one is waiting. A client's link carries
     /// nothing until the client sends its first message.
     pub fn try_accept(&self) -> Option<Link> {
-        self.accepted.try_recv().ok()
+        self.accepted
+            .lock()
+            .expect("never poisoned")
+            .try_recv()
+            .ok()
     }
 }
 
@@ -161,7 +178,7 @@ pub fn connect(addr: SocketAddr) -> Result<Link, NetError> {
 
 /// [`connect`], giving up after `timeout`.
 pub fn connect_within(addr: SocketAddr, timeout: Duration) -> Result<Link, NetError> {
-    let runtime = Arc::new(runtime()?);
+    let runtime = runtime()?;
     let local: SocketAddr = match addr {
         SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
         SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, 0).into(),
@@ -184,9 +201,10 @@ pub fn connect_within(addr: SocketAddr, timeout: Duration) -> Result<Link, NetEr
             .map_err(|e| NetError::Closed(e.to_string()))?;
         Ok::<_, NetError>((endpoint, connection, send, recv))
     })?;
+    let handle = runtime.handle().clone();
     Ok(spawn_link(
-        runtime.clone(),
-        Some(endpoint),
+        &handle,
+        Some((runtime, endpoint)),
         connection,
         send,
         recv,
@@ -195,8 +213,8 @@ pub fn connect_within(addr: SocketAddr, timeout: Duration) -> Result<Link, NetEr
 
 /// Starts the tasks moving one link's messages between the stream and the channels.
 fn spawn_link(
-    runtime: Arc<Runtime>,
-    endpoint: Option<quinn::Endpoint>,
+    runtime: &tokio::runtime::Handle,
+    client: Option<(Runtime, quinn::Endpoint)>,
     connection: quinn::Connection,
     mut send: quinn::SendStream,
     mut recv: quinn::RecvStream,
@@ -235,9 +253,8 @@ fn spawn_link(
     });
     Link {
         outgoing,
-        incoming,
-        runtime,
-        endpoint,
+        incoming: Mutex::new(incoming),
+        client,
         writer: Some(writer),
     }
 }
