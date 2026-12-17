@@ -1,0 +1,325 @@
+//! Lockstep: every peer simulates a tick only once it holds every player's
+//! input for it; local commands execute `delay` ticks after they are given.
+
+use std::collections::BTreeMap;
+
+use oar_core::Checksum;
+use oar_sim::{Command, CommandPayload, PlayerId, Tick};
+
+use crate::message::{NetError, TickInput};
+
+/// One peer's view of the lockstep: its unsent commands and every player's
+/// inputs for the ticks not simulated yet.
+#[derive(Debug)]
+pub struct Lockstep {
+    player: PlayerId,
+    players: u8,
+    delay: Tick,
+    /// Local commands not sent yet.
+    queued: Vec<CommandPayload>,
+    /// The next tick to send local input for.
+    next_send: Tick,
+    /// The next tick to simulate.
+    next_tick: Tick,
+    /// Inputs for ticks from `next_tick` on, one slot per player.
+    inputs: BTreeMap<Tick, Vec<Option<Vec<CommandPayload>>>>,
+}
+
+impl Lockstep {
+    /// The lockstep of `player` in a game of `players` with an input delay
+    /// of `delay` ticks; ticks before `delay` have no commands.
+    pub fn new(player: PlayerId, players: u8, delay: Tick) -> Lockstep {
+        assert!(player.0 < players, "the local player is in the game");
+        Lockstep {
+            player,
+            players,
+            delay,
+            queued: Vec::new(),
+            next_send: delay,
+            next_tick: 0,
+            inputs: BTreeMap::new(),
+        }
+    }
+
+    /// Gives a local command; it goes out with the next input.
+    pub fn queue(&mut self, payload: CommandPayload) {
+        self.queued.push(payload);
+    }
+
+    /// The local input due while simulating `sim_tick`, for every other peer;
+    /// `None` when it went out already.
+    pub fn outgoing(&mut self, sim_tick: Tick) -> Option<TickInput> {
+        let tick = sim_tick + self.delay;
+        if tick < self.next_send {
+            return None;
+        }
+        assert_eq!(tick, self.next_send, "the simulation skipped a tick");
+        self.next_send += 1;
+        let commands = std::mem::take(&mut self.queued);
+        let (player, slot) = (self.player, self.slot(tick));
+        slot[usize::from(player.0)] = Some(commands.clone());
+        Some(TickInput {
+            tick,
+            player,
+            commands,
+            checksum: None,
+        })
+    }
+
+    /// Takes in another player's input.
+    pub fn receive(&mut self, input: TickInput) -> Result<(), NetError> {
+        let (tick, player) = (input.tick, input.player);
+        if player.0 >= self.players {
+            return Err(NetError::UnknownPlayer(player));
+        }
+        if tick < self.next_tick.max(self.delay) {
+            return Err(NetError::Late { tick, player });
+        }
+        // A peer never receives its own input: one claiming to be is a duplicate.
+        if player == self.player {
+            return Err(NetError::Duplicate { tick, player });
+        }
+        let slot = &mut self.slot(tick)[usize::from(player.0)];
+        if slot.is_some() {
+            return Err(NetError::Duplicate { tick, player });
+        }
+        *slot = Some(input.commands);
+        Ok(())
+    }
+
+    /// The commands of `tick`, in player order, once every player's input is in.
+    pub fn ready(&self, tick: Tick) -> Option<Vec<Command>> {
+        if tick < self.delay {
+            return Some(Vec::new());
+        }
+        let slots = self.inputs.get(&tick)?;
+        let mut commands = Vec::new();
+        for (p, slot) in slots.iter().enumerate() {
+            let player = PlayerId(u8::try_from(p).expect("fewer than 256 players"));
+            commands.extend(slot.as_ref()?.iter().map(|payload| Command {
+                tick,
+                player,
+                payload: payload.clone(),
+            }));
+        }
+        Some(commands)
+    }
+
+    /// Records that `tick` was simulated, ending in `checksum`.
+    pub fn advance(&mut self, tick: Tick, checksum: Checksum) -> Result<(), NetError> {
+        assert_eq!(tick, self.next_tick, "ticks are simulated in order");
+        let _ = checksum;
+        self.inputs.remove(&tick);
+        self.next_tick += 1;
+        Ok(())
+    }
+
+    fn slot(&mut self, tick: Tick) -> &mut Vec<Option<Vec<CommandPayload>>> {
+        let players = usize::from(self.players);
+        self.inputs
+            .entry(tick)
+            .or_insert_with(|| vec![None; players])
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::collections::VecDeque;
+    use std::sync::Arc;
+
+    use oar_core::{Checksum, Tile};
+    use oar_data::{CivId, GameData, TerrainId, UnitTypeId};
+    use oar_sim::{CommandPayload, GameSetup, Map, PlayerId, Sim, StartUnit, UnitId};
+
+    use super::Lockstep;
+    use crate::message::{NetError, TickInput};
+
+    pub(crate) const DELAY: u64 = 4;
+
+    pub(crate) fn data() -> Arc<GameData> {
+        Arc::new(GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap())
+    }
+
+    /// Three players with a villager each: player p owns unit p.
+    pub(crate) fn setup() -> GameSetup {
+        let villager = |p: u8, ne| StartUnit {
+            owner: Some(PlayerId(p)),
+            unit_type: UnitTypeId(0),
+            pos: Tile::new(ne, 2).center(),
+        };
+        GameSetup {
+            seed: 29,
+            players: 3,
+            resources: [0; 4],
+            civs: vec![CivId(0); 3],
+            map: Map::new(16, 16, TerrainId(0)),
+            units: vec![villager(0, 2), villager(1, 6), villager(2, 10)],
+        }
+    }
+
+    /// A peer: its simulation, its lockstep and the inputs delivered to it.
+    pub(crate) struct Peer {
+        pub(crate) sim: Sim,
+        pub(crate) lockstep: Lockstep,
+        pub(crate) inbox: VecDeque<TickInput>,
+        pub(crate) checksums: Vec<Checksum>,
+        /// Whether it still sends and simulates.
+        pub(crate) running: bool,
+    }
+
+    pub(crate) fn peers() -> Vec<Peer> {
+        let setup = setup();
+        (0..setup.players)
+            .map(|p| Peer {
+                sim: Sim::new(data(), &setup).unwrap(),
+                lockstep: Lockstep::new(PlayerId(p), setup.players, DELAY),
+                inbox: VecDeque::new(),
+                checksums: Vec::new(),
+                running: true,
+            })
+            .collect()
+    }
+
+    /// Every running peer sends its due input to all others, takes in its inbox
+    /// and simulates the next tick if it can.
+    pub(crate) fn round(peers: &mut [Peer]) -> Result<(), NetError> {
+        for i in 0..peers.len() {
+            if !peers[i].running {
+                continue;
+            }
+            let tick = peers[i].sim.tick();
+            if let Some(input) = peers[i].lockstep.outgoing(tick) {
+                for (j, other) in peers.iter_mut().enumerate() {
+                    if j != i {
+                        other.inbox.push_back(input.clone());
+                    }
+                }
+            }
+        }
+        for peer in peers.iter_mut().filter(|p| p.running) {
+            while let Some(input) = peer.inbox.pop_front() {
+                peer.lockstep.receive(input)?;
+            }
+            let tick = peer.sim.tick();
+            if let Some(commands) = peer.lockstep.ready(tick) {
+                let checksum = peer.sim.step(&commands).unwrap();
+                peer.checksums.push(checksum);
+                peer.lockstep.advance(tick, checksum)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn walk(unit: u32, ne: i32) -> CommandPayload {
+        CommandPayload::Move {
+            units: vec![UnitId(unit)],
+            target: Tile::new(ne, 12).center(),
+        }
+    }
+
+    #[test]
+    fn peers_agree_on_every_tick() {
+        let mut peers = peers();
+        for r in 0..200 {
+            if r == 10 {
+                peers[0].lockstep.queue(walk(0, 3));
+                peers[2].lockstep.queue(walk(2, 9));
+            }
+            if r == 50 {
+                peers[1].lockstep.queue(walk(1, 7));
+            }
+            round(&mut peers).unwrap();
+        }
+        assert!(peers[0].checksums.len() >= 190);
+        for p in &peers[1..] {
+            assert_eq!(p.checksums, peers[0].checksums);
+        }
+        for (id, p) in [(0, 0), (1, 1), (2, 2)] {
+            assert!(
+                peers[p].sim.unit(UnitId(id)).unwrap().pos.tile().se > 2,
+                "unit {id} walked"
+            );
+        }
+    }
+
+    #[test]
+    fn commands_execute_after_the_input_delay() {
+        let mut peers = peers();
+        while peers[0].sim.tick() < 10 {
+            round(&mut peers).unwrap();
+        }
+        peers[0].lockstep.queue(walk(0, 3));
+        while peers[0].sim.tick() < 10 + DELAY {
+            round(&mut peers).unwrap();
+            assert!(
+                !peers[0].sim.unit(UnitId(0)).unwrap().is_moving(),
+                "tick {}",
+                peers[0].sim.tick()
+            );
+        }
+        round(&mut peers).unwrap();
+        assert!(peers[0].sim.unit(UnitId(0)).unwrap().is_moving());
+    }
+
+    #[test]
+    fn a_silent_peer_stalls_everyone() {
+        let mut peers = peers();
+        while peers[2].sim.tick() < 30 {
+            round(&mut peers).unwrap();
+        }
+        peers[2].running = false;
+        for _ in 0..100 {
+            round(&mut peers).unwrap();
+        }
+        // Player 2 sent inputs up to tick 30 + DELAY - 1: everyone stops before the next.
+        let stalled = 30 + DELAY;
+        for p in &peers[..2] {
+            assert_eq!(p.sim.tick(), stalled);
+            assert!(p.lockstep.ready(stalled).is_none());
+        }
+    }
+
+    #[test]
+    fn bad_inputs_are_errors() {
+        let mut peers = peers();
+        for _ in 0..10 {
+            round(&mut peers).unwrap();
+        }
+        let input = |tick, player| TickInput {
+            tick,
+            player: PlayerId(player),
+            commands: Vec::new(),
+            checksum: None,
+        };
+        let lockstep = &mut peers[0].lockstep;
+        assert_eq!(
+            lockstep.receive(input(2, 1)),
+            Err(NetError::Late {
+                tick: 2,
+                player: PlayerId(1)
+            })
+        );
+        assert_eq!(
+            lockstep.receive(input(30, 7)),
+            Err(NetError::UnknownPlayer(PlayerId(7)))
+        );
+        let next = peers[1].sim.tick() + DELAY;
+        let lockstep = &mut peers[0].lockstep;
+        assert_eq!(lockstep.receive(input(next, 1)), Ok(()));
+        assert_eq!(
+            lockstep.receive(input(next, 1)),
+            Err(NetError::Duplicate {
+                tick: next,
+                player: PlayerId(1)
+            })
+        );
+        assert_eq!(
+            lockstep.receive(input(next + 5, 0)),
+            Err(NetError::Duplicate {
+                tick: next + 5,
+                player: PlayerId(0)
+            }),
+            "a peer's own inputs never come back"
+        );
+    }
+}

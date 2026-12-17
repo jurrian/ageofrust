@@ -63,12 +63,39 @@ pub struct TickInput {
 pub enum NetError {
     /// A message could not be decoded.
     Malformed(String),
+    /// An input for a tick that holds one from this player already.
+    Duplicate {
+        /// The tick.
+        tick: Tick,
+        /// The sender.
+        player: PlayerId,
+    },
+    /// An input for a tick simulated already.
+    Late {
+        /// The tick.
+        tick: Tick,
+        /// The sender.
+        player: PlayerId,
+    },
+    /// An input from a player not in the game.
+    UnknownPlayer(PlayerId),
 }
 
 impl fmt::Display for NetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             NetError::Malformed(e) => write!(f, "malformed message: {e}"),
+            NetError::Duplicate { tick, player } => {
+                write!(f, "second input from player {} for tick {tick}", player.0)
+            }
+            NetError::Late { tick, player } => {
+                write!(
+                    f,
+                    "input from player {} for tick {tick}, simulated already",
+                    player.0
+                )
+            }
+            NetError::UnknownPlayer(p) => write!(f, "input from unknown player {}", p.0),
         }
     }
 }

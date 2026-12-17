@@ -5,6 +5,8 @@
 
 #![deny(clippy::float_arithmetic)]
 
+pub mod lockstep;
 pub mod message;
 
+pub use lockstep::Lockstep;
 pub use message::{Message, NetError, PROTOCOL_VERSION, TickInput, decode, encode};
