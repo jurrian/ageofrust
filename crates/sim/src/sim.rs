@@ -8,6 +8,7 @@ use oar_data::{GameData, UnitTypeId};
 use serde::{Deserialize, Serialize};
 
 use crate::command::{Command, CommandError, CommandPayload, PlayerId, TICKS_PER_SECOND, Tick};
+use crate::grid::{Grid, footprint_tiles};
 use crate::map::Map;
 use crate::pathfinding::find_path;
 use crate::unit::{Unit, UnitId};
@@ -84,6 +85,8 @@ pub struct Sim {
     defeated: Vec<bool>,
     map: Map,
     units: Vec<Unit>,
+    /// Tiles covered by unit footprints, row-major as [`Map::index`].
+    blocked: Vec<bool>,
 }
 
 impl Sim {
@@ -119,14 +122,38 @@ impl Sim {
             });
         }
 
-        Ok(Sim {
+        let mut sim = Sim {
             data,
             tick: 0,
             rng: Rng::new(setup.seed),
             defeated: vec![false; usize::from(setup.players)],
             map: setup.map.clone(),
             units,
-        })
+            blocked: Vec::new(),
+        };
+        sim.rebuild_blocked();
+        Ok(sim)
+    }
+
+    /// Recomputes which tiles unit footprints cover.
+    fn rebuild_blocked(&mut self) {
+        let map = &self.map;
+        let mut blocked = vec![false; usize::from(map.width()) * usize::from(map.height())];
+        for unit in &self.units {
+            if let Some(size) = self.data.unit_type(unit.unit_type).footprint {
+                for t in footprint_tiles(unit.pos.tile(), size) {
+                    if let Some(i) = map.index(t) {
+                        blocked[i] = true;
+                    }
+                }
+            }
+        }
+        self.blocked = blocked;
+    }
+
+    /// Walkable tiles, with unit footprints blocked.
+    pub fn grid(&self) -> Grid<'_> {
+        Grid::new(&self.map, &self.data, &self.blocked)
     }
 
     /// The tick that the next `step` simulates.
@@ -232,8 +259,7 @@ impl Sim {
                         .units
                         .binary_search_by_key(&id, |u| u.id)
                         .expect("validated unit");
-                    if let Some(path) = find_path(&self.map, &self.data, self.units[i].pos, *target)
-                    {
+                    if let Some(path) = find_path(&self.grid(), self.units[i].pos, *target) {
                         self.units[i].path = path;
                     }
                 }
@@ -284,7 +310,8 @@ pub(crate) mod tests {
     }
 
     /// Two players on a 10×10 grass map, with a water tile at (8, 8);
-    /// unit 0 (villager) belongs to player 0, unit 1 (militia) to player 1.
+    /// unit 0 (villager) belongs to player 0, unit 1 (militia) to player 1,
+    /// unit 2 is a tree at (4, 4).
     fn setup(seed: u64) -> GameSetup {
         let mut map = Map::new(10, 10, TerrainId(0));
         map.set(Tile::new(8, 8), TerrainId(4));
@@ -302,6 +329,11 @@ pub(crate) mod tests {
                     owner: PlayerId(1),
                     unit_type: UnitTypeId(1),
                     pos: c(1, 5),
+                },
+                StartUnit {
+                    owner: PlayerId(0),
+                    unit_type: UnitTypeId(3),
+                    pos: c(4, 4),
                 },
             ],
         }
@@ -348,10 +380,10 @@ pub(crate) mod tests {
     #[test]
     fn units_get_ids_in_setup_order() {
         let s = sim(1);
-        assert_eq!(s.units().len(), 2);
+        assert_eq!(s.units().len(), 3);
         assert_eq!(s.unit(UnitId(1)).unwrap().owner, PlayerId(1));
         assert_eq!(s.unit(UnitId(1)).unwrap().pos, c(1, 5));
-        assert!(s.unit(UnitId(2)).is_none());
+        assert!(s.unit(UnitId(3)).is_none());
     }
 
     #[test]
@@ -490,6 +522,24 @@ pub(crate) mod tests {
         s.step(&[mv(0, 0, 0, c(8, 8))]).unwrap();
         assert!(!s.unit(UnitId(0)).unwrap().is_moving());
         assert_eq!(s.unit(UnitId(0)).unwrap().pos, c(1, 1));
+    }
+
+    #[test]
+    fn move_into_a_tree_is_ignored() {
+        let mut s = sim(1);
+        s.step(&[mv(0, 0, 0, c(4, 4))]).unwrap();
+        assert!(!s.unit(UnitId(0)).unwrap().is_moving());
+    }
+
+    #[test]
+    fn paths_avoid_trees() {
+        let mut s = sim(1);
+        s.step(&[mv(0, 0, 0, c(7, 7))]).unwrap();
+        for _ in 0..400 {
+            s.step(&[]).unwrap();
+            assert_ne!(s.unit(UnitId(0)).unwrap().pos.tile(), Tile::new(4, 4));
+        }
+        assert_eq!(s.unit(UnitId(0)).unwrap().pos, c(7, 7));
     }
 
     #[test]

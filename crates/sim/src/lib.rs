@@ -6,6 +6,7 @@
 #![deny(clippy::float_arithmetic)]
 
 pub mod command;
+pub mod grid;
 pub mod map;
 pub mod pathfinding;
 pub mod replay;
