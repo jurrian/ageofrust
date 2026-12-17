@@ -11,7 +11,7 @@ use oar_sim::grid::footprint_tiles;
 use oar_sim::{CommandPayload, PlayerId, Sim, UnitId};
 
 use crate::fog::Fog;
-use crate::{Game, view};
+use crate::{Game, PointerOverUi, view};
 
 /// Camera pan speed in screen pixels per second at zoom 1.
 const PAN_SPEED: f32 = 900.0;
@@ -62,10 +62,12 @@ pub fn select(
     buttons: Res<ButtonInput<MouseButton>>,
     mut drag: Local<DragStart>,
     cursor: Cursor,
+    over_ui: Res<PointerOverUi>,
     mut game: ResMut<Game>,
     mut gizmos: Gizmos,
 ) {
-    if game.placing.is_some() {
+    // A drag starts only in the world, but may end over the HUD.
+    if game.placing.is_some() || (over_ui.0 && drag.0.is_none()) {
         return;
     }
     let Some(pos) = cursor.world() else {
@@ -113,8 +115,14 @@ pub fn select(
 
 /// Right click on a resource site sends the selected gatherers there and the
 /// other selected units next to it; elsewhere it orders a move.
-pub fn order(buttons: Res<ButtonInput<MouseButton>>, cursor: Cursor, mut game: ResMut<Game>) {
-    if !buttons.just_pressed(MouseButton::Right)
+pub fn order(
+    buttons: Res<ButtonInput<MouseButton>>,
+    cursor: Cursor,
+    over_ui: Res<PointerOverUi>,
+    mut game: ResMut<Game>,
+) {
+    if over_ui.0
+        || !buttons.just_pressed(MouseButton::Right)
         || game.selected.is_empty()
         || game.placing.is_some()
     {
@@ -295,9 +303,13 @@ pub fn research_options(
 pub fn place(
     buttons: Res<ButtonInput<MouseButton>>,
     cursor: Cursor,
+    over_ui: Res<PointerOverUi>,
     mut game: ResMut<Game>,
     mut gizmos: Gizmos,
 ) {
+    if over_ui.0 {
+        return;
+    }
     let Some(unit_type) = game.placing else {
         return;
     };

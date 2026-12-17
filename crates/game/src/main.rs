@@ -2,6 +2,7 @@
 
 mod fog;
 mod input;
+mod minimap;
 mod net;
 mod sandbox;
 mod view;
@@ -73,11 +74,14 @@ fn main() -> AppExit {
             placing: None,
             feedback: None,
         })
-        .add_systems(Startup, spawn_world)
+        .init_resource::<PointerOverUi>()
+        .add_systems(Startup, (spawn_world, minimap::spawn).chain())
         .add_systems(
             Update,
             (
                 center_camera,
+                pointer_over_ui,
+                minimap::click,
                 input::camera,
                 input::hotkeys,
                 input::select,
@@ -90,6 +94,7 @@ fn main() -> AppExit {
                 draw_units,
                 draw_selection,
                 draw_health,
+                minimap::draw,
                 draw_resources,
                 exit_at,
             )
@@ -290,6 +295,21 @@ fn step_sim(
     checksum
 }
 
+/// Marks a UI node that takes the mouse: clicks on it never reach the world.
+#[derive(Component)]
+pub struct HudNode;
+
+/// Whether the mouse is over a [`HudNode`].
+#[derive(Resource, Default)]
+pub struct PointerOverUi(pub bool);
+
+fn pointer_over_ui(
+    mut over: ResMut<PointerOverUi>,
+    nodes: Query<&bevy::ui::RelativeCursorPosition, With<HudNode>>,
+) {
+    over.0 = nodes.iter().any(|n| n.cursor_over());
+}
+
 /// Recomputes the fog after the simulation moved on.
 fn update_fog(mut game: ResMut<Game>) {
     let game = &mut *game;
@@ -346,7 +366,7 @@ fn footprint_offset(sim: &Sim, unit: &Unit) -> Vec2 {
     view::phys_to_screen(half, half)
 }
 
-fn unit_color(sim: &Sim, unit: &Unit) -> Color {
+pub(crate) fn unit_color(sim: &Sim, unit: &Unit) -> Color {
     let kind = sim.type_of(unit).supply.map(|s| s.kind);
     match (kind, unit.owner) {
         (Some(ResourceKind::Food), _) => Color::srgb(0.8, 0.2, 0.6),
