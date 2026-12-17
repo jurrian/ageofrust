@@ -71,12 +71,63 @@ pub struct UnitType {
     /// Names of the unit types this one builds.
     #[serde(default)]
     pub builds: Vec<String>,
+    /// How it fights; `None` for units that cannot attack.
+    #[serde(default)]
+    pub attack: Option<Attack>,
+    /// Damage subtracted from each hit.
+    #[serde(default)]
+    pub armor: Armor,
+    /// How far, in tiles, it notices enemies.
+    #[serde(default)]
+    pub line_of_sight: Fixed,
     /// [`UnitType::trains`] resolved on load.
     #[serde(skip)]
     pub train_ids: Vec<UnitTypeId>,
     /// [`UnitType::builds`] resolved on load.
     #[serde(skip)]
     pub build_ids: Vec<UnitTypeId>,
+}
+
+/// How a unit fights.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Attack {
+    /// Damage per hit before armor.
+    pub damage: u32,
+    /// Which armor applies.
+    pub kind: DamageKind,
+    /// Reach in tiles beyond touching; 0 for melee.
+    pub range: Fixed,
+    /// Seconds between hits.
+    pub reload: Fixed,
+}
+
+/// The kind of damage an attack deals.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum DamageKind {
+    /// Hand to hand.
+    Melee,
+    /// Arrows and other missiles.
+    Pierce,
+}
+
+/// Damage subtracted from each hit, per kind.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Armor {
+    /// Against melee attacks.
+    pub melee: u32,
+    /// Against pierce attacks.
+    pub pierce: u32,
+}
+
+impl Armor {
+    /// The armor against a kind of damage.
+    pub fn against(&self, kind: DamageKind) -> u32 {
+        match kind {
+            DamageKind::Melee => self.melee,
+            DamageKind::Pierce => self.pierce,
+        }
+    }
 }
 
 /// An amount of each resource.
@@ -300,6 +351,20 @@ impl GameData {
             if !unique(u.dropsite.iter().copied()) {
                 return Err(invalid(&u.name, "dropsite repeats a resource kind"));
             }
+            if let Some(a) = u.attack {
+                if a.damage == 0 {
+                    return Err(invalid(&u.name, "attack damage must be positive"));
+                }
+                if a.reload <= Fixed::ZERO {
+                    return Err(invalid(&u.name, "attack reload must be positive"));
+                }
+                if a.range < Fixed::ZERO {
+                    return Err(invalid(&u.name, "attack range must not be negative"));
+                }
+            }
+            if u.line_of_sight < Fixed::ZERO {
+                return Err(invalid(&u.name, "line of sight must not be negative"));
+            }
             if u.radius <= Fixed::ZERO {
                 return Err(invalid(&u.name, "radius must be positive"));
             }
@@ -362,6 +427,11 @@ impl GameData {
             let dropsite: Vec<u8> = u.dropsite.iter().map(|k| k.index() as u8).collect();
             dropsite.hash_state(&mut h);
             u.cost.as_array().hash_state(&mut h);
+            u.attack
+                .map(|a| (a.damage, (a.kind as u8, (a.range, a.reload))))
+                .hash_state(&mut h);
+            (u.armor.melee, u.armor.pierce).hash_state(&mut h);
+            u.line_of_sight.hash_state(&mut h);
             u.create_time.hash_state(&mut h);
             (u.pop_cost, u.pop_space).hash_state(&mut h);
             let ids = |v: &[UnitTypeId]| v.iter().map(|i| i.0).collect::<Vec<u16>>();
@@ -420,7 +490,9 @@ impl StateHash for UnitTypeId {
 
 #[cfg(test)]
 mod tests {
-    use super::{DataError, GameData, ResourceKind, Supply, TerrainId, UnitTypeId};
+    use super::{
+        Armor, DamageKind, DataError, GameData, ResourceKind, Supply, TerrainId, UnitTypeId,
+    };
     use oar_core::Fixed;
 
     const SANDBOX: &str = include_str!("../../../assets/sandbox.ron");
@@ -557,7 +629,7 @@ mod tests {
         let villager = data.unit_type(id("villager"));
         assert_eq!(
             villager.build_ids,
-            vec![id("house"), id("barracks"), id("town_center")]
+            vec![id("house"), id("barracks"), id("town_center"), id("archery_range")]
         );
         assert_eq!(villager.cost.as_array(), [50, 0, 0, 0]);
         assert_eq!(villager.pop_cost, 1);
@@ -599,6 +671,74 @@ mod tests {
         let mut fewer = base.clone();
         fewer.unit_types[0].build_ids.pop();
         assert_ne!(fewer.checksum(), base.checksum());
+    }
+
+    #[test]
+    fn combat_values_load() {
+        let data = sandbox();
+        let t = |n: &str| data.unit_type(data.unit_type_id(n).unwrap());
+        let archer = t("archer").attack.unwrap();
+        assert_eq!(
+            (archer.damage, archer.kind, archer.range),
+            (4, DamageKind::Pierce, Fixed::from_int(4))
+        );
+        assert_eq!(archer.reload, Fixed::from_int(2));
+        assert_eq!(t("archer").line_of_sight, Fixed::from_int(6));
+        assert_eq!(
+            t("militia").armor,
+            Armor {
+                melee: 0,
+                pierce: 1
+            }
+        );
+        assert_eq!(t("town_center").armor.against(DamageKind::Melee), 3);
+        assert_eq!(t("town_center").armor.against(DamageKind::Pierce), 5);
+        assert!(t("tree").attack.is_none());
+        let range = data.unit_type_id("archery_range").unwrap();
+        assert!(t("villager").build_ids.contains(&range));
+        assert_eq!(
+            t("archery_range").train_ids,
+            vec![data.unit_type_id("archer").unwrap()]
+        );
+    }
+
+    #[test]
+    fn invalid_attacks_are_rejected() {
+        for (to, name) in [
+            (
+                "attack: (damage: 4, kind: Pierce, range: 4, reload: 0)",
+                "archer",
+            ),
+            (
+                "attack: (damage: 0, kind: Pierce, range: 4, reload: 2)",
+                "archer",
+            ),
+            (
+                "attack: (damage: 4, kind: Pierce, range: -1, reload: 2)",
+                "archer",
+            ),
+        ] {
+            let text =
+                SANDBOX.replace("attack: (damage: 4, kind: Pierce, range: 4, reload: 2)", to);
+            assert!(
+                matches!(GameData::from_ron(&text), Err(DataError::Invalid { name: n, .. }) if n == name),
+                "{to}"
+            );
+        }
+    }
+
+    #[test]
+    fn checksum_covers_combat() {
+        let base = sandbox();
+        let mut stronger = base.clone();
+        stronger.unit_types[1].attack.as_mut().unwrap().damage += 1;
+        assert_ne!(stronger.checksum(), base.checksum());
+        let mut armored = base.clone();
+        armored.unit_types[1].armor.melee += 1;
+        assert_ne!(armored.checksum(), base.checksum());
+        let mut sighted = base.clone();
+        sighted.unit_types[1].line_of_sight = Fixed::from_int(9);
+        assert_ne!(sighted.checksum(), base.checksum());
     }
 
     #[test]

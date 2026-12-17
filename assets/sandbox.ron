@@ -12,7 +12,8 @@
         (
             name: "villager", hp: 25, speed: 0.8, radius: 0.2,
             cost: (food: 50), create_time: 25, pop_cost: 1,
-            builds: ["house", "barracks", "town_center"],
+            builds: ["house", "barracks", "town_center", "archery_range"],
+            attack: (damage: 3, kind: Melee, range: 0, reload: 2), line_of_sight: 4,
             gatherer: (
                 capacity: 10,
                 rates: [
@@ -23,8 +24,10 @@
                 ],
             ),
         ),
-        (name: "militia", hp: 40, speed: 0.9, radius: 0.2, cost: (food: 60, gold: 20), create_time: 21, pop_cost: 1),
-        (name: "scout", hp: 45, speed: 1.2, radius: 0.3, cost: (food: 80), create_time: 30, pop_cost: 1),
+        (name: "militia", hp: 40, speed: 0.9, radius: 0.2, cost: (food: 60, gold: 20), create_time: 21, pop_cost: 1,
+            attack: (damage: 4, kind: Melee, range: 0, reload: 2), armor: (pierce: 1), line_of_sight: 4),
+        (name: "scout", hp: 45, speed: 1.2, radius: 0.3, cost: (food: 80), create_time: 30, pop_cost: 1,
+            attack: (damage: 3, kind: Melee, range: 0, reload: 2), armor: (pierce: 2), line_of_sight: 4),
         (name: "tree", hp: 20, radius: 0.5, footprint: 1, supply: (kind: Wood, amount: 100)),
         (name: "gold_mine", hp: 1, radius: 0.5, footprint: 1, supply: (kind: Gold, amount: 800)),
         (name: "stone_mine", hp: 1, radius: 0.5, footprint: 1, supply: (kind: Stone, amount: 350)),
@@ -32,8 +35,17 @@
         (
             name: "town_center", hp: 2400, radius: 2.0, footprint: 4, dropsite: [Food, Wood, Gold, Stone],
             cost: (wood: 275, stone: 100), create_time: 150, pop_space: 5, trains: ["villager"],
+            armor: (melee: 3, pierce: 5),
         ),
-        (name: "house", hp: 550, radius: 1.0, footprint: 2, cost: (wood: 25), create_time: 25, pop_space: 5),
-        (name: "barracks", hp: 1200, radius: 1.5, footprint: 3, cost: (wood: 175), create_time: 50, trains: ["militia"]),
+        (name: "house", hp: 550, radius: 1.0, footprint: 2, cost: (wood: 25), create_time: 25, pop_space: 5, armor: (pierce: 7)),
+        (name: "barracks", hp: 1200, radius: 1.5, footprint: 3, cost: (wood: 175), create_time: 50, trains: ["militia"], armor: (pierce: 7)),
+        (
+            name: "archer", hp: 30, speed: 0.96, radius: 0.2, cost: (wood: 25, gold: 45), create_time: 35, pop_cost: 1,
+            attack: (damage: 4, kind: Pierce, range: 4, reload: 2), line_of_sight: 6,
+        ),
+        (
+            name: "archery_range", hp: 1200, radius: 1.5, footprint: 3, cost: (wood: 175), create_time: 50,
+            trains: ["archer"], armor: (pierce: 7),
+        ),
     ],
 )
