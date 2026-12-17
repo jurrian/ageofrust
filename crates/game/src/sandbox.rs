@@ -42,13 +42,13 @@ pub fn setup(data: &GameData) -> GameSetup {
         pos: Tile::new(ne, se).center(),
     };
     let units = vec![
-        start(LOCAL_PLAYER, unit("villager"), 5, 5),
-        start(LOCAL_PLAYER, unit("villager"), 6, 5),
-        start(LOCAL_PLAYER, unit("villager"), 7, 5),
-        start(LOCAL_PLAYER, unit("scout"), 5, 8),
-        start(PlayerId(1), unit("militia"), 40, 40),
-        start(PlayerId(1), unit("militia"), 41, 40),
-        start(PlayerId(1), unit("militia"), 42, 40),
+        start(Some(LOCAL_PLAYER), unit("villager"), 5, 5),
+        start(Some(LOCAL_PLAYER), unit("villager"), 6, 5),
+        start(Some(LOCAL_PLAYER), unit("villager"), 7, 5),
+        start(Some(LOCAL_PLAYER), unit("scout"), 5, 8),
+        start(Some(PlayerId(1)), unit("militia"), 40, 40),
+        start(Some(PlayerId(1)), unit("militia"), 41, 40),
+        start(Some(PlayerId(1)), unit("militia"), 42, 40),
     ];
     GameSetup {
         seed: 1,

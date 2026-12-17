@@ -56,7 +56,7 @@ fn four_corners() -> GameSetup {
     for (player, (ne, se)) in (0u8..).zip(corners) {
         for (offset, unit_type) in (0..).zip([0u16, 1, 2]) {
             units.push(StartUnit {
-                owner: PlayerId(player),
+                owner: Some(PlayerId(player)),
                 unit_type: UnitTypeId(unit_type),
                 pos: c(ne, se + offset),
             });

@@ -114,6 +114,7 @@ fn spawn_world(
     }
 
     let player_materials: Vec<_> = PLAYER_COLORS.iter().map(|&c| materials.add(c)).collect();
+    let gaia_material = materials.add(Color::srgb(0.1, 0.35, 0.1));
     for unit in game.sim.units() {
         let radius = data.unit_type(unit.unit_type).radius.to_f32();
         let shape = meshes.add(Ellipse::new(
@@ -123,7 +124,10 @@ fn spawn_world(
         commands.spawn((
             UnitView(unit.id),
             Mesh2d(shape),
-            MeshMaterial2d(player_materials[usize::from(unit.owner.0)].clone()),
+            MeshMaterial2d(match unit.owner {
+                Some(p) => player_materials[usize::from(p.0)].clone(),
+                None => gaia_material.clone(),
+            }),
             Transform::default(),
         ));
     }

@@ -12,7 +12,7 @@ use crate::command::{Command, CommandError, Tick};
 use crate::sim::{GameSetup, SetupError, Sim};
 
 /// Version of the replay format; replays of another version are rejected.
-pub const REPLAY_FORMAT: u32 = 2;
+pub const REPLAY_FORMAT: u32 = 3;
 
 /// Ticks between two stored checksums.
 pub const CHECKSUM_INTERVAL: Tick = 20;
@@ -214,7 +214,7 @@ mod tests {
             players: 2,
             map: Map::new(8, 8, TerrainId(0)),
             units: vec![StartUnit {
-                owner: PlayerId(1),
+                owner: Some(PlayerId(1)),
                 unit_type: UnitTypeId(0),
                 pos: Tile::new(1, 1).center(),
             }],
@@ -300,7 +300,7 @@ mod tests {
     #[test]
     fn invalid_setup_is_reported() {
         let mut r = sample();
-        r.setup.units[0].owner = PlayerId(5);
+        r.setup.units[0].owner = Some(PlayerId(5));
         assert_eq!(
             verify(data(), &r),
             Err(ReplayError::Setup(SetupError::UnknownOwner { index: 0 }))

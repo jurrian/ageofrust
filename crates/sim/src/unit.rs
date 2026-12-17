@@ -1,7 +1,7 @@
 //! Units: the movable things players own.
 
-use oar_core::{Hasher, Phys2, StateHash};
-use oar_data::UnitTypeId;
+use oar_core::{Fixed, Hasher, Phys2, StateHash};
+use oar_data::{ResourceKind, UnitTypeId};
 use serde::{Deserialize, Serialize};
 
 use crate::command::PlayerId;
@@ -15,19 +15,48 @@ pub struct UnitId(pub u32);
 pub struct Unit {
     /// Its identity.
     pub id: UnitId,
-    /// The player controlling it.
-    pub owner: PlayerId,
+    /// The player controlling it; `None` for gaia (nature).
+    pub owner: Option<PlayerId>,
     /// What kind of unit it is.
     pub unit_type: UnitTypeId,
     /// Where it is.
     pub pos: Phys2,
+    /// Resource left in a site; `None` for units that are not sites.
+    pub supply_left: Option<u32>,
+    /// Resource a gatherer carries.
+    pub carrying: Option<(ResourceKind, Fixed)>,
+    pub(crate) task: Task,
     pub(crate) path: Vec<Phys2>,
+}
+
+/// What a unit is doing; tasks with a path walk it first.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Task {
+    /// Nothing.
+    Idle,
+    /// Walking to a point.
+    Move,
+    /// Walking to or gathering from a site.
+    Gather {
+        /// The site.
+        site: UnitId,
+    },
+    /// Carrying resources from a site to a dropsite.
+    Deliver {
+        /// The site to return to.
+        site: UnitId,
+    },
 }
 
 impl Unit {
     /// Whether the unit is walking somewhere.
     pub fn is_moving(&self) -> bool {
         !self.path.is_empty()
+    }
+
+    /// What the unit is doing.
+    pub fn task(&self) -> Task {
+        self.task
     }
 
     /// The waypoints still ahead, the last being the destination.
@@ -45,9 +74,21 @@ impl StateHash for UnitId {
 impl StateHash for Unit {
     fn hash_state(&self, h: &mut Hasher) {
         self.id.hash_state(h);
-        self.owner.0.hash_state(h);
+        self.owner.map(|p| p.0).hash_state(h);
         self.unit_type.hash_state(h);
         self.pos.hash_state(h);
+        self.supply_left.hash_state(h);
+        self.carrying
+            .map(|(k, a)| (k.index() as u8, a))
+            .hash_state(h);
+        let (tag, site) = match self.task {
+            Task::Idle => (0u8, None),
+            Task::Move => (1, None),
+            Task::Gather { site } => (2, Some(site)),
+            Task::Deliver { site } => (3, Some(site)),
+        };
+        tag.hash_state(h);
+        site.hash_state(h);
         self.path.hash_state(h);
     }
 }

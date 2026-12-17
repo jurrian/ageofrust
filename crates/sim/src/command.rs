@@ -33,6 +33,13 @@ pub struct Command {
 pub enum CommandPayload {
     /// The player gives up and is defeated.
     Resign,
+    /// The units gather from the `target` site, delivering to the nearest dropsite.
+    Gather {
+        /// The gatherers.
+        units: Vec<UnitId>,
+        /// The site.
+        target: UnitId,
+    },
     /// The units walk to `target`; units that cannot reach it ignore the command.
     Move {
         /// The units to move.
@@ -56,6 +63,12 @@ pub enum CommandError {
     UnknownPlayer(PlayerId),
     /// The command names a unit that does not exist.
     UnknownUnit(UnitId),
+    /// The unit cannot gather from the target: it is no gatherer, or the target has
+    /// no resource it can gather.
+    CannotGather {
+        /// The unit.
+        unit: UnitId,
+    },
     /// The player does not own the unit.
     NotOwner {
         /// The player who issued the command.
@@ -73,6 +86,9 @@ impl fmt::Display for CommandError {
             }
             CommandError::UnknownPlayer(p) => write!(f, "command for unknown player {}", p.0),
             CommandError::UnknownUnit(u) => write!(f, "command for unknown unit {}", u.0),
+            CommandError::CannotGather { unit } => {
+                write!(f, "unit {} cannot gather from that target", unit.0)
+            }
             CommandError::NotOwner { player, unit } => {
                 write!(f, "player {} does not own unit {}", player.0, unit.0)
             }

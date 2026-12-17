@@ -6,6 +6,7 @@
 #![deny(clippy::float_arithmetic)]
 
 pub mod command;
+pub mod gather;
 pub mod grid;
 pub mod map;
 pub mod pathfinding;
@@ -18,4 +19,4 @@ pub use command::{Command, CommandError, CommandPayload, PlayerId, TICKS_PER_SEC
 pub use map::Map;
 pub use sim::{GameSetup, SetupError, Sim, StartUnit};
 pub use timer::TimerQueue;
-pub use unit::{Unit, UnitId};
+pub use unit::{Task, Unit, UnitId};

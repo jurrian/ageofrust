@@ -81,7 +81,11 @@ pub fn select(
     drag.0 = None;
 
     let game = &mut *game;
-    let own = game.sim.units().iter().filter(|u| u.owner == LOCAL_PLAYER);
+    let own = game
+        .sim
+        .units()
+        .iter()
+        .filter(|u| u.owner == Some(LOCAL_PLAYER));
     let picked: Vec<_> = if rect.width().max(rect.height()) < CLICK_SLOP {
         let clicked = view::phys_of(pos);
         own.filter(|u| {

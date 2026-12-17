@@ -11,7 +11,7 @@ use crate::command::{Command, CommandError, CommandPayload, PlayerId, TICKS_PER_
 use crate::grid::{Grid, footprint_tiles};
 use crate::map::Map;
 use crate::pathfinding::find_path;
-use crate::unit::{Unit, UnitId};
+use crate::unit::{Task, Unit, UnitId};
 
 /// Everything needed to start a game; with the commands it fully determines the game.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,8 +29,8 @@ pub struct GameSetup {
 /// A unit present at the start of a game.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartUnit {
-    /// The player controlling it.
-    pub owner: PlayerId,
+    /// The player controlling it; `None` for gaia (nature).
+    pub owner: Option<PlayerId>,
     /// What kind of unit it is.
     pub unit_type: UnitTypeId,
     /// Where it starts.
@@ -79,12 +79,14 @@ impl std::error::Error for SetupError {}
 /// A running game simulation.
 #[derive(Clone, Debug)]
 pub struct Sim {
-    data: Arc<GameData>,
+    pub(crate) data: Arc<GameData>,
     tick: Tick,
     rng: Rng,
     defeated: Vec<bool>,
+    /// Resources per player, indexed by [`ResourceKind::index`].
+    pub(crate) stockpiles: Vec<[u32; 4]>,
     map: Map,
-    units: Vec<Unit>,
+    pub(crate) units: Vec<Unit>,
     /// Tiles covered by unit footprints, row-major as [`Map::index`].
     blocked: Vec<bool>,
 }
@@ -104,7 +106,7 @@ impl Sim {
 
         let mut units = Vec::with_capacity(setup.units.len());
         for (index, start) in setup.units.iter().enumerate() {
-            if start.owner.0 >= setup.players {
+            if start.owner.is_some_and(|p| p.0 >= setup.players) {
                 return Err(SetupError::UnknownOwner { index });
             }
             if usize::from(start.unit_type.0) >= data.unit_types.len() {
@@ -118,6 +120,9 @@ impl Sim {
                 owner: start.owner,
                 unit_type: start.unit_type,
                 pos: start.pos,
+                supply_left: data.unit_type(start.unit_type).supply.map(|s| s.amount),
+                carrying: None,
+                task: Task::Idle,
                 path: Vec::new(),
             });
         }
@@ -127,6 +132,7 @@ impl Sim {
             tick: 0,
             rng: Rng::new(setup.seed),
             defeated: vec![false; usize::from(setup.players)],
+            stockpiles: vec![[0; 4]; usize::from(setup.players)],
             map: setup.map.clone(),
             units,
             blocked: Vec::new(),
@@ -136,7 +142,7 @@ impl Sim {
     }
 
     /// Recomputes which tiles unit footprints cover.
-    fn rebuild_blocked(&mut self) {
+    pub(crate) fn rebuild_blocked(&mut self) {
         let map = &self.map;
         let mut blocked = vec![false; usize::from(map.width()) * usize::from(map.height())];
         for unit in &self.units {
@@ -178,8 +184,20 @@ impl Sim {
 
     /// The unit with this ID, if it exists.
     pub fn unit(&self, id: UnitId) -> Option<&Unit> {
-        let i = self.units.binary_search_by_key(&id, |u| u.id).ok()?;
-        Some(&self.units[i])
+        self.index_of(id).map(|i| &self.units[i])
+    }
+
+    /// A player's resources, indexed by [`ResourceKind::index`].
+    ///
+    /// # Panics
+    /// If the player is not in the game.
+    pub fn stockpile(&self, player: PlayerId) -> [u32; 4] {
+        self.stockpiles[usize::from(player.0)]
+    }
+
+    /// Position of a unit in [`Sim::units`].
+    pub(crate) fn index_of(&self, id: UnitId) -> Option<usize> {
+        self.units.binary_search_by_key(&id, |u| u.id).ok()
     }
 
     /// Whether a player has been defeated.
@@ -208,7 +226,7 @@ impl Sim {
         // Stands in for the systems that will consume randomness every tick,
         // so checksums already cover the generator's state.
         self.rng.next_u64();
-        self.move_units();
+        self.update_units();
         self.tick += 1;
         Ok(self.checksum())
     }
@@ -219,6 +237,12 @@ impl Sim {
         self.tick.hash_state(&mut h);
         self.rng.hash_state(&mut h);
         self.defeated.hash_state(&mut h);
+        self.stockpiles
+            .iter()
+            .flatten()
+            .copied()
+            .collect::<Vec<u32>>()
+            .hash_state(&mut h);
         self.units.hash_state(&mut h);
         h.finish()
     }
@@ -238,11 +262,30 @@ impl Sim {
             CommandPayload::Move { units, .. } => {
                 for &id in units {
                     let unit = self.unit(id).ok_or(CommandError::UnknownUnit(id))?;
-                    if unit.owner != c.player {
+                    if unit.owner != Some(c.player) {
                         return Err(CommandError::NotOwner {
                             player: c.player,
                             unit: id,
                         });
+                    }
+                }
+            }
+            CommandPayload::Gather { units, target } => {
+                let site = self
+                    .unit(*target)
+                    .ok_or(CommandError::UnknownUnit(*target))?;
+                let kind = self.data.unit_type(site.unit_type).supply.map(|s| s.kind);
+                for &id in units {
+                    let unit = self.unit(id).ok_or(CommandError::UnknownUnit(id))?;
+                    if unit.owner != Some(c.player) {
+                        return Err(CommandError::NotOwner {
+                            player: c.player,
+                            unit: id,
+                        });
+                    }
+                    let gatherer = self.data.unit_type(unit.unit_type).gatherer.as_ref();
+                    if kind.and_then(|k| gatherer?.rate(k)).is_none() {
+                        return Err(CommandError::CannotGather { unit: id });
                     }
                 }
             }
@@ -261,21 +304,38 @@ impl Sim {
                         .expect("validated unit");
                     if let Some(path) = find_path(&self.grid(), self.units[i].pos, *target) {
                         self.units[i].path = path;
+                        self.units[i].task = Task::Move;
                     }
+                }
+            }
+            CommandPayload::Gather { units, target } => {
+                for &id in units {
+                    let i = self.index_of(id).expect("validated unit");
+                    self.start_gather(i, *target);
                 }
             }
         }
     }
 
-    fn move_units(&mut self) {
+    /// Advances every unit by one tick, in ID order, then removes exhausted sites.
+    fn update_units(&mut self) {
+        for i in 0..self.units.len() {
+            if self.units[i].path.is_empty() {
+                self.act(i);
+            } else {
+                self.walk(i);
+            }
+        }
+        self.remove_exhausted_sites();
+    }
+
+    /// Moves a unit one tick along its path.
+    fn walk(&mut self, i: usize) {
         let ticks = Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
-        for unit in &mut self.units {
-            let Some(&next) = unit.path.first() else {
-                continue;
-            };
-            let Some(speed) = self.data.unit_type(unit.unit_type).speed else {
-                continue;
-            };
+        let unit = &mut self.units[i];
+        if let (Some(&next), Some(speed)) =
+            (unit.path.first(), self.data.unit_type(unit.unit_type).speed)
+        {
             let step = speed / ticks;
             let delta = next - unit.pos;
             let distance = delta.length();
@@ -321,17 +381,17 @@ pub(crate) mod tests {
             map,
             units: vec![
                 StartUnit {
-                    owner: PlayerId(0),
+                    owner: Some(PlayerId(0)),
                     unit_type: UnitTypeId(0),
                     pos: c(1, 1),
                 },
                 StartUnit {
-                    owner: PlayerId(1),
+                    owner: Some(PlayerId(1)),
                     unit_type: UnitTypeId(1),
                     pos: c(1, 5),
                 },
                 StartUnit {
-                    owner: PlayerId(0),
+                    owner: Some(PlayerId(0)),
                     unit_type: UnitTypeId(3),
                     pos: c(4, 4),
                 },
@@ -381,7 +441,7 @@ pub(crate) mod tests {
     fn units_get_ids_in_setup_order() {
         let s = sim(1);
         assert_eq!(s.units().len(), 3);
-        assert_eq!(s.unit(UnitId(1)).unwrap().owner, PlayerId(1));
+        assert_eq!(s.unit(UnitId(1)).unwrap().owner, Some(PlayerId(1)));
         assert_eq!(s.unit(UnitId(1)).unwrap().pos, c(1, 5));
         assert!(s.unit(UnitId(3)).is_none());
     }
@@ -389,7 +449,7 @@ pub(crate) mod tests {
     #[test]
     fn invalid_setups_are_rejected() {
         let mut bad = setup(1);
-        bad.units[1].owner = PlayerId(2);
+        bad.units[1].owner = Some(PlayerId(2));
         assert_eq!(
             Sim::new(data(), &bad).unwrap_err(),
             SetupError::UnknownOwner { index: 1 }
