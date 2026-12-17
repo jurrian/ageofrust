@@ -6,9 +6,11 @@
 #![deny(clippy::float_arithmetic)]
 
 pub mod desync;
+pub mod lobby;
 pub mod lockstep;
 pub mod message;
 
 pub use desync::{DesyncReport, read_report, write_report};
+pub use lobby::{Host, client_hello};
 pub use lockstep::Lockstep;
 pub use message::{Message, NetError, PROTOCOL_VERSION, TickInput, decode, encode};
