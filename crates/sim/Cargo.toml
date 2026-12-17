@@ -1,0 +1,12 @@
+[package]
+name = "oar-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+oar-core.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+ron.workspace = true

@@ -1,0 +1,7 @@
+//! Deterministic building blocks shared by the simulation and its tools:
+//! fixed-point numbers, random numbers and state checksums.
+//!
+//! Everything here must produce bit-identical results on every platform,
+//! so floating-point arithmetic is forbidden.
+
+#![deny(clippy::float_arithmetic)]
