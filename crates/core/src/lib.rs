@@ -11,3 +11,5 @@ pub mod rng;
 pub use rng::Rng;
 pub mod checksum;
 pub use checksum::{Checksum, Hasher, StateHash};
+pub mod geometry;
+pub use geometry::{Phys2, Tile};

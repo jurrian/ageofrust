@@ -59,6 +59,17 @@ impl Fixed {
         (self.0 as f64 / f64::from(1u32 << Self::FRAC_BITS)) as f32
     }
 
+    /// Square root, rounded down.
+    ///
+    /// # Panics
+    /// If the number is negative.
+    pub fn sqrt(self) -> Fixed {
+        assert!(self.0 >= 0, "square root of negative number {self}");
+        // sqrt(raw / 2^16) * 2^16 == sqrt(raw * 2^16)
+        let root = ((self.0 as u128) << Self::FRAC_BITS).isqrt();
+        Fixed::from_wide(root as i128)
+    }
+
     fn from_wide(v: i128) -> Fixed {
         Fixed(i64::try_from(v).expect("Fixed overflow"))
     }
@@ -267,6 +278,20 @@ mod tests {
     #[should_panic]
     fn div_by_zero_panics() {
         let _ = Fixed::ONE / Fixed::ZERO;
+    }
+
+    #[test]
+    fn sqrt_rounds_down() {
+        assert_eq!(Fixed::from_int(4).sqrt(), Fixed::from_int(2));
+        assert_eq!(Fixed::from_int(2).sqrt().raw(), 92681);
+        assert_eq!(Fixed::ZERO.sqrt(), Fixed::ZERO);
+        assert_eq!(Fixed::from_ratio(1, 4).sqrt(), Fixed::from_ratio(1, 2));
+    }
+
+    #[test]
+    #[should_panic(expected = "negative")]
+    fn sqrt_of_negative_panics() {
+        Fixed::from_int(-1).sqrt();
     }
 
     #[test]
