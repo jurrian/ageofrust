@@ -3,6 +3,7 @@
 mod fog;
 mod hud;
 mod input;
+mod menu;
 mod minimap;
 mod net;
 mod sandbox;
@@ -55,11 +56,17 @@ fn main() -> AppExit {
     .init_resource::<Stopped>()
     .init_resource::<PointerOverUi>()
     .insert_resource(Launch {
-        mode: options.mode.clone(),
+        mode: options.mode.clone().unwrap_or(Mode::Offline),
         name: options.name.clone(),
     })
     .add_systems(Startup, spawn_camera);
-    add_lifecycle(&mut app, AppState::Playing, options.exit_at);
+    let initial = if options.mode.is_some() {
+        AppState::Playing
+    } else {
+        AppState::Menu
+    };
+    add_lifecycle(&mut app, initial, options.exit_at);
+    app.add_systems(Update, screenshot_menu.run_if(in_state(AppState::Menu)));
     app.add_systems(
         Update,
         (
@@ -126,14 +133,26 @@ fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
             (start_game, spawn_world, minimap::spawn, hud::spawn).chain(),
         )
         .add_systems(OnExit(AppState::Playing), end_game);
+    menu::add(app);
 }
 
-/// Creates the game the [`Launch`] asks for.
-fn start_game(mut commands: Commands, data: Res<Data>, launch: Res<Launch>, stop_at: Res<StopAt>) {
+/// Creates the game the [`Launch`] asks for. A connection that fails at
+/// once returns to the start screen, unless the run is scripted with
+/// `--exit-at`.
+fn start_game(
+    mut commands: Commands,
+    data: Res<Data>,
+    launch: Res<Launch>,
+    stop_at: Res<StopAt>,
+    mut next: ResMut<NextState<AppState>>,
+) {
     let data = data.0.clone();
     let setup = sandbox::setup(&data);
     let sim = Sim::new(data.clone(), &setup).expect("sandbox setup is valid");
     let net = connect(&launch, &data, &setup);
+    if matches!(net, Net::Ended(_)) && stop_at.0.is_none() {
+        next.set(AppState::Menu);
+    }
     commands.insert_resource(Game {
         data,
         setup,
@@ -155,7 +174,10 @@ fn start_game(mut commands: Commands, data: Res<Data>, launch: Res<Launch>, stop
 
 /// Removes the game; its entities go with the state. Dropping it closes
 /// any network connection.
-fn end_game(mut commands: Commands) {
+fn end_game(mut commands: Commands, game: Res<Game>, mut status: ResMut<menu::MenuStatus>) {
+    if let Net::Ended(reason) = &game.net {
+        status.0.clone_from(reason);
+    }
     commands.remove_resource::<Game>();
     commands.remove_resource::<TerrainMaterials>();
     commands.remove_resource::<minimap::MinimapImage>();
@@ -226,6 +248,30 @@ fn exit_at(
         now
     });
     if now - since >= EXIT_LINGER {
+        exit.write(AppExit::Success);
+    }
+}
+
+/// Saves the start screen to the `--screenshot` path after a second, then quits.
+fn screenshot_menu(
+    time: Res<Time>,
+    screenshot: Res<ScreenshotPath>,
+    mut stopped: ResMut<Stopped>,
+    mut commands: Commands,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let Some(path) = &screenshot.0 else { return };
+    let now = time.elapsed();
+    if now < Duration::from_secs(1) {
+        return;
+    }
+    let since = *stopped.0.get_or_insert_with(|| {
+        commands
+            .spawn(bevy::render::view::screenshot::Screenshot::primary_window())
+            .observe(bevy::render::view::screenshot::save_to_disk(path.clone()));
+        now
+    });
+    if now - since >= Duration::from_secs(1) {
         exit.write(AppExit::Success);
     }
 }
@@ -705,7 +751,11 @@ mod tests {
     use bevy::prelude::*;
     use bevy::state::app::StatesPlugin;
 
+    use bevy::text::EditableText;
+    use bevy::ui_widgets::Activate;
+
     use super::{AppState, Game, Launch, TileView, add_lifecycle};
+    use crate::menu::{Action, Field, MenuButton, MenuStatus};
     use crate::net::Mode;
 
     /// A headless app with the game's lifecycle and nothing drawn.
@@ -736,6 +786,60 @@ mod tests {
             .query::<&TileView>()
             .iter(app.world())
             .count()
+    }
+
+    fn button(app: &mut App, action: Action) -> Entity {
+        let mut buttons = app.world_mut().query::<(Entity, &MenuButton)>();
+        let found = buttons
+            .iter(app.world())
+            .find(|(_, b)| b.0 == action)
+            .map(|(e, _)| e);
+        found.unwrap_or_else(|| panic!("no {action:?} button"))
+    }
+
+    fn press(app: &mut App, action: Action) {
+        let entity = button(app, action);
+        app.world_mut().trigger(Activate { entity });
+        app.update();
+    }
+
+    fn state(app: &App) -> AppState {
+        *app.world().resource::<State<AppState>>().get()
+    }
+
+    #[test]
+    fn playing_from_the_start_screen_starts_the_sandbox() {
+        let mut app = app(Mode::Host(1));
+        press(&mut app, Action::Play);
+        assert_eq!(state(&app), AppState::Playing);
+        assert_eq!(app.world().resource::<Launch>().mode, Mode::Offline);
+        assert!(app.world().get_resource::<Game>().is_some());
+    }
+
+    #[test]
+    fn bad_fields_stay_in_the_menu() {
+        let mut app = app(Mode::Offline);
+        let mut fields = app.world_mut().query::<(&Field, &mut EditableText)>();
+        for (field, mut text) in fields.iter_mut(app.world_mut()) {
+            if *field == Field::Port {
+                *text = EditableText::new("port");
+            }
+        }
+        press(&mut app, Action::Host);
+        assert_eq!(state(&app), AppState::Menu);
+        assert_eq!(app.world().resource::<MenuStatus>().0, "bad port \"port\"");
+    }
+
+    #[test]
+    fn failed_connections_return_to_the_menu() {
+        let taken = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        let port = taken.local_addr().unwrap().port();
+        let mut app = app(Mode::Host(port));
+        enter(&mut app, AppState::Playing);
+        app.update();
+        assert_eq!(state(&app), AppState::Menu);
+        assert!(app.world().get_resource::<Game>().is_none());
+        assert!(!app.world().resource::<MenuStatus>().0.is_empty());
     }
 
     #[test]

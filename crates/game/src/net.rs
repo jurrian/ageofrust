@@ -19,23 +19,24 @@ pub enum Mode {
 /// The command-line options.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Options {
-    /// How to start.
-    pub mode: Mode,
+    /// The game to start at once, or `None` for the start screen.
+    pub mode: Option<Mode>,
     /// The player's name in the lobby.
     pub name: String,
     /// Stop at this tick, log its checksum and quit 5 s later.
     pub exit_at: Option<u64>,
-    /// Save the window to this PNG at the `exit_at` tick.
+    /// Save the window to this PNG: at the `exit_at` tick in a game, or
+    /// after a second on the start screen.
     pub screenshot: Option<std::path::PathBuf>,
 }
 
 /// How to use the options.
-pub const USAGE: &str = "usage: oar-game [--host PORT | --join ADDRESS:PORT] [--name NAME] [--exit-at TICK [--screenshot PATH.png]]";
+pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--name NAME] [--exit-at TICK] [--screenshot PATH.png]";
 
 /// Parses the command-line arguments, without the program name.
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
     let mut options = Options {
-        mode: Mode::Offline,
+        mode: None,
         name: "player".into(),
         exit_at: None,
         screenshot: None,
@@ -44,21 +45,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
-            "--host" | "--join" if options.mode != Mode::Offline => {
-                return Err("--host and --join exclude each other".into());
+            "--play" | "--host" | "--join" if options.mode.is_some() => {
+                return Err("--play, --host and --join exclude each other".into());
             }
-            "--host" => {
-                let port = value()?;
-                options.mode = Mode::Host(port.parse().map_err(|_| format!("bad port {port:?}"))?);
-            }
-            "--join" => {
-                let addr = value()?;
-                let resolved = addr.to_socket_addrs().ok().and_then(|mut a| a.next());
-                options.mode = Mode::Join(
-                    resolved
-                        .ok_or_else(|| format!("bad address {addr:?}, expected ADDRESS:PORT"))?,
-                );
-            }
+            "--play" => options.mode = Some(Mode::Offline),
+            "--host" => options.mode = Some(Mode::Host(port(&value()?)?)),
+            "--join" => options.mode = Some(Mode::Join(address(&value()?)?)),
             "--name" => options.name = value()?,
             "--screenshot" => options.screenshot = Some(value()?.into()),
             "--exit-at" => {
@@ -68,10 +60,42 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
             _ => return Err(format!("unknown option {arg:?}")),
         }
     }
-    if options.screenshot.is_some() && options.exit_at.is_none() {
-        return Err("--screenshot needs --exit-at".into());
+    if options.exit_at.is_some() && options.mode.is_none() {
+        options.mode = Some(Mode::Offline);
+    }
+    if options.screenshot.is_some() && options.mode.is_some() && options.exit_at.is_none() {
+        return Err("--screenshot in a game needs --exit-at".into());
     }
     Ok(options)
+}
+
+/// What the start screen was asked to do.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Choice {
+    /// Play the sandbox alone.
+    Play,
+    /// Host a game on the port field's port.
+    Host,
+    /// Join the game at the address field's address.
+    Join,
+}
+
+/// Turns a start screen choice and its fields into a mode.
+pub fn menu_mode(choice: Choice, port_field: &str, address_field: &str) -> Result<Mode, String> {
+    match choice {
+        Choice::Play => Ok(Mode::Offline),
+        Choice::Host => port(port_field.trim()).map(Mode::Host),
+        Choice::Join => address(address_field.trim()).map(Mode::Join),
+    }
+}
+
+fn port(text: &str) -> Result<u16, String> {
+    text.parse().map_err(|_| format!("bad port {text:?}"))
+}
+
+fn address(text: &str) -> Result<SocketAddr, String> {
+    let resolved = text.to_socket_addrs().ok().and_then(|mut a| a.next());
+    resolved.ok_or_else(|| format!("bad address {text:?}, expected ADDRESS:PORT"))
 }
 
 /// The connection to the other players.
@@ -91,42 +115,56 @@ pub enum Net {
 
 #[cfg(test)]
 mod tests {
-    use super::{Mode, Options, parse};
+    use super::{Choice, Mode, Options, menu_mode, parse};
 
     fn args(line: &str) -> Result<Options, String> {
         parse(line.split_whitespace().map(String::from))
     }
 
     #[test]
-    fn no_options_play_offline() {
+    fn no_options_open_the_menu() {
         assert_eq!(
             args(""),
             Ok(Options {
-                mode: Mode::Offline,
+                mode: None,
                 name: "player".into(),
                 exit_at: None,
                 screenshot: None
             })
         );
+        assert_eq!(args("--play").unwrap().mode, Some(Mode::Offline));
     }
 
     #[test]
     fn options_parse() {
         assert_eq!(
             args("--host 47000 --name ana").unwrap().mode,
-            Mode::Host(47000)
+            Some(Mode::Host(47000))
         );
         assert_eq!(args("--host 47000 --name ana").unwrap().name, "ana");
         let join = args("--join 127.0.0.1:47000 --exit-at 400").unwrap();
-        assert_eq!(join.mode, Mode::Join("127.0.0.1:47000".parse().unwrap()));
+        assert_eq!(
+            join.mode,
+            Some(Mode::Join("127.0.0.1:47000".parse().unwrap()))
+        );
         assert_eq!(join.exit_at, Some(400));
     }
 
     #[test]
-    fn screenshots_need_a_stop_tick() {
+    fn a_stop_tick_starts_the_sandbox() {
+        assert_eq!(args("--exit-at 100").unwrap().mode, Some(Mode::Offline));
+    }
+
+    #[test]
+    fn screenshots_need_a_stop_tick_in_games() {
         let shot = args("--exit-at 100 --screenshot shot.png").unwrap();
         assert_eq!(shot.screenshot, Some("shot.png".into()));
-        assert!(args("--screenshot shot.png").is_err());
+        let menu = args("--screenshot menu.png").unwrap();
+        assert_eq!(
+            (menu.mode, menu.screenshot),
+            (None, Some("menu.png".into()))
+        );
+        assert!(args("--play --screenshot shot.png").is_err());
         assert!(args("--exit-at 100 --screenshot").is_err());
     }
 
@@ -137,11 +175,29 @@ mod tests {
             "--host port",
             "--join nowhere",
             "--host 1 --join 127.0.0.1:2",
+            "--play --host 1",
             "--fly",
             "--exit-at soon",
             "--name",
         ] {
             assert!(args(line).is_err(), "{line}");
         }
+    }
+
+    #[test]
+    fn menu_fields_become_modes() {
+        assert_eq!(menu_mode(Choice::Play, "", ""), Ok(Mode::Offline));
+        assert_eq!(
+            menu_mode(Choice::Host, " 47000 ", ""),
+            Ok(Mode::Host(47000))
+        );
+        assert_eq!(
+            menu_mode(Choice::Join, "", " 127.0.0.1:47000 "),
+            Ok(Mode::Join("127.0.0.1:47000".parse().unwrap()))
+        );
+        assert_eq!(menu_mode(Choice::Host, "", ""), Err("bad port \"\"".into()));
+        assert!(menu_mode(Choice::Host, "70000", "").is_err());
+        assert!(menu_mode(Choice::Join, "", "nowhere").is_err());
+        assert!(menu_mode(Choice::Join, "", "").is_err());
     }
 }

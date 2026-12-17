@@ -1,0 +1,236 @@
+//! The start screen: play alone, host or join a game, or quit.
+
+use bevy::input_focus::AutoFocus;
+use bevy::picking::hover::Hovered;
+use bevy::prelude::*;
+use bevy::text::{EditableText, TextCursorStyle};
+use bevy::ui_widgets::{Activate, Button, TextInput};
+
+use crate::net::{Choice, menu_mode};
+use crate::{AppState, Launch};
+
+/// The port offered for hosting.
+pub const DEFAULT_PORT: u16 = 47000;
+
+const PANEL: Color = Color::srgba(0.08, 0.08, 0.11, 0.95);
+const BUTTON: Color = Color::srgb(0.18, 0.22, 0.32);
+const BUTTON_HOVERED: Color = Color::srgb(0.26, 0.32, 0.46);
+const FIELD: Color = Color::srgb(0.12, 0.12, 0.16);
+const BORDER: Color = Color::srgb(0.4, 0.4, 0.5);
+const STATUS: Color = Color::srgb(0.95, 0.6, 0.4);
+
+/// What a menu button does.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Action {
+    /// Play the sandbox alone.
+    Play,
+    /// Host a game on the port field's port.
+    Host,
+    /// Join the game at the address field's address.
+    Join,
+    /// Close the game.
+    Quit,
+}
+
+/// A button of the menus.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct MenuButton(pub Action);
+
+/// A text field of the start screen.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Field {
+    /// The player's name.
+    Name,
+    /// The port to host on.
+    Port,
+    /// The address to join.
+    Address,
+}
+
+/// Why the last choice failed or the last game ended, shown on the start screen.
+#[derive(Resource, Default, Debug)]
+pub struct MenuStatus(pub String);
+
+/// The status line's text.
+#[derive(Component)]
+struct StatusLine;
+
+/// Adds the start screen.
+pub fn add(app: &mut App) {
+    app.init_resource::<MenuStatus>()
+        .add_systems(OnEnter(AppState::Menu), spawn)
+        .add_systems(
+            Update,
+            (show_status, hover).run_if(in_state(AppState::Menu)),
+        )
+        .add_observer(activate);
+}
+
+fn spawn(mut commands: Commands, launch: Res<Launch>) {
+    commands
+        .spawn((
+            DespawnOnExit(AppState::Menu),
+            Node {
+                width: percent(100.0),
+                height: percent(100.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
+        .with_children(|root| {
+            root.spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(10.0),
+                    padding: px(28.0).all(),
+                    width: px(420.0),
+                    ..default()
+                },
+                BackgroundColor(PANEL),
+            ))
+            .with_children(|panel| {
+                panel.spawn((
+                    Text::new("ageofrust"),
+                    TextFont::from_font_size(40.0),
+                    Node {
+                        margin: px(12.0).bottom(),
+                        align_self: AlignSelf::Center,
+                        ..default()
+                    },
+                ));
+                label(panel, "Name");
+                field(panel, Field::Name, &launch.name, true);
+                button(panel, Action::Play, "Play the sandbox");
+                label(panel, "Port");
+                field(panel, Field::Port, &DEFAULT_PORT.to_string(), false);
+                button(panel, Action::Host, "Host a game");
+                label(panel, "Address (host:port)");
+                field(
+                    panel,
+                    Field::Address,
+                    &format!("127.0.0.1:{DEFAULT_PORT}"),
+                    false,
+                );
+                button(panel, Action::Join, "Join a game");
+                button(panel, Action::Quit, "Quit");
+                panel.spawn((
+                    StatusLine,
+                    Text::new(""),
+                    TextFont::from_font_size(16.0),
+                    TextColor(STATUS),
+                ));
+            });
+        });
+}
+
+fn label(panel: &mut ChildSpawnerCommands, text: &str) {
+    panel.spawn((
+        Text::new(text),
+        TextFont::from_font_size(15.0),
+        Node {
+            margin: px(6.0).top(),
+            ..default()
+        },
+    ));
+}
+
+fn field(panel: &mut ChildSpawnerCommands, kind: Field, value: &str, focus: bool) {
+    let mut field = panel.spawn((
+        kind,
+        TextInput,
+        EditableText::new(value),
+        TextCursorStyle::default(),
+        TextFont::from_font_size(18.0),
+        Node {
+            border: px(1.0).all(),
+            padding: px(6.0).all(),
+            ..default()
+        },
+        BackgroundColor(FIELD),
+        BorderColor::all(BORDER),
+    ));
+    if focus {
+        field.insert(AutoFocus);
+    }
+}
+
+fn button(panel: &mut ChildSpawnerCommands, action: Action, text: &str) {
+    panel
+        .spawn((
+            MenuButton(action),
+            Button,
+            Hovered::default(),
+            Node {
+                justify_content: JustifyContent::Center,
+                padding: px(8.0).all(),
+                ..default()
+            },
+            BackgroundColor(BUTTON),
+        ))
+        .with_child((Text::new(text), TextFont::from_font_size(18.0)));
+}
+
+/// Carries out a pressed menu button.
+fn activate(
+    event: On<Activate>,
+    buttons: Query<&MenuButton>,
+    fields: Query<(&Field, &EditableText)>,
+    mut launch: ResMut<Launch>,
+    mut status: ResMut<MenuStatus>,
+    mut next: ResMut<NextState<AppState>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let Ok(&MenuButton(action)) = buttons.get(event.entity) else {
+        return;
+    };
+    let text = |kind| {
+        fields
+            .iter()
+            .find(|(f, _)| **f == kind)
+            .map(|(_, t)| t.value().to_string())
+            .unwrap_or_default()
+    };
+    let choice = match action {
+        Action::Play => Choice::Play,
+        Action::Host => Choice::Host,
+        Action::Join => Choice::Join,
+        Action::Quit => {
+            exit.write(AppExit::Success);
+            return;
+        }
+    };
+    match menu_mode(choice, &text(Field::Port), &text(Field::Address)) {
+        Ok(mode) => {
+            let name = text(Field::Name).trim().to_string();
+            launch.mode = mode;
+            if !name.is_empty() {
+                launch.name = name;
+            }
+            status.0.clear();
+            next.set(AppState::Playing);
+        }
+        Err(e) => status.0 = e,
+    }
+}
+
+fn show_status(status: Res<MenuStatus>, mut line: Query<&mut Text, With<StatusLine>>) {
+    if status.is_changed() {
+        for mut text in &mut line {
+            text.0.clone_from(&status.0);
+        }
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn hover(
+    mut buttons: Query<(&Hovered, &mut BackgroundColor), (With<MenuButton>, Changed<Hovered>)>,
+) {
+    for (hovered, mut color) in &mut buttons {
+        color.0 = if hovered.get() {
+            BUTTON_HOVERED
+        } else {
+            BUTTON
+        };
+    }
+}
