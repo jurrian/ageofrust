@@ -1,9 +1,10 @@
 (
-    format: 3,
+    format: 4,
     data: 5742050011994793076,
     setup: (
         seed: 10543838,
         players: 4,
+        resources: (0, 0, 0, 0),
         map: (
             width: 32,
             height: 32,

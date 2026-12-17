@@ -65,6 +65,7 @@ fn four_corners() -> GameSetup {
     GameSetup {
         seed: 0x0A0E2DE,
         players: 4,
+        resources: [0; 4],
         map,
         units,
     }
@@ -91,6 +92,7 @@ fn economy() -> GameSetup {
     GameSetup {
         seed: 42,
         players: 1,
+        resources: [0; 4],
         map: Map::new(24, 24, TerrainId(0)),
         units,
     }

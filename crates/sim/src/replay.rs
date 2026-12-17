@@ -12,7 +12,7 @@ use crate::command::{Command, CommandError, Tick};
 use crate::sim::{GameSetup, SetupError, Sim};
 
 /// Version of the replay format; replays of another version are rejected.
-pub const REPLAY_FORMAT: u32 = 3;
+pub const REPLAY_FORMAT: u32 = 4;
 
 /// Ticks between two stored checksums.
 pub const CHECKSUM_INTERVAL: Tick = 20;
@@ -212,6 +212,7 @@ mod tests {
         GameSetup {
             seed: 7,
             players: 2,
+            resources: [0; 4],
             map: Map::new(8, 8, TerrainId(0)),
             units: vec![StartUnit {
                 owner: Some(PlayerId(1)),
@@ -338,15 +339,14 @@ mod tests {
     }
 
     #[test]
-    fn invalid_command_in_replay_is_reported() {
+    fn malformed_command_in_replay_is_reported() {
         let mut r = sample();
-        r.commands[0].player = PlayerId(0);
+        r.commands[0].player = PlayerId(7);
         assert_eq!(
             verify(data(), &r),
-            Err(ReplayError::Command(CommandError::NotOwner {
-                player: PlayerId(0),
-                unit: UnitId(0)
-            }))
+            Err(ReplayError::Command(CommandError::UnknownPlayer(PlayerId(
+                7
+            ))))
         );
     }
 

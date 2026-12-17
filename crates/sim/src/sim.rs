@@ -7,7 +7,9 @@ use oar_core::{Checksum, Fixed, Hasher, Phys2, Rng, StateHash, Tile};
 use oar_data::{GameData, UnitTypeId};
 use serde::{Deserialize, Serialize};
 
-use crate::command::{Command, CommandError, CommandPayload, PlayerId, TICKS_PER_SECOND, Tick};
+use crate::command::{
+    Command, CommandError, CommandPayload, PlayerId, Rejected, Rejection, TICKS_PER_SECOND, Tick,
+};
 use crate::grid::{Grid, footprint_tiles};
 use crate::map::Map;
 use crate::pathfinding::find_path;
@@ -20,6 +22,8 @@ pub struct GameSetup {
     pub seed: u64,
     /// Number of players.
     pub players: u8,
+    /// Resources every player starts with, indexed by [`ResourceKind::index`].
+    pub resources: [u32; 4],
     /// The terrain.
     pub map: Map,
     /// Units present at the start; they get IDs in this order, from 0.
@@ -85,6 +89,8 @@ pub struct Sim {
     defeated: Vec<bool>,
     /// Resources per player, indexed by [`ResourceKind::index`].
     pub(crate) stockpiles: Vec<[u32; 4]>,
+    /// Commands of the last step that the game state did not allow; not part of the checksum.
+    pub(crate) rejections: Vec<Rejected>,
     map: Map,
     pub(crate) units: Vec<Unit>,
     /// Tiles covered by unit footprints, row-major as [`Map::index`].
@@ -132,7 +138,8 @@ impl Sim {
             tick: 0,
             rng: Rng::new(setup.seed),
             defeated: vec![false; usize::from(setup.players)],
-            stockpiles: vec![[0; 4]; usize::from(setup.players)],
+            stockpiles: vec![setup.resources; usize::from(setup.players)],
+            rejections: Vec::new(),
             map: setup.map.clone(),
             units,
             blocked: Vec::new(),
@@ -187,6 +194,11 @@ impl Sim {
         self.index_of(id).map(|i| &self.units[i])
     }
 
+    /// Commands of the last step that the game state did not allow.
+    pub fn rejections(&self) -> &[Rejected] {
+        &self.rejections
+    }
+
     /// A player's resources, indexed by [`ResourceKind::index`].
     ///
     /// # Panics
@@ -216,6 +228,7 @@ impl Sim {
         for c in commands {
             self.validate(c)?;
         }
+        self.rejections.clear();
 
         let mut ordered: Vec<&Command> = commands.iter().collect();
         ordered.sort_by_key(|c| c.player);
@@ -257,51 +270,29 @@ impl Sim {
         if usize::from(c.player.0) >= self.defeated.len() {
             return Err(CommandError::UnknownPlayer(c.player));
         }
-        match &c.payload {
-            CommandPayload::Resign => {}
-            CommandPayload::Move { units, .. } => {
-                for &id in units {
-                    let unit = self.unit(id).ok_or(CommandError::UnknownUnit(id))?;
-                    if unit.owner != Some(c.player) {
-                        return Err(CommandError::NotOwner {
-                            player: c.player,
-                            unit: id,
-                        });
-                    }
-                }
-            }
-            CommandPayload::Gather { units, target } => {
-                let site = self
-                    .unit(*target)
-                    .ok_or(CommandError::UnknownUnit(*target))?;
-                let kind = self.data.unit_type(site.unit_type).supply.map(|s| s.kind);
-                for &id in units {
-                    let unit = self.unit(id).ok_or(CommandError::UnknownUnit(id))?;
-                    if unit.owner != Some(c.player) {
-                        return Err(CommandError::NotOwner {
-                            player: c.player,
-                            unit: id,
-                        });
-                    }
-                    let gatherer = self.data.unit_type(unit.unit_type).gatherer.as_ref();
-                    if kind.and_then(|k| gatherer?.rate(k)).is_none() {
-                        return Err(CommandError::CannotGather { unit: id });
-                    }
-                }
-            }
-        }
         Ok(())
     }
 
+    /// The unit with this ID if `player` owns it; records a rejection otherwise.
+    fn owned(&mut self, player: PlayerId, id: UnitId) -> Option<usize> {
+        let reason = match self.index_of(id) {
+            Some(i) if self.units[i].owner == Some(player) => return Some(i),
+            Some(_) => Rejection::NotOwner(id),
+            None => Rejection::UnknownUnit(id),
+        };
+        self.rejections.push(Rejected { player, reason });
+        None
+    }
+
     fn apply(&mut self, c: &Command) {
+        let player = c.player;
         match &c.payload {
-            CommandPayload::Resign => self.defeated[usize::from(c.player.0)] = true,
+            CommandPayload::Resign => self.defeated[usize::from(player.0)] = true,
             CommandPayload::Move { units, target } => {
                 for &id in units {
-                    let i = self
-                        .units
-                        .binary_search_by_key(&id, |u| u.id)
-                        .expect("validated unit");
+                    let Some(i) = self.owned(player, id) else {
+                        continue;
+                    };
                     if let Some(path) = find_path(&self.grid(), self.units[i].pos, *target) {
                         self.units[i].path = path;
                         self.units[i].task = Task::Move;
@@ -309,8 +300,28 @@ impl Sim {
                 }
             }
             CommandPayload::Gather { units, target } => {
+                let Some(site) = self.unit(*target) else {
+                    let reason = Rejection::UnknownUnit(*target);
+                    self.rejections.push(Rejected { player, reason });
+                    return;
+                };
+                let kind = self.data.unit_type(site.unit_type).supply.map(|s| s.kind);
                 for &id in units {
-                    let i = self.index_of(id).expect("validated unit");
+                    let Some(i) = self.owned(player, id) else {
+                        continue;
+                    };
+                    let gatherer = self
+                        .data
+                        .unit_type(self.units[i].unit_type)
+                        .gatherer
+                        .as_ref();
+                    if kind.and_then(|k| gatherer?.rate(k)).is_none() {
+                        self.rejections.push(Rejected {
+                            player,
+                            reason: Rejection::CannotGather(id),
+                        });
+                        continue;
+                    }
                     self.start_gather(i, *target);
                 }
             }
@@ -357,7 +368,9 @@ pub(crate) mod tests {
     use oar_data::{GameData, TerrainId, UnitTypeId};
 
     use super::{GameSetup, SetupError, Sim, StartUnit};
-    use crate::command::{Command, CommandError, CommandPayload, PlayerId, TICKS_PER_SECOND};
+    use crate::command::{
+        Command, CommandError, CommandPayload, PlayerId, Rejected, Rejection, TICKS_PER_SECOND,
+    };
     use crate::map::Map;
     use crate::unit::UnitId;
 
@@ -378,6 +391,7 @@ pub(crate) mod tests {
         GameSetup {
             seed,
             players: 2,
+            resources: [0; 4],
             map,
             units: vec![
                 StartUnit {
@@ -521,19 +535,47 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn moving_another_players_unit_is_rejected() {
+    fn moving_another_players_or_unknown_unit_is_skipped_and_reported() {
         let mut s = sim(1);
+        let start = s.unit(UnitId(1)).unwrap().pos;
+        s.step(&[mv(0, 0, 1, c(5, 5)), mv(0, 0, 0, c(5, 5))])
+            .unwrap();
         assert_eq!(
-            s.step(&[mv(0, 0, 1, c(5, 5))]),
-            Err(CommandError::NotOwner {
+            s.rejections(),
+            [Rejected {
                 player: PlayerId(0),
-                unit: UnitId(1)
-            })
+                reason: Rejection::NotOwner(UnitId(1))
+            }]
         );
+        assert!(
+            s.unit(UnitId(0)).unwrap().is_moving(),
+            "the valid command still applies"
+        );
+        s.step(&[mv(1, 0, 7, c(5, 5))]).unwrap();
         assert_eq!(
-            s.step(&[mv(0, 0, 7, c(5, 5))]),
-            Err(CommandError::UnknownUnit(UnitId(7)))
+            s.rejections(),
+            [Rejected {
+                player: PlayerId(0),
+                reason: Rejection::UnknownUnit(UnitId(7))
+            }]
         );
+        assert_eq!(s.unit(UnitId(1)).unwrap().pos, start);
+        s.step(&[]).unwrap();
+        assert!(
+            s.rejections().is_empty(),
+            "rejections cover the last step only"
+        );
+    }
+
+    #[test]
+    fn players_start_with_the_setup_resources() {
+        let mut setup = setup(1);
+        setup.resources = [200, 150, 100, 50];
+        let s = Sim::new(data(), &setup).unwrap();
+        assert_eq!(s.stockpile(PlayerId(0)), [200, 150, 100, 50]);
+        assert_eq!(s.stockpile(PlayerId(1)), [200, 150, 100, 50]);
+        let other = Sim::new(data(), &self::setup(1)).unwrap();
+        assert_ne!(s.checksum(), other.checksum());
     }
 
     #[test]

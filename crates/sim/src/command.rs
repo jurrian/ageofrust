@@ -49,7 +49,7 @@ pub enum CommandPayload {
     },
 }
 
-/// Why the simulation rejected a set of commands.
+/// Why the simulation refused a malformed set of commands; nothing of it applies.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CommandError {
     /// The command was for a different tick than the one being simulated.
@@ -61,21 +61,40 @@ pub enum CommandError {
     },
     /// The command names a player that is not in the game.
     UnknownPlayer(PlayerId),
-    /// The command names a unit that does not exist.
+}
+
+/// A command, or part of one, that the game state did not allow when it executed.
+///
+/// Commands are issued ticks before they execute, so a valid order can become
+/// impossible on the way; every client skips it the same way.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Rejected {
+    /// The player who issued the command.
+    pub player: PlayerId,
+    /// What was not allowed.
+    pub reason: Rejection,
+}
+
+/// Why a command or one of its units was skipped.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Rejection {
+    /// The unit does not exist (any more).
     UnknownUnit(UnitId),
-    /// The unit cannot gather from the target: it is no gatherer, or the target has
-    /// no resource it can gather.
-    CannotGather {
-        /// The unit.
-        unit: UnitId,
-    },
     /// The player does not own the unit.
-    NotOwner {
-        /// The player who issued the command.
-        player: PlayerId,
-        /// The unit they tried to control.
-        unit: UnitId,
-    },
+    NotOwner(UnitId),
+    /// The unit cannot gather from the target: it is no gatherer, or the target
+    /// has no resource it can gather.
+    CannotGather(UnitId),
+}
+
+impl fmt::Display for Rejection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Rejection::UnknownUnit(_) => write!(f, "that unit no longer exists"),
+            Rejection::NotOwner(_) => write!(f, "that unit is not yours"),
+            Rejection::CannotGather(_) => write!(f, "cannot gather that"),
+        }
+    }
 }
 
 impl fmt::Display for CommandError {
@@ -85,13 +104,6 @@ impl fmt::Display for CommandError {
                 write!(f, "command for tick {got} given at tick {expected}")
             }
             CommandError::UnknownPlayer(p) => write!(f, "command for unknown player {}", p.0),
-            CommandError::UnknownUnit(u) => write!(f, "command for unknown unit {}", u.0),
-            CommandError::CannotGather { unit } => {
-                write!(f, "unit {} cannot gather from that target", unit.0)
-            }
-            CommandError::NotOwner { player, unit } => {
-                write!(f, "player {} does not own unit {}", player.0, unit.0)
-            }
         }
     }
 }

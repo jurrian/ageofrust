@@ -15,7 +15,9 @@ pub mod sim;
 pub mod timer;
 pub mod unit;
 
-pub use command::{Command, CommandError, CommandPayload, PlayerId, TICKS_PER_SECOND, Tick};
+pub use command::{
+    Command, CommandError, CommandPayload, PlayerId, Rejected, Rejection, TICKS_PER_SECOND, Tick,
+};
 pub use map::Map;
 pub use sim::{GameSetup, SetupError, Sim, StartUnit};
 pub use timer::TimerQueue;

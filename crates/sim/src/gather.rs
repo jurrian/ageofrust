@@ -210,7 +210,9 @@ mod tests {
     use oar_core::{Fixed, Phys2, Tile};
     use oar_data::{GameData, ResourceKind, TerrainId, UnitTypeId};
 
-    use crate::command::{Command, CommandError, CommandPayload, PlayerId, TICKS_PER_SECOND};
+    use crate::command::{
+        Command, CommandPayload, PlayerId, Rejected, Rejection, TICKS_PER_SECOND,
+    };
     use crate::map::Map;
     use crate::sim::{GameSetup, Sim, StartUnit};
     use crate::unit::{Task, UnitId};
@@ -260,6 +262,7 @@ mod tests {
         let setup = GameSetup {
             seed: 3,
             players: 1,
+            resources: [0; 4],
             map: Map::new(16, 16, TerrainId(0)),
             units,
         };
@@ -392,28 +395,39 @@ mod tests {
     }
 
     #[test]
-    fn invalid_gather_orders_are_rejected() {
+    fn invalid_gather_orders_are_skipped_and_reported() {
         let mut sim = sim_with(100, units());
+        for (units, target, reason) in [
+            (vec![4], 1, Rejection::CannotGather(UnitId(4))),
+            (vec![0], 2, Rejection::CannotGather(UnitId(0))),
+            (vec![0], 9, Rejection::UnknownUnit(UnitId(9))),
+            (vec![1], 3, Rejection::NotOwner(UnitId(1))),
+        ] {
+            let mut order = gather(&units, target);
+            order[0].tick = sim.tick();
+            sim.step(&order).unwrap();
+            assert_eq!(sim.rejections(), [Rejected { player: P0, reason }]);
+        }
+        assert_eq!(sim.unit(UnitId(0)).unwrap().task(), Task::Idle);
+        assert_eq!(sim.unit(UnitId(4)).unwrap().task(), Task::Idle);
+        assert_eq!(sim.tick(), 4);
+    }
+
+    #[test]
+    fn valid_gatherers_of_a_partly_invalid_order_still_gather() {
+        let mut sim = sim_with(100, units());
+        sim.step(&gather(&[4, 0], 1)).unwrap();
         assert_eq!(
-            sim.step(&gather(&[4], 1)),
-            Err(CommandError::CannotGather { unit: UnitId(4) })
-        );
-        assert_eq!(
-            sim.step(&gather(&[0], 2)),
-            Err(CommandError::CannotGather { unit: UnitId(0) })
-        );
-        assert_eq!(
-            sim.step(&gather(&[0], 9)),
-            Err(CommandError::UnknownUnit(UnitId(9)))
-        );
-        assert_eq!(
-            sim.step(&gather(&[1], 3)),
-            Err(CommandError::NotOwner {
+            sim.rejections(),
+            [Rejected {
                 player: P0,
-                unit: UnitId(1)
-            })
+                reason: Rejection::CannotGather(UnitId(4))
+            }]
         );
-        assert_eq!(sim.tick(), 0);
+        assert_eq!(
+            sim.unit(UnitId(0)).unwrap().task(),
+            Task::Gather { site: UnitId(1) }
+        );
     }
 
     #[test]
