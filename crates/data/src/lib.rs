@@ -7,8 +7,10 @@
 
 use std::fmt;
 
+mod civ;
 mod tech;
 
+pub use civ::{Civ, CivId};
 pub use tech::{Attribute, Effect, Op, Tech, TechId};
 
 use oar_core::{Checksum, Fixed, Hasher, StateHash};
@@ -233,6 +235,8 @@ pub struct GameData {
     /// Technologies, indexed by [`TechId`].
     #[serde(default)]
     pub techs: Vec<Tech>,
+    /// Civilizations, indexed by [`CivId`]; at least one.
+    pub civs: Vec<Civ>,
 }
 
 /// Why game data failed to load.
@@ -346,12 +350,44 @@ impl GameData {
             tech_ids.push((at, requires, effects));
         }
 
+        let mut civ_ids = Vec::with_capacity(self.civs.len());
+        for c in &self.civs {
+            let bonuses = c
+                .bonuses
+                .iter()
+                .map(|e| ids(&e.units, &c.name))
+                .collect::<Result<Vec<_>, _>>()?;
+            let (mut techs, mut units) = (Vec::new(), Vec::new());
+            for n in &c.disabled {
+                match (self.tech_id(n), self.unit_type_id(n)) {
+                    (Some(t), None) => techs.push(t),
+                    (None, Some(u)) => units.push(u),
+                    (Some(_), Some(_)) => {
+                        return Err(invalid(
+                            &c.name,
+                            format!("{n:?} is both a tech and a unit type"),
+                        ));
+                    }
+                    (None, None) => {
+                        return Err(invalid(&c.name, format!("unknown tech or unit type {n:?}")));
+                    }
+                }
+            }
+            civ_ids.push((bonuses, techs, units));
+        }
         for ((u, (trains, builds)), requires) in
             self.unit_types.iter_mut().zip(resolved).zip(unit_requires)
         {
             u.train_ids = trains;
             u.build_ids = builds;
             u.requires_ids = requires;
+        }
+        for (c, (bonuses, techs, units)) in self.civs.iter_mut().zip(civ_ids) {
+            for (e, ids) in c.bonuses.iter_mut().zip(bonuses) {
+                e.unit_ids = ids;
+            }
+            c.disabled_techs = techs;
+            c.disabled_units = units;
         }
         for (t, (at, requires, effects)) in self.techs.iter_mut().zip(tech_ids) {
             t.researched_at_ids = at;
@@ -367,6 +403,7 @@ impl GameData {
         unique_names("terrain", self.terrains.iter().map(|t| t.name.as_str()))?;
         unique_names("unit type", self.unit_types.iter().map(|u| u.name.as_str()))?;
         unique_names("tech", self.techs.iter().map(|t| t.name.as_str()))?;
+        unique_names("civ", self.civs.iter().map(|c| c.name.as_str()))?;
 
         let invalid = |name: &str, reason: &str| DataError::Invalid {
             name: name.to_owned(),
@@ -422,6 +459,9 @@ impl GameData {
                 return Err(invalid(&u.name, "radius must be positive"));
             }
         }
+        if self.civs.is_empty() {
+            return Err(invalid("civs", "at least one civilization is needed"));
+        }
         for t in &self.techs {
             if t.research_time <= Fixed::ZERO {
                 return Err(invalid(&t.name, "research time must be positive"));
@@ -447,6 +487,17 @@ impl GameData {
     pub fn terrain_id(&self, name: &str) -> Option<TerrainId> {
         let i = self.terrains.iter().position(|t| t.name == name)?;
         Some(TerrainId(u16::try_from(i).ok()?))
+    }
+
+    /// The civilization with this ID.
+    pub fn civ(&self, id: CivId) -> &Civ {
+        &self.civs[usize::from(id.0)]
+    }
+
+    /// Looks up a civilization by name.
+    pub fn civ_id(&self, name: &str) -> Option<CivId> {
+        let i = self.civs.iter().position(|c| c.name == name)?;
+        Some(CivId(u16::try_from(i).ok()?))
     }
 
     /// The tech with this ID.
@@ -515,6 +566,21 @@ impl GameData {
                 .collect::<Vec<u16>>()
                 .hash_state(&mut h);
         }
+        (self.civs.len() as u64).hash_state(&mut h);
+        for c in &self.civs {
+            hash_str(&c.name, &mut h);
+            hash_effects(&c.bonuses, &mut h);
+            c.disabled_techs
+                .iter()
+                .map(|t| t.0)
+                .collect::<Vec<u16>>()
+                .hash_state(&mut h);
+            c.disabled_units
+                .iter()
+                .map(|u| u.0)
+                .collect::<Vec<u16>>()
+                .hash_state(&mut h);
+        }
         (self.techs.len() as u64).hash_state(&mut h);
         for t in &self.techs {
             hash_str(&t.name, &mut h);
@@ -530,30 +596,34 @@ impl GameData {
                 .map(|r| r.0)
                 .collect::<Vec<u16>>()
                 .hash_state(&mut h);
-            (t.effects.len() as u64).hash_state(&mut h);
-            for e in &t.effects {
-                e.unit_ids
-                    .iter()
-                    .map(|u| u.0)
-                    .collect::<Vec<u16>>()
-                    .hash_state(&mut h);
-                let (attribute, kind) = match e.attribute {
-                    Attribute::Hp => (0u8, 0u8),
-                    Attribute::Speed => (1, 0),
-                    Attribute::Damage => (2, 0),
-                    Attribute::Range => (3, 0),
-                    Attribute::MeleeArmor => (4, 0),
-                    Attribute::PierceArmor => (5, 0),
-                    Attribute::LineOfSight => (6, 0),
-                    Attribute::Capacity => (7, 0),
-                    Attribute::GatherRate(k) => (8, k.index() as u8),
-                };
-                (attribute, kind).hash_state(&mut h);
-                (e.op as u8).hash_state(&mut h);
-                e.value.hash_state(&mut h);
-            }
+            hash_effects(&t.effects, &mut h);
         }
         h.finish()
+    }
+}
+
+fn hash_effects(effects: &[Effect], h: &mut Hasher) {
+    (effects.len() as u64).hash_state(h);
+    for e in effects {
+        e.unit_ids
+            .iter()
+            .map(|u| u.0)
+            .collect::<Vec<u16>>()
+            .hash_state(h);
+        let (attribute, kind) = match e.attribute {
+            Attribute::Hp => (0u8, 0u8),
+            Attribute::Speed => (1, 0),
+            Attribute::Damage => (2, 0),
+            Attribute::Range => (3, 0),
+            Attribute::MeleeArmor => (4, 0),
+            Attribute::PierceArmor => (5, 0),
+            Attribute::LineOfSight => (6, 0),
+            Attribute::Capacity => (7, 0),
+            Attribute::GatherRate(k) => (8, k.index() as u8),
+        };
+        (attribute, kind).hash_state(h);
+        (e.op as u8).hash_state(h);
+        e.value.hash_state(h);
     }
 }
 
@@ -606,7 +676,7 @@ impl StateHash for UnitTypeId {
 #[cfg(test)]
 mod tests {
     use super::{
-        Armor, DamageKind, DataError, GameData, ResourceKind, Supply, TerrainId, UnitTypeId,
+        Armor, CivId, DamageKind, DataError, GameData, ResourceKind, Supply, TerrainId, UnitTypeId,
     };
     use oar_core::Fixed;
 
@@ -913,6 +983,65 @@ mod tests {
         let mut free = base.clone();
         free.unit_types[11].requires_ids.clear();
         assert_ne!(free.checksum(), base.checksum());
+    }
+
+    #[test]
+    fn civs_resolve() {
+        let data = sandbox();
+        let franks = data.civ(data.civ_id("franks").unwrap());
+        assert_eq!(
+            franks.disabled_techs,
+            vec![data.tech_id("fletching").unwrap()]
+        );
+        assert!(franks.disabled_units.is_empty());
+        let britons = data.civ(data.civ_id("britons").unwrap());
+        assert_eq!(
+            britons.bonuses[0].unit_ids,
+            vec![data.unit_type_id("archer").unwrap()]
+        );
+        assert_eq!(data.civ_id("generic"), Some(CivId(0)));
+    }
+
+    #[test]
+    fn invalid_civs_are_rejected() {
+        for (from, to, name) in [
+            (
+                "disabled: [\"fletching\"]",
+                "disabled: [\"gunpowder\"]",
+                "franks",
+            ),
+            (
+                "bonuses: [(units: [\"archer\"]",
+                "bonuses: [(units: [\"longbowman\"]",
+                "britons",
+            ),
+        ] {
+            let text = SANDBOX.replace(from, to);
+            assert_ne!(text, SANDBOX, "{from}");
+            assert!(
+                matches!(GameData::from_ron(&text), Err(DataError::Invalid { name: n, .. }) if n == name),
+                "{to}: {:?}",
+                GameData::from_ron(&text)
+            );
+        }
+        let start = SANDBOX.find("    civs: [").unwrap();
+        let none = format!("{}    civs: [],\n)\n", &SANDBOX[..start]);
+        assert!(
+            matches!(GameData::from_ron(&none), Err(DataError::Invalid { .. })),
+            "{:?}",
+            GameData::from_ron(&none)
+        );
+    }
+
+    #[test]
+    fn checksum_covers_civs() {
+        let base = sandbox();
+        let mut changed = base.clone();
+        changed.civs[2].disabled_techs.clear();
+        assert_ne!(changed.checksum(), base.checksum());
+        let mut stronger = base.clone();
+        stronger.civs[1].bonuses[0].value = Fixed::from_int(2);
+        assert_ne!(stronger.checksum(), base.checksum());
     }
 
     #[test]

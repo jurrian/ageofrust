@@ -98,4 +98,14 @@
             ],
         ),
     ],
+    // Placeholder civilizations until the real ones are converted from DE.
+    civs: [
+        (name: "generic"),
+        (name: "britons", bonuses: [(units: ["archer"], attribute: Range, op: Add, value: 1)]),
+        (
+            name: "franks",
+            bonuses: [(units: ["scout"], attribute: Hp, op: Multiply, value: 1.2)],
+            disabled: ["fletching"],
+        ),
+    ],
 )
