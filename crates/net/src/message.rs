@@ -88,6 +88,8 @@ pub enum NetError {
     },
     /// An input from a player not in the game.
     UnknownPlayer(PlayerId),
+    /// The host refused to let this client join.
+    Rejected(String),
     /// The connection to a peer ended.
     Closed(String),
     /// The network could not be used.
@@ -129,6 +131,7 @@ impl fmt::Display for NetError {
                 player.0
             ),
             NetError::UnknownPlayer(p) => write!(f, "input from unknown player {}", p.0),
+            NetError::Rejected(reason) => write!(f, "the host refused: {reason}"),
             NetError::Closed(e) => write!(f, "connection lost: {e}"),
             NetError::Io(e) => write!(f, "network error: {e}"),
             NetError::Desync {

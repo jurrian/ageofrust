@@ -60,6 +60,11 @@ impl Lockstep {
         }
     }
 
+    /// The local player.
+    pub fn player(&self) -> PlayerId {
+        self.player
+    }
+
     /// Gives a local command; it goes out with the next input.
     pub fn queue(&mut self, payload: CommandPayload) {
         self.queued.push(payload);

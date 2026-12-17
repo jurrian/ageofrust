@@ -44,16 +44,23 @@ pub struct Link {
     runtime: Arc<Runtime>,
     /// Keeps a client's endpoint open.
     endpoint: Option<quinn::Endpoint>,
-    connection: quinn::Connection,
+    /// The task writing to the stream.
+    writer: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl Drop for Link {
     fn drop(&mut self) {
-        self.connection.close(0u32.into(), b"closed");
+        // Ending the outgoing channel makes the writer deliver what is left,
+        // then close the connection.
+        self.outgoing = async_mpsc::unbounded_channel().0;
         if let Some(endpoint) = self.endpoint.take() {
-            // A client's runtime ends with its link: let the close go out
-            // first, and drop the endpoint inside the runtime.
+            // A client's runtime ends with its link: wait for the writer and
+            // the close, and drop the endpoint inside the runtime.
+            let writer = self.writer.take();
             self.runtime.block_on(async move {
+                if let Some(writer) = writer {
+                    let _ = tokio::time::timeout(Duration::from_secs(2), writer).await;
+                }
                 let _ = tokio::time::timeout(Duration::from_secs(1), endpoint.wait_idle()).await;
             });
         }
@@ -196,8 +203,7 @@ fn spawn_link(
 ) -> Link {
     let (outgoing, mut to_send) = async_mpsc::unbounded_channel::<Message>();
     let (received, incoming) = mpsc::channel();
-    let closing = connection.clone();
-    runtime.spawn(async move {
+    let writer = runtime.spawn(async move {
         while let Some(message) = to_send.recv().await {
             let bytes = encode(&message).into_bytes();
             let length = u32::try_from(bytes.len()).expect("messages are far below 4 GiB");
@@ -207,9 +213,11 @@ fn spawn_link(
                 return;
             }
         }
-        // The link was dropped: let the peer know at once.
-        let _ = send.finish();
-        closing.close(0u32.into(), b"closed");
+        // The link was dropped: deliver the rest, then let the peer know.
+        if send.finish().is_ok() {
+            let _ = tokio::time::timeout(Duration::from_secs(1), send.stopped()).await;
+        }
+        connection.close(0u32.into(), b"closed");
     });
     runtime.spawn(async move {
         loop {
@@ -230,7 +238,7 @@ fn spawn_link(
         incoming,
         runtime,
         endpoint,
-        connection,
+        writer: Some(writer),
     }
 }
 
