@@ -91,10 +91,13 @@ impl Op {
         }
     }
 
-    /// Applies to an integer attribute, rounding down and stopping at 0.
+    /// Applies to an integer attribute, rounding to the nearest whole number
+    /// (halves up) and stopping at 0. Nearest, not down, because decimal
+    /// factors such as 1.2 are not exact in fixed point: 45 × 1.2 must be 54.
     fn on_int(self, current: u32, value: Fixed) -> u32 {
         let current = Fixed::from_int(i32::try_from(current).expect("attribute fits i32"));
-        let result = self.on(current, value).raw() >> Fixed::FRAC_BITS;
+        let half = 1 << (Fixed::FRAC_BITS - 1);
+        let result = (self.on(current, value).raw() + half) >> Fixed::FRAC_BITS;
         u32::try_from(result.max(0)).expect("attribute fits u32")
     }
 }
@@ -197,13 +200,21 @@ mod tests {
     }
 
     #[test]
-    fn integer_attributes_round_down() {
+    fn integer_attributes_round_to_nearest() {
         let data = sandbox();
         let mut militia = of(&data, "militia");
         effect(Attribute::Hp, Op::Multiply, Fixed::from_ratio(3, 2)).apply(&mut militia);
         assert_eq!(militia.hp, 60);
         effect(Attribute::Damage, Op::Multiply, Fixed::from_ratio(13, 10)).apply(&mut militia);
         assert_eq!(militia.attack.unwrap().damage, 5, "4 × 1.3 = 5.2");
+        let mut scout = of(&data, "scout");
+        effect(
+            Attribute::Hp,
+            Op::Multiply,
+            Fixed::from_f64_bits(1.2f64.to_bits()),
+        )
+        .apply(&mut scout);
+        assert_eq!(scout.hp, 54, "45 × 1.2 with 1.2 read from data");
     }
 
     #[test]

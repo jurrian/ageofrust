@@ -179,7 +179,7 @@ mod tests {
     use std::sync::Arc;
 
     use oar_core::{Fixed, Phys2, Tile};
-    use oar_data::{GameData, ResourceKind, TerrainId, UnitTypeId};
+    use oar_data::{CivId, GameData, ResourceKind, TerrainId, UnitTypeId};
 
     use crate::command::{
         Command, CommandPayload, PlayerId, Rejected, Rejection, TICKS_PER_SECOND,
@@ -234,6 +234,7 @@ mod tests {
             seed: 3,
             players: 1,
             resources: [0; 4],
+            civs: vec![CivId(0); 1],
             map: Map::new(16, 16, TerrainId(0)),
             units,
         };

@@ -45,7 +45,7 @@
   - The sandbox resolves.
   - `Effect::apply` behaviour:
     - adds and multiplies `Fixed` attributes;
-    - rounds integer attributes down;
+    - rounds integer attributes to the nearest whole number;
     - applies `GatherRate` to that kind only;
     - leaves a type without an attack or gatherer alone.
   - Invalid data is rejected: unknown names, zero research time, self-requirement.

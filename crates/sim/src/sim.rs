@@ -4,7 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use oar_core::{Checksum, Fixed, Hasher, Phys2, Rng, StateHash, Tile};
-use oar_data::{GameData, UnitType, UnitTypeId};
+use oar_data::{CivId, GameData, UnitType, UnitTypeId};
 use serde::{Deserialize, Serialize};
 
 use crate::command::{
@@ -24,6 +24,8 @@ pub struct GameSetup {
     pub players: u8,
     /// Resources every player starts with, indexed by [`ResourceKind::index`].
     pub resources: [u32; 4],
+    /// Each player's civilization, indexed by player.
+    pub civs: Vec<CivId>,
     /// The terrain.
     pub map: Map,
     /// Units present at the start; they get IDs in this order, from 0.
@@ -48,6 +50,25 @@ pub(crate) struct PlayerState {
     pub(crate) types: Vec<UnitType>,
     /// Which techs are researched, indexed by [`TechId`].
     pub(crate) researched: Vec<bool>,
+    /// The player's civilization.
+    pub(crate) civ: CivId,
+}
+
+impl PlayerState {
+    /// A player of `civ` at the start: its bonuses applied, nothing researched.
+    fn new(data: &GameData, civ: CivId) -> PlayerState {
+        let mut types = data.unit_types.clone();
+        for effect in &data.civ(civ).bonuses {
+            for &id in &effect.unit_ids {
+                effect.apply(&mut types[usize::from(id.0)]);
+            }
+        }
+        PlayerState {
+            types,
+            researched: vec![false; data.techs.len()],
+            civ,
+        }
+    }
 }
 
 /// Why a game setup cannot start; `index` is the position in [`GameSetup::units`].
@@ -70,6 +91,8 @@ pub enum SetupError {
     },
     /// A map tile has a terrain not in the game data.
     UnknownTerrain,
+    /// The civilizations do not match the players, or one is unknown.
+    Civs,
 }
 
 impl fmt::Display for SetupError {
@@ -83,6 +106,7 @@ impl fmt::Display for SetupError {
             }
             SetupError::OffMap { index } => write!(f, "start unit {index} is outside the map"),
             SetupError::UnknownTerrain => f.write_str("the map uses an unknown terrain"),
+            SetupError::Civs => f.write_str("every player needs one known civilization"),
         }
     }
 }
@@ -123,6 +147,20 @@ impl Sim {
             }
         }
 
+        if setup.civs.len() != usize::from(setup.players)
+            || setup
+                .civs
+                .iter()
+                .any(|c| usize::from(c.0) >= data.civs.len())
+        {
+            return Err(SetupError::Civs);
+        }
+        let players: Vec<PlayerState> = setup
+            .civs
+            .iter()
+            .map(|&civ| PlayerState::new(&data, civ))
+            .collect();
+
         let mut units = Vec::with_capacity(setup.units.len());
         for (index, start) in setup.units.iter().enumerate() {
             if start.owner.is_some_and(|p| p.0 >= setup.players) {
@@ -135,8 +173,10 @@ impl Sim {
                 return Err(SetupError::OffMap { index });
             }
             let id = UnitId(u32::try_from(index).expect("fewer than 2^32 start units"));
-            // No research yet, so every player's types are the base data.
-            let t = data.unit_type(start.unit_type);
+            let t = match start.owner {
+                Some(p) => &players[usize::from(p.0)].types[usize::from(start.unit_type.0)],
+                None => data.unit_type(start.unit_type),
+            };
             units.push(Unit::new(id, start.owner, start.unit_type, start.pos, t));
         }
 
@@ -146,13 +186,7 @@ impl Sim {
             rng: Rng::new(setup.seed),
             defeated: vec![false; usize::from(setup.players)],
             stockpiles: vec![setup.resources; usize::from(setup.players)],
-            players: vec![
-                PlayerState {
-                    types: data.unit_types.clone(),
-                    researched: vec![false; data.techs.len()],
-                };
-                usize::from(setup.players)
-            ],
+            players,
             rejections: Vec::new(),
             map: setup.map.clone(),
             next_id: u32::try_from(units.len()).expect("fewer than 2^32 start units"),
@@ -318,6 +352,7 @@ impl Sim {
         self.next_id.hash_state(&mut h);
         // The per-player unit types follow from the researched techs.
         for p in &self.players {
+            p.civ.0.hash_state(&mut h);
             p.researched.hash_state(&mut h);
         }
         h.finish()
@@ -471,7 +506,7 @@ pub(crate) mod tests {
     use std::sync::Arc;
 
     use oar_core::{Fixed, Phys2, Tile};
-    use oar_data::{GameData, TerrainId, UnitTypeId};
+    use oar_data::{CivId, GameData, TerrainId, UnitTypeId};
 
     use super::{GameSetup, SetupError, Sim, StartUnit};
     use crate::command::{
@@ -498,6 +533,7 @@ pub(crate) mod tests {
             seed,
             players: 2,
             resources: [0; 4],
+            civs: vec![CivId(0); 2],
             map,
             units: vec![
                 StartUnit {

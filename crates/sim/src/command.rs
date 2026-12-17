@@ -132,6 +132,8 @@ pub enum Rejection {
     CannotResearch,
     /// The unit type requires a tech not researched yet.
     NotResearched,
+    /// The player's civilization cannot have that unit type.
+    NotAvailable,
 }
 
 impl fmt::Display for Rejection {
@@ -147,6 +149,7 @@ impl fmt::Display for Rejection {
             Rejection::CannotAttack(_) => write!(f, "cannot attack that"),
             Rejection::CannotResearch => write!(f, "cannot research that now"),
             Rejection::NotResearched => write!(f, "requires research first"),
+            Rejection::NotAvailable => write!(f, "not available to your civilization"),
         }
     }
 }

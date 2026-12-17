@@ -15,7 +15,7 @@ The user asked for autonomous progress; the calls below are the builder's.
 - **Effects:**
   - Shape: `Effect { units, attribute, op, value }`, where `units` names the unit types it applies to.
   - Attributes: `hp`, `speed`, `damage`, `range`, `melee_armor`, `pierce_armor`, `line_of_sight`, `capacity`, `gather_rate(kind)`.
-  - Ops: `add` and `multiply`, with a fixed-point value. Integer attributes round down.
+  - Ops: `add` and `multiply`, with a fixed-point value. Integer attributes round to the nearest whole number, because decimal factors such as 1.2 are not exact in fixed point.
   - When hp rises, existing units gain the same amount, as in AoE2.
 - **Per-player unit types:**
   - Each player has its own copy of the unit types, with its researched effects applied. Gaia uses the base data.

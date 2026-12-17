@@ -12,7 +12,7 @@ use crate::command::{Command, CommandError, Tick};
 use crate::sim::{GameSetup, SetupError, Sim};
 
 /// Version of the replay format; replays of another version are rejected.
-pub const REPLAY_FORMAT: u32 = 4;
+pub const REPLAY_FORMAT: u32 = 5;
 
 /// Ticks between two stored checksums.
 pub const CHECKSUM_INTERVAL: Tick = 20;
@@ -199,7 +199,7 @@ mod tests {
     use std::sync::Arc;
 
     use oar_core::{Checksum, Fixed, Tile};
-    use oar_data::{TerrainId, UnitTypeId};
+    use oar_data::{CivId, TerrainId, UnitTypeId};
 
     use super::{CHECKSUM_INTERVAL, REPLAY_FORMAT, Replay, ReplayError, record, verify};
     use crate::command::{Command, CommandError, CommandPayload, PlayerId};
@@ -213,6 +213,7 @@ mod tests {
             seed: 7,
             players: 2,
             resources: [0; 4],
+            civs: vec![CivId(0); 2],
             map: Map::new(8, 8, TerrainId(0)),
             units: vec![StartUnit {
                 owner: Some(PlayerId(1)),

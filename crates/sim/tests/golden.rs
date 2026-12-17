@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use oar_core::{Phys2, Tile};
-use oar_data::{GameData, TechId, TerrainId, UnitTypeId};
+use oar_data::{CivId, GameData, TechId, TerrainId, UnitTypeId};
 use oar_sim::replay::{Replay, record, verify};
 use oar_sim::{Command, CommandPayload, GameSetup, Map, PlayerId, Sim, StartUnit, Tick, UnitId};
 
@@ -66,6 +66,7 @@ fn four_corners() -> GameSetup {
         seed: 0x0A0E2DE,
         players: 4,
         resources: [0; 4],
+        civs: vec![CivId(0); 4],
         map,
         units,
     }
@@ -93,6 +94,7 @@ fn economy() -> GameSetup {
         seed: 42,
         players: 1,
         resources: [0; 4],
+        civs: vec![CivId(0); 1],
         map: Map::new(24, 24, TerrainId(0)),
         units,
     }
@@ -149,6 +151,7 @@ fn build_and_train() -> GameSetup {
         seed: 7,
         players: 1,
         resources: [500; 4],
+        civs: vec![CivId(0); 1],
         map: Map::new(24, 24, TerrainId(0)),
         units: vec![
             unit(7, 10, 10),
@@ -223,6 +226,7 @@ fn battle() -> GameSetup {
         seed: 13,
         players: 2,
         resources: [0; 4],
+        civs: vec![CivId(0); 2],
         map: Map::new(24, 24, TerrainId(0)),
         units: vec![
             unit(0, 1, 4, 10),
@@ -275,6 +279,7 @@ fn research() -> GameSetup {
         seed: 19,
         players: 1,
         resources: [600, 100, 100, 100],
+        civs: vec![CivId(0); 1],
         map: Map::new(24, 24, TerrainId(0)),
         units: vec![
             unit(Some(0), 7, 10, 10),

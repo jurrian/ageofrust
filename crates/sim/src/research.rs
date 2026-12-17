@@ -46,6 +46,7 @@ impl Sim {
                 .iter()
                 .all(|&r| self.has_researched(player, r))
             && !self.has_researched(player, tech)
+            && self.is_tech_available(player, tech)
             && !queued
     }
 
@@ -112,7 +113,7 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use oar_core::{Fixed, Tile};
-    use oar_data::{TechId, TerrainId, UnitTypeId};
+    use oar_data::{CivId, TechId, TerrainId, UnitTypeId};
 
     use crate::command::{Command, CommandPayload, PlayerId, Rejected, Rejection};
     use crate::map::Map;
@@ -157,6 +158,7 @@ mod tests {
             seed: 17,
             players: 2,
             resources: [1000; 4],
+            civs: vec![CivId(0); 2],
             map: Map::new(20, 20, TerrainId(0)),
             units,
         };

@@ -1,7 +1,7 @@
 //! The sandbox scenario, until random maps and lobbies exist.
 
 use oar_core::Tile;
-use oar_data::GameData;
+use oar_data::{CivId, GameData};
 use oar_sim::{GameSetup, Map, PlayerId, StartUnit};
 
 /// The player this client controls.
@@ -74,6 +74,7 @@ pub fn setup(data: &GameData) -> GameSetup {
         seed: 1,
         players: 2,
         resources: [1000; 4],
+        civs: vec![CivId(0); 2],
         map,
         units,
     }

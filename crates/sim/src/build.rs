@@ -58,6 +58,13 @@ impl Sim {
             });
             return;
         }
+        if !self.is_available(player, unit_type) {
+            self.rejections.push(Rejected {
+                player,
+                reason: Rejection::NotAvailable,
+            });
+            return;
+        }
         if !self.meets_requirements(player, unit_type) {
             self.rejections.push(Rejected {
                 player,
@@ -132,7 +139,7 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use oar_core::{Phys2, Tile};
-    use oar_data::{TerrainId, UnitTypeId};
+    use oar_data::{CivId, TerrainId, UnitTypeId};
 
     use crate::command::{Command, CommandPayload, PlayerId, Rejected, Rejection};
     use crate::map::Map;
@@ -169,6 +176,7 @@ mod tests {
             seed: 5,
             players: 1,
             resources,
+            civs: vec![CivId(0)],
             map,
             units,
         };
