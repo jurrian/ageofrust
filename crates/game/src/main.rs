@@ -1,5 +1,6 @@
 //! The game client: draws the simulation with Bevy and turns input into commands.
 
+mod fog;
 mod input;
 mod net;
 mod sandbox;
@@ -15,6 +16,7 @@ use oar_data::{GameData, ResourceKind, UnitTypeId};
 use oar_net::{ClientLobby, DesyncReport, HostLobby, NetError, write_report};
 use oar_sim::{Command, CommandPayload, GameSetup, PlayerId, Sim, TICKS_PER_SECOND, Unit, UnitId};
 
+use crate::fog::{Fog, TileFog};
 use crate::net::{Mode, Net, Options};
 
 /// Input delay of network games in ticks (200 ms).
@@ -61,6 +63,8 @@ fn main() -> AppExit {
             net,
             recenter: true,
             stop_at: options.exit_at,
+            fog: Fog::new(sim.map().width(), sim.map().height()),
+            fog_tick: None,
             sim,
             previous,
             accumulator: Duration::ZERO,
@@ -80,6 +84,8 @@ fn main() -> AppExit {
                 input::place,
                 input::order,
                 advance_simulation,
+                update_fog,
+                draw_fog,
                 sync_views,
                 draw_units,
                 draw_selection,
@@ -195,6 +201,10 @@ pub struct Game {
     recenter: bool,
     /// The tick the game stops at, if any.
     stop_at: Option<u64>,
+    /// What the local player has explored and sees.
+    pub fog: Fog,
+    /// The tick the fog was computed for.
+    fog_tick: Option<u64>,
     /// The simulation.
     pub sim: Sim,
     /// Unit positions before the last tick, for interpolated drawing.
@@ -240,6 +250,8 @@ fn start_network_game(game: &mut Game) -> Result<(), NetError> {
                 game.sim = Sim::new(game.data.clone(), &setup)
                     .map_err(|e| NetError::Malformed(format!("the host's setup: {e}")))?;
                 game.previous = positions(&game.sim);
+                game.fog = Fog::new(game.sim.map().width(), game.sim.map().height());
+                game.fog_tick = None;
                 game.setup = setup;
                 game.recenter = true;
                 game.net = Net::Playing(lobby.start());
@@ -276,6 +288,47 @@ fn step_sim(
         *feedback = Some((r.reason.to_string(), FEEDBACK_TIME));
     }
     checksum
+}
+
+/// Recomputes the fog after the simulation moved on.
+fn update_fog(mut game: ResMut<Game>) {
+    let game = &mut *game;
+    if game.fog_tick != Some(game.sim.tick()) {
+        game.fog.update(&game.sim, game.player);
+        game.fog_tick = Some(game.sim.tick());
+    }
+}
+
+/// A map tile and its terrain index.
+#[derive(Component)]
+struct TileView(oar_core::Tile, usize);
+
+/// Per terrain, its materials when visible, explored and unexplored.
+#[derive(Resource)]
+struct TerrainMaterials(Vec<[Handle<ColorMaterial>; 3]>);
+
+/// Gives every tile the material of its fog state when the fog changed.
+fn draw_fog(
+    game: Res<Game>,
+    materials: Res<TerrainMaterials>,
+    mut drawn: Local<Option<u64>>,
+    mut tiles: Query<(&TileView, &mut MeshMaterial2d<ColorMaterial>)>,
+) {
+    if *drawn == Some(game.fog.generation()) {
+        return;
+    }
+    *drawn = Some(game.fog.generation());
+    for (tile, mut material) in &mut tiles {
+        let state = match game.fog.tile(tile.0) {
+            TileFog::Visible => 0,
+            TileFog::Explored => 1,
+            TileFog::Unexplored => 2,
+        };
+        let handle = &materials.0[tile.1][state];
+        if material.0 != *handle {
+            material.0 = handle.clone();
+        }
+    }
 }
 
 /// Draws a unit of the simulation; remembers whether it was drawn complete.
@@ -317,23 +370,34 @@ fn spawn_world(
     commands.spawn((Camera2d, Transform::default()));
 
     let diamond = meshes.add(Rhombus::new(view::TILE_W, view::TILE_H));
-    let terrain_materials: Vec<_> = sim
+    let unexplored = materials.add(Color::srgb(0.02, 0.02, 0.03));
+    let terrain_materials: Vec<[Handle<ColorMaterial>; 3]> = sim
         .data()
         .terrains
         .iter()
-        .map(|t| materials.add(Color::srgb_u8(t.color[0], t.color[1], t.color[2])))
+        .map(|t| {
+            let color = Color::srgb_u8(t.color[0], t.color[1], t.color[2]);
+            let dimmed = color.to_srgba() * 0.45;
+            [
+                materials.add(color),
+                materials.add(Color::Srgba(dimmed.with_alpha(1.0))),
+                unexplored.clone(),
+            ]
+        })
         .collect();
     for se in 0..i32::from(map.height()) {
         for ne in 0..i32::from(map.width()) {
             let tile = oar_core::Tile::new(ne, se);
             let terrain = map.get(tile).expect("tile on map");
             commands.spawn((
+                TileView(tile, usize::from(terrain.0)),
                 Mesh2d(diamond.clone()),
-                MeshMaterial2d(terrain_materials[usize::from(terrain.0)].clone()),
+                MeshMaterial2d(terrain_materials[usize::from(terrain.0)][2].clone()),
                 Transform::from_translation(view::screen_of(tile.center()).extend(0.0)),
             ));
         }
     }
+    commands.insert_resource(TerrainMaterials(terrain_materials));
 
     commands.spawn((
         ResourceBar,
@@ -496,15 +560,21 @@ fn sync_views(
 fn draw_units(
     mut commands: Commands,
     game: Res<Game>,
-    mut views: Query<(Entity, &UnitView, &mut Transform)>,
+    mut views: Query<(Entity, &UnitView, &mut Transform, &mut Visibility)>,
 ) {
     let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
     let alpha = (game.accumulator.as_secs_f32() / tick.as_secs_f32()).min(1.0);
-    for (entity, view, mut transform) in &mut views {
+    for (entity, view, mut transform, mut visibility) in &mut views {
         let Some(unit) = game.sim.unit(view.0) else {
             commands.entity(entity).despawn();
             continue;
         };
+        let shown = if game.fog.shows(&game.sim, game.player, unit) {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        visibility.set_if_neq(shown);
         let from = view::screen_of(game.previous.get(&unit.id).copied().unwrap_or(unit.pos));
         let to = view::screen_of(unit.pos);
         let p = from.lerp(to, alpha) + footprint_offset(&game.sim, unit);
@@ -522,6 +592,9 @@ fn draw_selection(game: Res<Game>, views: Query<(&UnitView, &Transform)>, mut gi
         let Some(unit) = game.sim.unit(view.0) else {
             continue;
         };
+        if !game.fog.shows(&game.sim, game.player, unit) {
+            continue;
+        }
         let radius = game.sim.type_of(unit).radius.to_f32() * 1.4;
         let half = Vec2::new(radius * view::TILE_W / 2.0, radius * view::TILE_H / 2.0);
         gizmos.ellipse_2d(
@@ -539,7 +612,7 @@ fn draw_health(game: Res<Game>, views: Query<(&UnitView, &Transform)>, mut gizmo
             continue;
         };
         let t = game.sim.type_of(unit);
-        if unit.hp >= t.hp {
+        if unit.hp >= t.hp || !game.fog.shows(&game.sim, game.player, unit) {
             continue;
         }
         let width = (t.radius.to_f32() * 2.0).max(0.5) * view::TILE_W / 2.0;

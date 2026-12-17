@@ -1,0 +1,316 @@
+//! Fog of war: what the local player has explored and sees right now.
+//!
+//! Presentation only: the simulation does not depend on it.
+
+use std::collections::BTreeSet;
+
+use oar_core::{Fixed, Phys2, Tile};
+use oar_sim::{PlayerId, Sim, Unit, UnitId};
+
+/// What the player knows of a tile.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TileFog {
+    /// Never seen: drawn black.
+    Unexplored,
+    /// Seen before but not now: drawn dimmed.
+    Explored,
+    /// Seen now.
+    Visible,
+}
+
+/// What one player has explored and sees.
+#[derive(Debug)]
+pub struct Fog {
+    width: u16,
+    height: u16,
+    explored: Vec<bool>,
+    visible: Vec<bool>,
+    /// Buildings and resources seen at least once.
+    seen: BTreeSet<UnitId>,
+    /// Whether the player sees everything, as when defeated.
+    all: bool,
+    generation: u64,
+}
+
+impl Fog {
+    /// A fog with nothing explored on a `width` × `height` map.
+    pub fn new(width: u16, height: u16) -> Fog {
+        let tiles = usize::from(width) * usize::from(height);
+        Fog {
+            width,
+            height,
+            explored: vec![false; tiles],
+            visible: vec![false; tiles],
+            seen: BTreeSet::new(),
+            all: false,
+            generation: 0,
+        }
+    }
+
+    /// Recomputes what `player` sees in `sim`.
+    pub fn update(&mut self, sim: &Sim, player: PlayerId) {
+        let all = sim.is_defeated(player);
+        let mut visible = vec![all; self.visible.len()];
+        if !all {
+            for unit in sim.units().iter().filter(|u| u.owner == Some(player)) {
+                let t = sim.type_of(unit);
+                let (eye, reach) = match t.footprint {
+                    // From the footprint's centre, plus half its width.
+                    Some(size) => {
+                        let half = Fixed::from_int(i32::from(size) - 1) / Fixed::from_int(2);
+                        let centre = Phys2::new(unit.pos.ne + half, unit.pos.se + half);
+                        (
+                            centre,
+                            t.line_of_sight + Fixed::from_int(i32::from(size)) / Fixed::from_int(2),
+                        )
+                    }
+                    None => (unit.pos, t.line_of_sight),
+                };
+                self.mark(&mut visible, eye, reach);
+            }
+        }
+        if visible != self.visible || all != self.all {
+            self.generation += 1;
+        }
+        for (explored, &v) in self.explored.iter_mut().zip(&visible) {
+            *explored |= v;
+        }
+        self.visible = visible;
+        self.all = all;
+        for unit in sim.units() {
+            if unit.owner != Some(player)
+                && is_static(sim, unit)
+                && self.tile(unit.pos.tile()) == TileFog::Visible
+            {
+                self.seen.insert(unit.id);
+            }
+        }
+    }
+
+    /// Marks the tiles whose centre is within `reach` of `eye`.
+    fn mark(&self, visible: &mut [bool], eye: Phys2, reach: Fixed) {
+        let whole = reach.raw() >> Fixed::FRAC_BITS;
+        let range = i32::try_from(whole).expect("sight ranges are small") + 1;
+        let centre = eye.tile();
+        let limit = reach * reach;
+        for se in centre.se - range..=centre.se + range {
+            for ne in centre.ne - range..=centre.ne + range {
+                let tile = Tile::new(ne, se);
+                let Some(i) = self.index(tile) else { continue };
+                let c = tile.center();
+                let (dne, dse) = (c.ne - eye.ne, c.se - eye.se);
+                if dne * dne + dse * dse <= limit {
+                    visible[i] = true;
+                }
+            }
+        }
+    }
+
+    /// What the player knows of a tile; off the map counts as unexplored.
+    pub fn tile(&self, tile: Tile) -> TileFog {
+        match self.index(tile) {
+            Some(i) if self.visible[i] => TileFog::Visible,
+            Some(i) if self.explored[i] => TileFog::Explored,
+            _ => TileFog::Unexplored,
+        }
+    }
+
+    /// Whether `player` sees `unit`: own units always, buildings and
+    /// resources once seen, anything else only on visible tiles.
+    pub fn shows(&self, sim: &Sim, player: PlayerId, unit: &Unit) -> bool {
+        self.all
+            || unit.owner == Some(player)
+            || self.tile(unit.pos.tile()) == TileFog::Visible
+            || (is_static(sim, unit) && self.seen.contains(&unit.id))
+    }
+
+    /// Shows the whole map, for tests.
+    #[cfg(test)]
+    pub fn reveal_all(&mut self) {
+        self.all = true;
+    }
+
+    /// Changes whenever any tile's fog changes.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    fn index(&self, t: Tile) -> Option<usize> {
+        let inside = (0..i32::from(self.width)).contains(&t.ne)
+            && (0..i32::from(self.height)).contains(&t.se);
+        inside.then(|| {
+            usize::try_from(t.se).unwrap() * usize::from(self.width)
+                + usize::try_from(t.ne).unwrap()
+        })
+    }
+}
+
+/// Buildings and resources: units that never move.
+fn is_static(sim: &Sim, unit: &Unit) -> bool {
+    sim.type_of(unit).speed.is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use oar_core::Tile;
+    use oar_data::{CivId, GameData, TerrainId, UnitTypeId};
+    use oar_sim::{Command, CommandPayload, GameSetup, Map, PlayerId, Sim, StartUnit, UnitId};
+
+    use super::{Fog, TileFog};
+
+    const VILLAGER: UnitTypeId = UnitTypeId(0);
+    const MILITIA: UnitTypeId = UnitTypeId(1);
+    const TREE: UnitTypeId = UnitTypeId(3);
+    const TOWN_CENTER: UnitTypeId = UnitTypeId(7);
+    const HOUSE: UnitTypeId = UnitTypeId(8);
+    const ME: PlayerId = PlayerId(0);
+    const THEM: PlayerId = PlayerId(1);
+
+    fn data() -> Arc<GameData> {
+        Arc::new(GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap())
+    }
+
+    fn unit(owner: Option<PlayerId>, unit_type: UnitTypeId, ne: i32, se: i32) -> StartUnit {
+        StartUnit {
+            owner,
+            unit_type,
+            pos: Tile::new(ne, se).center(),
+        }
+    }
+
+    fn sim(units: Vec<StartUnit>) -> Sim {
+        let setup = GameSetup {
+            seed: 3,
+            players: 2,
+            resources: [0; 4],
+            civs: vec![CivId(0); 2],
+            map: Map::new(40, 40, TerrainId(0)),
+            units,
+        };
+        Sim::new(data(), &setup).unwrap()
+    }
+
+    fn seen(sim: &Sim) -> Fog {
+        let mut fog = Fog::new(40, 40);
+        fog.update(sim, ME);
+        fog
+    }
+
+    #[test]
+    fn units_see_within_their_line_of_sight() {
+        // Villager line of sight: 4 tiles.
+        let fog = seen(&sim(vec![
+            unit(Some(ME), VILLAGER, 10, 10),
+            unit(Some(THEM), MILITIA, 30, 30),
+        ]));
+        assert_eq!(fog.tile(Tile::new(10, 10)), TileFog::Visible);
+        assert_eq!(fog.tile(Tile::new(14, 10)), TileFog::Visible);
+        assert_eq!(fog.tile(Tile::new(15, 10)), TileFog::Unexplored);
+        assert_eq!(
+            fog.tile(Tile::new(13, 13)),
+            TileFog::Unexplored,
+            "diagonal: 4.24 tiles away"
+        );
+        assert_eq!(
+            fog.tile(Tile::new(-1, 10)),
+            TileFog::Unexplored,
+            "off the map"
+        );
+    }
+
+    #[test]
+    fn footprints_widen_the_range() {
+        // A town centre at (10, 10) covers (10..14, 10..14); sight 8 from its centre (12, 12).
+        let fog = seen(&sim(vec![
+            unit(Some(ME), TOWN_CENTER, 10, 10),
+            unit(Some(THEM), MILITIA, 30, 30),
+        ]));
+        assert_eq!(
+            fog.tile(Tile::new(21, 12)),
+            TileFog::Visible,
+            "8.5 tiles from the centre, within 8 + 2"
+        );
+        assert_eq!(fog.tile(Tile::new(23, 12)), TileFog::Unexplored);
+    }
+
+    #[test]
+    fn explored_tiles_stay_explored() {
+        let mut fog = seen(&sim(vec![
+            unit(Some(ME), VILLAGER, 10, 10),
+            unit(Some(THEM), MILITIA, 30, 30),
+        ]));
+        let before = fog.generation();
+        fog.update(
+            &sim(vec![
+                unit(Some(ME), VILLAGER, 25, 10),
+                unit(Some(THEM), MILITIA, 30, 30),
+            ]),
+            ME,
+        );
+        assert_eq!(fog.tile(Tile::new(10, 10)), TileFog::Explored);
+        assert_eq!(fog.tile(Tile::new(25, 10)), TileFog::Visible);
+        assert_ne!(fog.generation(), before);
+        let same = fog.generation();
+        fog.update(
+            &sim(vec![
+                unit(Some(ME), VILLAGER, 25, 10),
+                unit(Some(THEM), MILITIA, 30, 30),
+            ]),
+            ME,
+        );
+        assert_eq!(fog.generation(), same, "nothing changed");
+    }
+
+    #[test]
+    fn the_fog_hides_moving_enemies_but_remembers_buildings() {
+        let near = sim(vec![
+            unit(Some(ME), VILLAGER, 10, 10),
+            unit(Some(THEM), MILITIA, 12, 10),
+            unit(Some(THEM), HOUSE, 10, 12),
+            unit(None, TREE, 8, 10),
+            unit(Some(THEM), MILITIA, 30, 30),
+        ]);
+        let mut fog = seen(&near);
+        let shows = |fog: &Fog, sim: &Sim, id| fog.shows(sim, ME, sim.unit(UnitId(id)).unwrap());
+        assert!(shows(&fog, &near, 0), "own unit");
+        assert!(shows(&fog, &near, 1), "visible enemy");
+        assert!(
+            shows(&fog, &near, 2) && shows(&fog, &near, 3),
+            "visible building and tree"
+        );
+        assert!(!shows(&fog, &near, 4), "enemy in the dark");
+
+        // The villager walks away; the house and tree stay remembered, the militia does not.
+        let away = sim(vec![
+            unit(Some(ME), VILLAGER, 25, 25),
+            unit(Some(THEM), MILITIA, 12, 10),
+            unit(Some(THEM), HOUSE, 10, 12),
+            unit(None, TREE, 8, 10),
+            unit(Some(THEM), MILITIA, 30, 30),
+        ]);
+        fog.update(&away, ME);
+        assert!(!shows(&fog, &away, 1));
+        assert!(shows(&fog, &away, 2) && shows(&fog, &away, 3));
+        assert!(shows(&fog, &away, 0), "own units always show");
+    }
+
+    #[test]
+    fn defeated_players_see_everything() {
+        let mut lost = sim(vec![
+            unit(Some(THEM), MILITIA, 30, 30),
+            unit(Some(ME), VILLAGER, 2, 2),
+        ]);
+        let resign = Command {
+            tick: 0,
+            player: ME,
+            payload: CommandPayload::Resign,
+        };
+        lost.step(&[resign]).unwrap();
+        assert!(lost.is_defeated(ME));
+        let fog = seen(&lost);
+        assert_eq!(fog.tile(Tile::new(0, 0)), TileFog::Visible);
+        assert!(fog.shows(&lost, ME, lost.unit(UnitId(0)).unwrap()));
+    }
+}

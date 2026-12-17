@@ -10,6 +10,7 @@ use oar_data::{TechId, UnitTypeId};
 use oar_sim::grid::footprint_tiles;
 use oar_sim::{CommandPayload, PlayerId, Sim, UnitId};
 
+use crate::fog::Fog;
 use crate::{Game, view};
 
 /// Camera pan speed in screen pixels per second at zoom 1.
@@ -124,7 +125,7 @@ pub fn order(buttons: Res<ButtonInput<MouseButton>>, cursor: Cursor, mut game: R
     };
     let target = view::phys_of(pos);
     let mut walk: Vec<UnitId> = game.selected.iter().copied().collect();
-    if let Some(enemy) = pick_enemy(&game.sim, target, game.player) {
+    if let Some(enemy) = pick_enemy(&game.sim, &game.fog, game.player, target) {
         let attack;
         (attack, walk) = split_attackers(&game.sim, &game.selected);
         if !attack.is_empty() {
@@ -133,7 +134,7 @@ pub fn order(buttons: Res<ButtonInput<MouseButton>>, cursor: Cursor, mut game: R
                 target: enemy,
             });
         }
-    } else if let Some(site) = pick_target(&game.sim, target) {
+    } else if let Some(site) = pick_target(&game.sim, &game.fog, game.player, target) {
         let gather;
         (gather, walk) = split_gatherers(&game.sim, &game.selected, site);
         if !gather.is_empty() {
@@ -151,12 +152,12 @@ pub fn order(buttons: Res<ButtonInput<MouseButton>>, cursor: Cursor, mut game: R
     }
 }
 
-/// The resource site whose footprint contains `at`, if any.
-pub fn pick_target(sim: &Sim, at: Phys2) -> Option<UnitId> {
+/// The resource site the player sees whose footprint contains `at`, if any.
+pub fn pick_target(sim: &Sim, fog: &Fog, player: PlayerId, at: Phys2) -> Option<UnitId> {
     let tile = at.tile();
     sim.units()
         .iter()
-        .filter(|u| u.supply_left.is_some_and(|n| n > 0))
+        .filter(|u| u.supply_left.is_some_and(|n| n > 0) && fog.shows(sim, player, u))
         .find(|u| {
             let size = sim.type_of(u).footprint.unwrap_or(1);
             footprint_tiles(u.pos.tile(), size).any(|t| t == tile)
@@ -164,13 +165,13 @@ pub fn pick_target(sim: &Sim, at: Phys2) -> Option<UnitId> {
         .map(|u| u.id)
 }
 
-/// Another player's unit under `at`: inside a building's footprint, or within
-/// a unit's radius.
-pub fn pick_enemy(sim: &Sim, at: Phys2, player: PlayerId) -> Option<UnitId> {
+/// Another player's unit the player sees under `at`: inside a building's
+/// footprint, or within a unit's radius.
+pub fn pick_enemy(sim: &Sim, fog: &Fog, player: PlayerId, at: Phys2) -> Option<UnitId> {
     let tile = at.tile();
     sim.units()
         .iter()
-        .filter(|u| u.owner.is_some_and(|o| o != player))
+        .filter(|u| u.owner.is_some_and(|o| o != player) && fog.shows(sim, player, u))
         .find(|u| {
             let t = sim.type_of(u);
             match t.footprint {
@@ -396,12 +397,38 @@ mod tests {
         Ability, able_to, pick_enemy, pick_target, placement_anchor, research_options,
         split_attackers, split_gatherers,
     };
+    use crate::fog::Fog;
     use crate::sandbox;
 
     fn sim() -> Sim {
         let data =
             Arc::new(GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap());
         Sim::new(data.clone(), &sandbox::setup(&data)).unwrap()
+    }
+
+    /// A fog that shows the whole map.
+    fn revealed(sim: &Sim) -> Fog {
+        let mut fog = Fog::new(sim.map().width(), sim.map().height());
+        fog.reveal_all();
+        fog
+    }
+
+    #[test]
+    fn hidden_units_cannot_be_targeted() {
+        let sim = sim();
+        let mut fog = Fog::new(sim.map().width(), sim.map().height());
+        fog.update(&sim, sandbox::LOCAL_PLAYER);
+        let militia = named(&sim, "militia");
+        assert!(
+            !fog.shows(&sim, sandbox::LOCAL_PLAYER, sim.unit(militia).unwrap()),
+            "the enemy starts out of sight"
+        );
+        let at = sim.unit(militia).unwrap().pos;
+        assert_eq!(pick_enemy(&sim, &fog, sandbox::LOCAL_PLAYER, at), None);
+        assert_eq!(
+            pick_enemy(&sim, &revealed(&sim), sandbox::LOCAL_PLAYER, at),
+            Some(militia)
+        );
     }
 
     fn named(sim: &Sim, name: &str) -> UnitId {
@@ -416,8 +443,24 @@ mod tests {
     fn pick_target_finds_sites_under_the_cursor() {
         let sim = sim();
         let tree = named(&sim, "tree");
-        assert_eq!(pick_target(&sim, sim.unit(tree).unwrap().pos), Some(tree));
-        assert_eq!(pick_target(&sim, Tile::new(0, 0).center()), None);
+        assert_eq!(
+            pick_target(
+                &sim,
+                &revealed(&sim),
+                sandbox::LOCAL_PLAYER,
+                sim.unit(tree).unwrap().pos
+            ),
+            Some(tree)
+        );
+        assert_eq!(
+            pick_target(
+                &sim,
+                &revealed(&sim),
+                sandbox::LOCAL_PLAYER,
+                Tile::new(0, 0).center()
+            ),
+            None
+        );
     }
 
     #[test]
@@ -463,11 +506,20 @@ mod tests {
         let sim = sim();
         let militia = named(&sim, "militia");
         let at = sim.unit(militia).unwrap().pos;
-        assert_eq!(pick_enemy(&sim, at, sandbox::LOCAL_PLAYER), Some(militia));
+        assert_eq!(
+            pick_enemy(&sim, &revealed(&sim), sandbox::LOCAL_PLAYER, at),
+            Some(militia)
+        );
         let own = sim.unit(named(&sim, "villager")).unwrap().pos;
-        assert_eq!(pick_enemy(&sim, own, sandbox::LOCAL_PLAYER), None);
+        assert_eq!(
+            pick_enemy(&sim, &revealed(&sim), sandbox::LOCAL_PLAYER, own),
+            None
+        );
         let tree = sim.unit(named(&sim, "tree")).unwrap().pos;
-        assert_eq!(pick_enemy(&sim, tree, sandbox::LOCAL_PLAYER), None);
+        assert_eq!(
+            pick_enemy(&sim, &revealed(&sim), sandbox::LOCAL_PLAYER, tree),
+            None
+        );
     }
 
     #[test]

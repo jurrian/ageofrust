@@ -34,22 +34,22 @@
         (name: "berry_bush", hp: 1, radius: 0.5, footprint: 1, supply: (kind: Food, amount: 125)),
         (
             name: "town_center", hp: 2400, radius: 2.0, footprint: 4, dropsite: [Food, Wood, Gold, Stone],
-            cost: (wood: 275, stone: 100), create_time: 150, pop_space: 5, trains: ["villager"],
+            cost: (wood: 275, stone: 100), create_time: 150, pop_space: 5, trains: ["villager"], line_of_sight: 8,
             armor: (melee: 3, pierce: 5),
         ),
-        (name: "house", hp: 550, radius: 1.0, footprint: 2, cost: (wood: 25), create_time: 25, pop_space: 5, armor: (pierce: 7)),
-        (name: "barracks", hp: 1200, radius: 1.5, footprint: 3, cost: (wood: 175), create_time: 50, trains: ["militia"], armor: (pierce: 7)),
+        (name: "house", hp: 550, radius: 1.0, footprint: 2, cost: (wood: 25), create_time: 25, pop_space: 5, armor: (pierce: 7), line_of_sight: 2),
+        (name: "barracks", hp: 1200, radius: 1.5, footprint: 3, cost: (wood: 175), create_time: 50, trains: ["militia"], armor: (pierce: 7), line_of_sight: 5),
         (
             name: "archer", hp: 30, speed: 0.96, radius: 0.2, cost: (wood: 25, gold: 45), create_time: 35, pop_cost: 1,
             attack: (damage: 4, kind: Pierce, range: 4, reload: 2), line_of_sight: 6, requires: ["feudal_age"],
         ),
         (
             name: "archery_range", hp: 1200, radius: 1.5, footprint: 3, cost: (wood: 175), create_time: 50,
-            trains: ["archer"], armor: (pierce: 7), requires: ["feudal_age"],
+            trains: ["archer"], armor: (pierce: 7), requires: ["feudal_age"], line_of_sight: 5,
         ),
         (
             name: "blacksmith", hp: 1800, radius: 1.5, footprint: 3, cost: (wood: 150), create_time: 40,
-            armor: (pierce: 7), requires: ["feudal_age"],
+            armor: (pierce: 7), requires: ["feudal_age"], line_of_sight: 5,
         ),
     ],
     techs: [
