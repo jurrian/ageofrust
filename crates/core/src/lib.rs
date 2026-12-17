@@ -7,3 +7,5 @@
 #![deny(clippy::float_arithmetic)]
 pub mod fixed;
 pub use fixed::Fixed;
+pub mod rng;
+pub use rng::Rng;
