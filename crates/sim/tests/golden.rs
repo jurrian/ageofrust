@@ -10,7 +10,7 @@ use std::sync::Arc;
 use oar_core::{Phys2, Tile};
 use oar_data::{GameData, TerrainId, UnitTypeId};
 use oar_sim::replay::{Replay, record, verify};
-use oar_sim::{Command, CommandPayload, GameSetup, Map, PlayerId, StartUnit, Tick, UnitId};
+use oar_sim::{Command, CommandPayload, GameSetup, Map, PlayerId, Sim, StartUnit, Tick, UnitId};
 
 struct Case {
     name: &'static str,
@@ -70,23 +70,95 @@ fn four_corners() -> GameSetup {
     }
 }
 
+/// One player's town centre (unit 0), four villagers (1-4), trees (5-8),
+/// berry bushes (9-10) and a gold mine (11) on a 24×24 map.
+fn economy() -> GameSetup {
+    let unit = |owner: Option<u8>, unit_type: u16, ne, se| StartUnit {
+        owner: owner.map(PlayerId),
+        unit_type: UnitTypeId(unit_type),
+        pos: c(ne, se),
+    };
+    let mut units = vec![unit(Some(0), 7, 10, 10)];
+    for se in 9..13 {
+        units.push(unit(Some(0), 0, 8, se));
+    }
+    for ne in 4..8 {
+        units.push(unit(None, 3, ne, 4));
+    }
+    units.push(unit(None, 6, 15, 8));
+    units.push(unit(None, 6, 15, 9));
+    units.push(unit(None, 4, 16, 15));
+    GameSetup {
+        seed: 42,
+        players: 1,
+        map: Map::new(24, 24, TerrainId(0)),
+        units,
+    }
+}
+
+fn gather(tick: Tick, units: &[u32], target: u32) -> Command {
+    Command {
+        tick,
+        player: PlayerId(0),
+        payload: CommandPayload::Gather {
+            units: units.iter().map(|&u| UnitId(u)).collect(),
+            target: UnitId(target),
+        },
+    }
+}
+
+fn economy_commands() -> Vec<Command> {
+    vec![
+        gather(5, &[1, 2], 5),
+        gather(5, &[3], 9),
+        gather(5, &[4], 11),
+    ]
+}
+
+#[test]
+fn economy_case_gathers_every_ordered_kind() {
+    let mut sim = Sim::new(data(), &economy()).unwrap();
+    let commands = economy_commands();
+    for tick in 0..2400 {
+        let now: Vec<Command> = commands
+            .iter()
+            .filter(|c| c.tick == tick)
+            .cloned()
+            .collect();
+        sim.step(&now).unwrap();
+    }
+    let [food, wood, gold, _] = sim.stockpile(PlayerId(0));
+    assert!(
+        food > 0 && wood > 0 && gold > 0,
+        "food {food}, wood {wood}, gold {gold}"
+    );
+}
+
 fn cases() -> Vec<Case> {
-    vec![Case {
-        name: "basic",
-        setup: four_corners(),
-        ticks: 600,
-        commands: vec![
-            mv(10, 0, &[0, 1, 2], c(29, 29)),
-            mv(10, 3, &[9, 10], c(3, 3)),
-            Command {
-                tick: 100,
-                player: PlayerId(2),
-                payload: CommandPayload::Resign,
-            },
-            mv(200, 1, &[3, 4, 5], c(5, 24)),
-            mv(200, 0, &[2], c(16, 2)),
-        ],
-    }]
+    vec![
+        Case {
+            name: "economy",
+            setup: economy(),
+            ticks: 2400,
+            commands: economy_commands(),
+        },
+        Case {
+            name: "basic",
+            setup: four_corners(),
+            ticks: 600,
+            commands: vec![
+                mv(10, 0, &[0, 1, 2], c(29, 29)),
+                mv(10, 3, &[9, 10], c(3, 3)),
+                Command {
+                    tick: 100,
+                    player: PlayerId(2),
+                    payload: CommandPayload::Resign,
+                },
+                mv(200, 1, &[3, 4, 5], c(5, 24)),
+                mv(200, 0, &[2], c(16, 2)),
+            ],
+        },
+    ]
 }
 
 fn path(name: &str) -> PathBuf {
