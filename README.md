@@ -1,4 +1,4 @@
-# openage_rust
+# ageofrust
 
 A Rust engine for Age of Empires II: Definitive Edition, built from the knowledge and code of [openage](https://github.com/SFTtech/openage).
 It runs on Windows, macOS and Ubuntu with deterministic cross-play.
@@ -16,7 +16,7 @@ On Ubuntu, the presenter (later milestones) also needs `libasound2-dev libudev-d
 
 ## Game files
 
-openage_rust reads your own AoE2 DE installation.
+ageofrust reads your own AoE2 DE installation.
 Game files and converted assets are never committed or distributed.
 
 ## License
