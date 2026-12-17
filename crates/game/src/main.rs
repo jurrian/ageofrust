@@ -344,7 +344,12 @@ fn draw_resources(game: Res<Game>, mut bar: Single<&mut Text, With<ResourceBar>>
         Some(feudal) if game.sim.has_researched(sandbox::LOCAL_PLAYER, feudal) => "Feudal Age",
         _ => "Dark Age",
     };
-    text += &format!("\n{age}");
+    let civ = &game
+        .sim
+        .data()
+        .civ(game.sim.civ(sandbox::LOCAL_PLAYER))
+        .name;
+    text += &format!("\n{civ}, {age}");
     let options = input::research_options(&game.sim, sandbox::LOCAL_PLAYER, &game.selected);
     for (n, (_, tech)) in options.iter().enumerate().take(9) {
         let t = game.sim.data().tech(*tech);

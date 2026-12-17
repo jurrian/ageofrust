@@ -1,7 +1,7 @@
 //! The sandbox scenario, until random maps and lobbies exist.
 
 use oar_core::Tile;
-use oar_data::{CivId, GameData};
+use oar_data::GameData;
 use oar_sim::{GameSetup, Map, PlayerId, StartUnit};
 
 /// The player this client controls.
@@ -11,6 +11,10 @@ pub const LOCAL_PLAYER: PlayerId = PlayerId(0);
 /// villagers and a scout next to a forest, berries, gold and stone; player 1
 /// has militia across the lake.
 pub fn setup(data: &GameData) -> GameSetup {
+    let civ = |name| {
+        data.civ_id(name)
+            .unwrap_or_else(|| panic!("sandbox needs civilization {name:?}"))
+    };
     let terrain = |name| {
         data.terrain_id(name)
             .unwrap_or_else(|| panic!("sandbox needs terrain {name:?}"))
@@ -74,7 +78,7 @@ pub fn setup(data: &GameData) -> GameSetup {
         seed: 1,
         players: 2,
         resources: [1000; 4],
-        civs: vec![CivId(0); 2],
+        civs: vec![civ("britons"), civ("franks")],
         map,
         units,
     }
