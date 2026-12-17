@@ -53,6 +53,51 @@ pub struct UnitType {
     /// Resource kinds that can be deposited here.
     #[serde(default)]
     pub dropsite: Vec<ResourceKind>,
+    /// Price to train or build one.
+    #[serde(default)]
+    pub cost: Cost,
+    /// Seconds to train or build one; required if any type trains or builds it.
+    #[serde(default)]
+    pub create_time: Option<Fixed>,
+    /// Population taken.
+    #[serde(default)]
+    pub pop_cost: u8,
+    /// Population space provided once complete.
+    #[serde(default)]
+    pub pop_space: u8,
+    /// Names of the unit types this one trains.
+    #[serde(default)]
+    pub trains: Vec<String>,
+    /// Names of the unit types this one builds.
+    #[serde(default)]
+    pub builds: Vec<String>,
+    /// [`UnitType::trains`] resolved on load.
+    #[serde(skip)]
+    pub train_ids: Vec<UnitTypeId>,
+    /// [`UnitType::builds`] resolved on load.
+    #[serde(skip)]
+    pub build_ids: Vec<UnitTypeId>,
+}
+
+/// An amount of each resource.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Cost {
+    /// Food.
+    pub food: u32,
+    /// Wood.
+    pub wood: u32,
+    /// Gold.
+    pub gold: u32,
+    /// Stone.
+    pub stone: u32,
+}
+
+impl Cost {
+    /// The amounts indexed by [`ResourceKind::index`].
+    pub fn as_array(&self) -> [u32; 4] {
+        [self.food, self.wood, self.gold, self.stone]
+    }
 }
 
 /// The four resources of AoE2.
@@ -162,9 +207,57 @@ impl std::error::Error for DataError {}
 impl GameData {
     /// Parses and validates game data.
     pub fn from_ron(text: &str) -> Result<GameData, DataError> {
-        let data: GameData = ron::from_str(text).map_err(|e| DataError::Parse(e.to_string()))?;
+        let mut data: GameData =
+            ron::from_str(text).map_err(|e| DataError::Parse(e.to_string()))?;
         data.validate()?;
+        data.resolve()?;
         Ok(data)
+    }
+
+    /// Resolves the names in `trains` and `builds` and checks what they refer to.
+    fn resolve(&mut self) -> Result<(), DataError> {
+        let invalid = |name: &str, reason: String| DataError::Invalid {
+            name: name.to_owned(),
+            reason,
+        };
+        let ids = |names: &[String], owner: &str| -> Result<Vec<UnitTypeId>, DataError> {
+            names
+                .iter()
+                .map(|n| {
+                    self.unit_type_id(n)
+                        .ok_or_else(|| invalid(owner, format!("unknown unit type {n:?}")))
+                })
+                .collect()
+        };
+        let mut resolved = Vec::with_capacity(self.unit_types.len());
+        for u in &self.unit_types {
+            let trains = ids(&u.trains, &u.name)?;
+            let builds = ids(&u.builds, &u.name)?;
+            for &id in trains.iter().chain(&builds) {
+                let t = self.unit_type(id);
+                if !t.create_time.is_some_and(|c| c > Fixed::ZERO) {
+                    return Err(invalid(
+                        &u.name,
+                        format!("{:?} needs a positive create_time", t.name),
+                    ));
+                }
+            }
+            for &id in &builds {
+                let t = self.unit_type(id);
+                if t.footprint.is_none() {
+                    return Err(invalid(
+                        &u.name,
+                        format!("{:?} is built but has no footprint", t.name),
+                    ));
+                }
+            }
+            resolved.push((trains, builds));
+        }
+        for (u, (trains, builds)) in self.unit_types.iter_mut().zip(resolved) {
+            u.train_ids = trains;
+            u.build_ids = builds;
+        }
+        Ok(())
     }
 
     fn validate(&self) -> Result<(), DataError> {
@@ -268,6 +361,12 @@ impl GameData {
             }
             let dropsite: Vec<u8> = u.dropsite.iter().map(|k| k.index() as u8).collect();
             dropsite.hash_state(&mut h);
+            u.cost.as_array().hash_state(&mut h);
+            u.create_time.hash_state(&mut h);
+            (u.pop_cost, u.pop_space).hash_state(&mut h);
+            let ids = |v: &[UnitTypeId]| v.iter().map(|i| i.0).collect::<Vec<u16>>();
+            ids(&u.train_ids).hash_state(&mut h);
+            ids(&u.build_ids).hash_state(&mut h);
         }
         h.finish()
     }
@@ -449,6 +548,57 @@ mod tests {
         let mut more = base.clone();
         more.unit_types[3].supply.as_mut().unwrap().amount += 1;
         assert_ne!(more.checksum(), base.checksum());
+    }
+
+    #[test]
+    fn build_and_train_lists_resolve_to_ids() {
+        let data = sandbox();
+        let id = |n: &str| data.unit_type_id(n).unwrap();
+        let villager = data.unit_type(id("villager"));
+        assert_eq!(
+            villager.build_ids,
+            vec![id("house"), id("barracks"), id("town_center")]
+        );
+        assert_eq!(villager.cost.as_array(), [50, 0, 0, 0]);
+        assert_eq!(villager.pop_cost, 1);
+        let tc = data.unit_type(id("town_center"));
+        assert_eq!(tc.train_ids, vec![id("villager")]);
+        assert_eq!(tc.pop_space, 5);
+        assert_eq!(tc.create_time, Some(Fixed::from_int(150)));
+        assert!(data.unit_type(id("tree")).train_ids.is_empty());
+    }
+
+    #[test]
+    fn invalid_build_and_train_lists_are_rejected() {
+        for (from, to, name) in [
+            ("trains: [\"militia\"]", "trains: [\"dragon\"]", "barracks"),
+            ("builds: [\"house\"", "builds: [\"tree\"", "villager"),
+            (
+                "cost: (food: 60, gold: 20), create_time: 21,",
+                "cost: (food: 60, gold: 20),",
+                "barracks",
+            ),
+            ("radius: 1.0, footprint: 2,", "radius: 1.0,", "villager"),
+        ] {
+            let text = SANDBOX.replace(from, to);
+            assert_ne!(text, SANDBOX, "{from}");
+            assert!(
+                matches!(GameData::from_ron(&text), Err(DataError::Invalid { name: n, .. }) if n == name),
+                "{to}: {:?}",
+                GameData::from_ron(&text)
+            );
+        }
+    }
+
+    #[test]
+    fn checksum_covers_costs_and_lists() {
+        let base = sandbox();
+        let mut dearer = base.clone();
+        dearer.unit_types[0].cost.food += 1;
+        assert_ne!(dearer.checksum(), base.checksum());
+        let mut fewer = base.clone();
+        fewer.unit_types[0].build_ids.pop();
+        assert_ne!(fewer.checksum(), base.checksum());
     }
 
     #[test]

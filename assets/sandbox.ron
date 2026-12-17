@@ -11,6 +11,8 @@
     unit_types: [
         (
             name: "villager", hp: 25, speed: 0.8, radius: 0.2,
+            cost: (food: 50), create_time: 25, pop_cost: 1,
+            builds: ["house", "barracks", "town_center"],
             gatherer: (
                 capacity: 10,
                 rates: [
@@ -21,12 +23,17 @@
                 ],
             ),
         ),
-        (name: "militia", hp: 40, speed: 0.9, radius: 0.2),
-        (name: "scout", hp: 45, speed: 1.2, radius: 0.3),
+        (name: "militia", hp: 40, speed: 0.9, radius: 0.2, cost: (food: 60, gold: 20), create_time: 21, pop_cost: 1),
+        (name: "scout", hp: 45, speed: 1.2, radius: 0.3, cost: (food: 80), create_time: 30, pop_cost: 1),
         (name: "tree", hp: 20, radius: 0.5, footprint: 1, supply: (kind: Wood, amount: 100)),
         (name: "gold_mine", hp: 1, radius: 0.5, footprint: 1, supply: (kind: Gold, amount: 800)),
         (name: "stone_mine", hp: 1, radius: 0.5, footprint: 1, supply: (kind: Stone, amount: 350)),
         (name: "berry_bush", hp: 1, radius: 0.5, footprint: 1, supply: (kind: Food, amount: 125)),
-        (name: "town_center", hp: 2400, radius: 2.0, footprint: 4, dropsite: [Food, Wood, Gold, Stone]),
+        (
+            name: "town_center", hp: 2400, radius: 2.0, footprint: 4, dropsite: [Food, Wood, Gold, Stone],
+            cost: (wood: 275, stone: 100), create_time: 150, pop_space: 5, trains: ["villager"],
+        ),
+        (name: "house", hp: 550, radius: 1.0, footprint: 2, cost: (wood: 25), create_time: 25, pop_space: 5),
+        (name: "barracks", hp: 1200, radius: 1.5, footprint: 3, cost: (wood: 175), create_time: 50, trains: ["militia"]),
     ],
 )
