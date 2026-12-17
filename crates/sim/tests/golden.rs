@@ -5,9 +5,12 @@
 //! `OAR_BLESS=1 cargo test -p oar-sim --test golden` and commit the files.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use oar_core::{Phys2, Tile};
+use oar_data::{GameData, TerrainId, UnitTypeId};
 use oar_sim::replay::{Replay, record, verify};
-use oar_sim::{Command, CommandPayload, GameSetup, PlayerId, Tick};
+use oar_sim::{Command, CommandPayload, GameSetup, Map, PlayerId, StartUnit, Tick, UnitId};
 
 struct Case {
     name: &'static str,
@@ -16,19 +19,73 @@ struct Case {
     commands: Vec<Command>,
 }
 
+fn data() -> Arc<GameData> {
+    Arc::new(GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap())
+}
+
+fn c(ne: i32, se: i32) -> Phys2 {
+    Tile::new(ne, se).center()
+}
+
+fn mv(tick: Tick, player: u8, units: &[u32], target: Phys2) -> Command {
+    Command {
+        tick,
+        player: PlayerId(player),
+        payload: CommandPayload::Move {
+            units: units.iter().map(|&u| UnitId(u)).collect(),
+            target,
+        },
+    }
+}
+
+/// Four players in the corners of a 32×32 map with a lake, shallows and a forest strip.
+fn four_corners() -> GameSetup {
+    let mut map = Map::new(32, 32, TerrainId(0));
+    for ne in 12..20 {
+        for se in 12..20 {
+            map.set(Tile::new(ne, se), TerrainId(4));
+        }
+        map.set(Tile::new(ne, 11), TerrainId(3));
+    }
+    for se in 4..10 {
+        map.set(Tile::new(16, se), TerrainId(2));
+    }
+
+    let corners = [(2, 2), (29, 2), (2, 26), (29, 26)];
+    let mut units = Vec::new();
+    for (player, (ne, se)) in (0u8..).zip(corners) {
+        for (offset, unit_type) in (0..).zip([0u16, 1, 2]) {
+            units.push(StartUnit {
+                owner: PlayerId(player),
+                unit_type: UnitTypeId(unit_type),
+                pos: c(ne, se + offset),
+            });
+        }
+    }
+    GameSetup {
+        seed: 0x0A0E2DE,
+        players: 4,
+        map,
+        units,
+    }
+}
+
 fn cases() -> Vec<Case> {
     vec![Case {
         name: "basic",
-        setup: GameSetup {
-            seed: 0x0A0E2DE,
-            players: 4,
-        },
+        setup: four_corners(),
         ticks: 600,
-        commands: vec![Command {
-            tick: 100,
-            player: PlayerId(2),
-            payload: CommandPayload::Resign,
-        }],
+        commands: vec![
+            mv(10, 0, &[0, 1, 2], c(29, 29)),
+            mv(10, 3, &[9, 10], c(3, 3)),
+            Command {
+                tick: 100,
+                player: PlayerId(2),
+                payload: CommandPayload::Resign,
+            },
+            mv(200, 1, &[3, 4, 5], c(5, 24)),
+            mv(200, 0, &[2], c(16, 2)),
+        ],
     }]
 }
 
@@ -44,9 +101,9 @@ fn golden_replays_reproduce() {
     for case in cases() {
         let file = path(case.name);
         if bless {
-            let replay = record(case.setup, case.ticks, case.commands).unwrap();
-            let text =
-                ron::ser::to_string_pretty(&replay, ron::ser::PrettyConfig::default()).unwrap();
+            let replay = record(data(), case.setup, case.ticks, case.commands).unwrap();
+            let pretty = ron::ser::PrettyConfig::default().compact_arrays(true);
+            let text = ron::ser::to_string_pretty(&replay, pretty).unwrap();
             std::fs::write(&file, text + "\n").unwrap();
             continue;
         }
@@ -69,7 +126,7 @@ fn golden_replays_reproduce() {
             "{}: commands differ from its case",
             case.name
         );
-        if let Err(e) = verify(&replay) {
+        if let Err(e) = verify(data(), &replay) {
             panic!("{}: {e}", case.name);
         }
     }

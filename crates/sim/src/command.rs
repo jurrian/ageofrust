@@ -2,7 +2,10 @@
 
 use std::fmt;
 
+use oar_core::Phys2;
 use serde::{Deserialize, Serialize};
+
+use crate::unit::UnitId;
 
 /// A simulation tick number, counted from 0.
 pub type Tick = u64;
@@ -30,6 +33,13 @@ pub struct Command {
 pub enum CommandPayload {
     /// The player gives up and is defeated.
     Resign,
+    /// The units walk to `target`; units that cannot reach it ignore the command.
+    Move {
+        /// The units to move.
+        units: Vec<UnitId>,
+        /// Where to go.
+        target: Phys2,
+    },
 }
 
 /// Why the simulation rejected a set of commands.
@@ -44,6 +54,15 @@ pub enum CommandError {
     },
     /// The command names a player that is not in the game.
     UnknownPlayer(PlayerId),
+    /// The command names a unit that does not exist.
+    UnknownUnit(UnitId),
+    /// The player does not own the unit.
+    NotOwner {
+        /// The player who issued the command.
+        player: PlayerId,
+        /// The unit they tried to control.
+        unit: UnitId,
+    },
 }
 
 impl fmt::Display for CommandError {
@@ -53,6 +72,10 @@ impl fmt::Display for CommandError {
                 write!(f, "command for tick {got} given at tick {expected}")
             }
             CommandError::UnknownPlayer(p) => write!(f, "command for unknown player {}", p.0),
+            CommandError::UnknownUnit(u) => write!(f, "command for unknown unit {}", u.0),
+            CommandError::NotOwner { player, unit } => {
+                write!(f, "player {} does not own unit {}", player.0, unit.0)
+            }
         }
     }
 }

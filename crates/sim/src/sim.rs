@@ -1,9 +1,16 @@
 //! The simulation state and its tick loop.
 
-use oar_core::{Checksum, Hasher, Rng, StateHash};
+use std::fmt;
+use std::sync::Arc;
+
+use oar_core::{Checksum, Fixed, Hasher, Phys2, Rng, StateHash, Tile};
+use oar_data::{GameData, UnitTypeId};
 use serde::{Deserialize, Serialize};
 
-use crate::command::{Command, CommandError, CommandPayload, PlayerId, Tick};
+use crate::command::{Command, CommandError, CommandPayload, PlayerId, TICKS_PER_SECOND, Tick};
+use crate::map::Map;
+use crate::pathfinding::find_path;
+use crate::unit::{Unit, UnitId};
 
 /// Everything needed to start a game; with the commands it fully determines the game.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -12,29 +19,140 @@ pub struct GameSetup {
     pub seed: u64,
     /// Number of players.
     pub players: u8,
+    /// The terrain.
+    pub map: Map,
+    /// Units present at the start; they get IDs in this order, from 0.
+    pub units: Vec<StartUnit>,
 }
+
+/// A unit present at the start of a game.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartUnit {
+    /// The player controlling it.
+    pub owner: PlayerId,
+    /// What kind of unit it is.
+    pub unit_type: UnitTypeId,
+    /// Where it starts.
+    pub pos: Phys2,
+}
+
+/// Why a game setup cannot start; `index` is the position in [`GameSetup::units`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SetupError {
+    /// A start unit belongs to a player not in the game.
+    UnknownOwner {
+        /// Index of the start unit.
+        index: usize,
+    },
+    /// A start unit has a type not in the game data.
+    UnknownUnitType {
+        /// Index of the start unit.
+        index: usize,
+    },
+    /// A start unit is outside the map.
+    OffMap {
+        /// Index of the start unit.
+        index: usize,
+    },
+    /// A map tile has a terrain not in the game data.
+    UnknownTerrain,
+}
+
+impl fmt::Display for SetupError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SetupError::UnknownOwner { index } => {
+                write!(f, "start unit {index} has an unknown owner")
+            }
+            SetupError::UnknownUnitType { index } => {
+                write!(f, "start unit {index} has an unknown type")
+            }
+            SetupError::OffMap { index } => write!(f, "start unit {index} is outside the map"),
+            SetupError::UnknownTerrain => f.write_str("the map uses an unknown terrain"),
+        }
+    }
+}
+
+impl std::error::Error for SetupError {}
 
 /// A running game simulation.
 #[derive(Clone, Debug)]
 pub struct Sim {
+    data: Arc<GameData>,
     tick: Tick,
     rng: Rng,
     defeated: Vec<bool>,
+    map: Map,
+    units: Vec<Unit>,
 }
 
 impl Sim {
     /// Starts a game at tick 0.
-    pub fn new(setup: &GameSetup) -> Sim {
-        Sim {
+    pub fn new(data: Arc<GameData>, setup: &GameSetup) -> Result<Sim, SetupError> {
+        let map = &setup.map;
+        for se in 0..i32::from(map.height()) {
+            for ne in 0..i32::from(map.width()) {
+                let terrain = map.get(Tile::new(ne, se)).expect("tile on map");
+                if usize::from(terrain.0) >= data.terrains.len() {
+                    return Err(SetupError::UnknownTerrain);
+                }
+            }
+        }
+
+        let mut units = Vec::with_capacity(setup.units.len());
+        for (index, start) in setup.units.iter().enumerate() {
+            if start.owner.0 >= setup.players {
+                return Err(SetupError::UnknownOwner { index });
+            }
+            if usize::from(start.unit_type.0) >= data.unit_types.len() {
+                return Err(SetupError::UnknownUnitType { index });
+            }
+            if map.get(start.pos.tile()).is_none() {
+                return Err(SetupError::OffMap { index });
+            }
+            units.push(Unit {
+                id: UnitId(u32::try_from(index).expect("fewer than 2^32 start units")),
+                owner: start.owner,
+                unit_type: start.unit_type,
+                pos: start.pos,
+                path: Vec::new(),
+            });
+        }
+
+        Ok(Sim {
+            data,
             tick: 0,
             rng: Rng::new(setup.seed),
             defeated: vec![false; usize::from(setup.players)],
-        }
+            map: setup.map.clone(),
+            units,
+        })
     }
 
     /// The tick that the next `step` simulates.
     pub fn tick(&self) -> Tick {
         self.tick
+    }
+
+    /// The game's content.
+    pub fn data(&self) -> &GameData {
+        &self.data
+    }
+
+    /// The terrain.
+    pub fn map(&self) -> &Map {
+        &self.map
+    }
+
+    /// All units, ordered by ID.
+    pub fn units(&self) -> &[Unit] {
+        &self.units
+    }
+
+    /// The unit with this ID, if it exists.
+    pub fn unit(&self, id: UnitId) -> Option<&Unit> {
+        let i = self.units.binary_search_by_key(&id, |u| u.id).ok()?;
+        Some(&self.units[i])
     }
 
     /// Whether a player has been defeated.
@@ -51,28 +169,19 @@ impl Sim {
     /// is invalid, none is applied and the tick does not advance.
     pub fn step(&mut self, commands: &[Command]) -> Result<Checksum, CommandError> {
         for c in commands {
-            if c.tick != self.tick {
-                return Err(CommandError::WrongTick {
-                    expected: self.tick,
-                    got: c.tick,
-                });
-            }
-            if usize::from(c.player.0) >= self.defeated.len() {
-                return Err(CommandError::UnknownPlayer(c.player));
-            }
+            self.validate(c)?;
         }
 
         let mut ordered: Vec<&Command> = commands.iter().collect();
         ordered.sort_by_key(|c| c.player);
         for c in ordered {
-            match c.payload {
-                CommandPayload::Resign => self.defeated[usize::from(c.player.0)] = true,
-            }
+            self.apply(c);
         }
 
         // Stands in for the systems that will consume randomness every tick,
         // so checksums already cover the generator's state.
         self.rng.next_u64();
+        self.move_units();
         self.tick += 1;
         Ok(self.checksum())
     }
@@ -83,17 +192,120 @@ impl Sim {
         self.tick.hash_state(&mut h);
         self.rng.hash_state(&mut h);
         self.defeated.hash_state(&mut h);
+        self.units.hash_state(&mut h);
         h.finish()
+    }
+
+    fn validate(&self, c: &Command) -> Result<(), CommandError> {
+        if c.tick != self.tick {
+            return Err(CommandError::WrongTick {
+                expected: self.tick,
+                got: c.tick,
+            });
+        }
+        if usize::from(c.player.0) >= self.defeated.len() {
+            return Err(CommandError::UnknownPlayer(c.player));
+        }
+        match &c.payload {
+            CommandPayload::Resign => {}
+            CommandPayload::Move { units, .. } => {
+                for &id in units {
+                    let unit = self.unit(id).ok_or(CommandError::UnknownUnit(id))?;
+                    if unit.owner != c.player {
+                        return Err(CommandError::NotOwner {
+                            player: c.player,
+                            unit: id,
+                        });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn apply(&mut self, c: &Command) {
+        match &c.payload {
+            CommandPayload::Resign => self.defeated[usize::from(c.player.0)] = true,
+            CommandPayload::Move { units, target } => {
+                for &id in units {
+                    let i = self
+                        .units
+                        .binary_search_by_key(&id, |u| u.id)
+                        .expect("validated unit");
+                    if let Some(path) = find_path(&self.map, &self.data, self.units[i].pos, *target)
+                    {
+                        self.units[i].path = path;
+                    }
+                }
+            }
+        }
+    }
+
+    fn move_units(&mut self) {
+        let ticks = Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
+        for unit in &mut self.units {
+            let Some(&next) = unit.path.first() else {
+                continue;
+            };
+            let step = self.data.unit_type(unit.unit_type).speed / ticks;
+            let delta = next - unit.pos;
+            let distance = delta.length();
+            if distance <= step {
+                unit.pos = next;
+                unit.path.remove(0);
+            } else {
+                unit.pos = unit.pos + delta.scale(step / distance);
+            }
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{GameSetup, Sim};
-    use crate::command::{Command, CommandError, CommandPayload, PlayerId};
+pub(crate) mod tests {
+    use std::sync::Arc;
 
+    use oar_core::{Fixed, Phys2, Tile};
+    use oar_data::{GameData, TerrainId, UnitTypeId};
+
+    use super::{GameSetup, SetupError, Sim, StartUnit};
+    use crate::command::{Command, CommandError, CommandPayload, PlayerId, TICKS_PER_SECOND};
+    use crate::map::Map;
+    use crate::unit::UnitId;
+
+    pub(crate) fn data() -> Arc<GameData> {
+        Arc::new(GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap())
+    }
+
+    fn c(ne: i32, se: i32) -> Phys2 {
+        Tile::new(ne, se).center()
+    }
+
+    /// Two players on a 10×10 grass map, with a water tile at (8, 8);
+    /// unit 0 (villager) belongs to player 0, unit 1 (militia) to player 1.
     fn setup(seed: u64) -> GameSetup {
-        GameSetup { seed, players: 2 }
+        let mut map = Map::new(10, 10, TerrainId(0));
+        map.set(Tile::new(8, 8), TerrainId(4));
+        GameSetup {
+            seed,
+            players: 2,
+            map,
+            units: vec![
+                StartUnit {
+                    owner: PlayerId(0),
+                    unit_type: UnitTypeId(0),
+                    pos: c(1, 1),
+                },
+                StartUnit {
+                    owner: PlayerId(1),
+                    unit_type: UnitTypeId(1),
+                    pos: c(1, 5),
+                },
+            ],
+        }
+    }
+
+    fn sim(seed: u64) -> Sim {
+        Sim::new(data(), &setup(seed)).unwrap()
     }
 
     fn resign(tick: u64, player: u8) -> Command {
@@ -104,10 +316,21 @@ mod tests {
         }
     }
 
+    fn mv(tick: u64, player: u8, unit: u32, target: Phys2) -> Command {
+        Command {
+            tick,
+            player: PlayerId(player),
+            payload: CommandPayload::Move {
+                units: vec![UnitId(unit)],
+                target,
+            },
+        }
+    }
+
     #[test]
     fn same_setup_same_checksums() {
-        let mut a = Sim::new(&setup(1));
-        let mut b = Sim::new(&setup(1));
+        let mut a = sim(1);
+        let mut b = sim(1);
         for _ in 0..100 {
             assert_eq!(a.step(&[]).unwrap(), b.step(&[]).unwrap());
         }
@@ -116,15 +339,50 @@ mod tests {
 
     #[test]
     fn different_seeds_diverge() {
-        let mut a = Sim::new(&setup(1));
-        let mut b = Sim::new(&setup(2));
-        assert_ne!(a.step(&[]).unwrap(), b.step(&[]).unwrap());
+        assert_ne!(sim(1).step(&[]).unwrap(), sim(2).step(&[]).unwrap());
+    }
+
+    #[test]
+    fn units_get_ids_in_setup_order() {
+        let s = sim(1);
+        assert_eq!(s.units().len(), 2);
+        assert_eq!(s.unit(UnitId(1)).unwrap().owner, PlayerId(1));
+        assert_eq!(s.unit(UnitId(1)).unwrap().pos, c(1, 5));
+        assert!(s.unit(UnitId(2)).is_none());
+    }
+
+    #[test]
+    fn invalid_setups_are_rejected() {
+        let mut bad = setup(1);
+        bad.units[1].owner = PlayerId(2);
+        assert_eq!(
+            Sim::new(data(), &bad).unwrap_err(),
+            SetupError::UnknownOwner { index: 1 }
+        );
+        let mut bad = setup(1);
+        bad.units[0].unit_type = UnitTypeId(99);
+        assert_eq!(
+            Sim::new(data(), &bad).unwrap_err(),
+            SetupError::UnknownUnitType { index: 0 }
+        );
+        let mut bad = setup(1);
+        bad.units[0].pos = c(10, 0);
+        assert_eq!(
+            Sim::new(data(), &bad).unwrap_err(),
+            SetupError::OffMap { index: 0 }
+        );
+        let mut bad = setup(1);
+        bad.map.set(Tile::new(0, 0), TerrainId(99));
+        assert_eq!(
+            Sim::new(data(), &bad).unwrap_err(),
+            SetupError::UnknownTerrain
+        );
     }
 
     #[test]
     fn resign_defeats_player_and_changes_checksum() {
-        let mut a = Sim::new(&setup(1));
-        let mut b = Sim::new(&setup(1));
+        let mut a = sim(1);
+        let mut b = sim(1);
         let with = a.step(&[resign(0, 1)]).unwrap();
         let without = b.step(&[]).unwrap();
         assert!(a.is_defeated(PlayerId(1)));
@@ -134,37 +392,109 @@ mod tests {
 
     #[test]
     fn command_for_wrong_tick_is_rejected() {
-        let mut sim = Sim::new(&setup(1));
-        let before = sim.checksum();
+        let mut s = sim(1);
+        let before = s.checksum();
         assert_eq!(
-            sim.step(&[resign(5, 1)]),
+            s.step(&[resign(5, 1)]),
             Err(CommandError::WrongTick {
                 expected: 0,
                 got: 5
             })
         );
-        assert_eq!(sim.tick(), 0);
-        assert_eq!(sim.checksum(), before);
+        assert_eq!(s.tick(), 0);
+        assert_eq!(s.checksum(), before);
     }
 
     #[test]
     fn command_for_unknown_player_is_rejected_and_nothing_applies() {
-        let mut sim = Sim::new(&setup(1));
+        let mut s = sim(1);
         assert_eq!(
-            sim.step(&[resign(0, 0), resign(0, 9)]),
+            s.step(&[resign(0, 0), resign(0, 9)]),
             Err(CommandError::UnknownPlayer(PlayerId(9)))
         );
-        assert!(!sim.is_defeated(PlayerId(0)));
-        assert_eq!(sim.tick(), 0);
+        assert!(!s.is_defeated(PlayerId(0)));
+        assert_eq!(s.tick(), 0);
     }
 
     #[test]
     fn command_order_within_a_tick_does_not_matter() {
-        let mut a = Sim::new(&setup(1));
-        let mut b = Sim::new(&setup(1));
+        let (mut a, mut b) = (sim(1), sim(1));
         assert_eq!(
-            a.step(&[resign(0, 0), resign(0, 1)]).unwrap(),
-            b.step(&[resign(0, 1), resign(0, 0)]).unwrap()
+            a.step(&[resign(0, 0), mv(0, 1, 1, c(5, 5))]).unwrap(),
+            b.step(&[mv(0, 1, 1, c(5, 5)), resign(0, 0)]).unwrap()
+        );
+    }
+
+    #[test]
+    fn moving_another_players_unit_is_rejected() {
+        let mut s = sim(1);
+        assert_eq!(
+            s.step(&[mv(0, 0, 1, c(5, 5))]),
+            Err(CommandError::NotOwner {
+                player: PlayerId(0),
+                unit: UnitId(1)
+            })
+        );
+        assert_eq!(
+            s.step(&[mv(0, 0, 7, c(5, 5))]),
+            Err(CommandError::UnknownUnit(UnitId(7)))
+        );
+    }
+
+    #[test]
+    fn unit_walks_to_target_at_its_speed() {
+        let mut s = sim(1);
+        let target = c(6, 1);
+        s.step(&[mv(0, 0, 0, target)]).unwrap();
+        // Villager speed 0.8 tiles/s; 5 tiles take 6.25 s, i.e. about 125 ticks.
+        let step = s.data().unit_types[0].speed / Fixed::from_int(TICKS_PER_SECOND as i32);
+        let distance = Fixed::from_int(5);
+        let ticks = (distance / step)
+            .raw()
+            .unsigned_abs()
+            .div_ceil(Fixed::ONE.raw().unsigned_abs());
+        let mut arrived_at = None;
+        for t in 1u64..200 {
+            if !s.unit(UnitId(0)).unwrap().is_moving() {
+                arrived_at = Some(t);
+                break;
+            }
+            s.step(&[]).unwrap();
+        }
+        assert_eq!(s.unit(UnitId(0)).unwrap().pos, target);
+        let arrived_at = arrived_at.unwrap();
+        assert!(
+            (ticks..=ticks + 1).contains(&arrived_at),
+            "arrived after {arrived_at} ticks, expected {ticks}"
+        );
+    }
+
+    #[test]
+    fn unit_moves_to_exact_point_within_its_tile() {
+        let mut s = sim(1);
+        let target = Phys2::new(Fixed::from_ratio(5, 4), Fixed::from_ratio(7, 4));
+        s.step(&[mv(0, 0, 0, target)]).unwrap();
+        for _ in 0..100 {
+            s.step(&[]).unwrap();
+        }
+        assert_eq!(s.unit(UnitId(0)).unwrap().pos, target);
+        assert!(!s.unit(UnitId(0)).unwrap().is_moving());
+    }
+
+    #[test]
+    fn move_to_water_is_ignored() {
+        let mut s = sim(1);
+        s.step(&[mv(0, 0, 0, c(8, 8))]).unwrap();
+        assert!(!s.unit(UnitId(0)).unwrap().is_moving());
+        assert_eq!(s.unit(UnitId(0)).unwrap().pos, c(1, 1));
+    }
+
+    #[test]
+    fn movement_changes_checksum() {
+        let (mut a, mut b) = (sim(1), sim(1));
+        assert_ne!(
+            a.step(&[mv(0, 0, 0, c(5, 5))]).unwrap(),
+            b.step(&[]).unwrap()
         );
     }
 }

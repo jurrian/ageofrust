@@ -6,12 +6,15 @@
 #![deny(clippy::float_arithmetic)]
 
 pub mod command;
-pub mod sim;
-pub mod timer;
-
-pub use command::{Command, CommandError, CommandPayload, PlayerId, TICKS_PER_SECOND, Tick};
-pub use sim::{GameSetup, Sim};
-pub use timer::TimerQueue;
 pub mod map;
 pub mod pathfinding;
 pub mod replay;
+pub mod sim;
+pub mod timer;
+pub mod unit;
+
+pub use command::{Command, CommandError, CommandPayload, PlayerId, TICKS_PER_SECOND, Tick};
+pub use map::Map;
+pub use sim::{GameSetup, SetupError, Sim, StartUnit};
+pub use timer::TimerQueue;
+pub use unit::{Unit, UnitId};
