@@ -440,6 +440,23 @@ mod tests {
     }
 
     #[test]
+    fn immobile_units_ignore_move_orders() {
+        let mut sim = sim_with(100, units());
+        let mv = Command {
+            tick: 0,
+            player: P0,
+            payload: CommandPayload::Move {
+                units: vec![UnitId(2)],
+                target: c(1, 12),
+            },
+        };
+        sim.step(&[mv]).unwrap();
+        let tc = sim.unit(UnitId(2)).unwrap();
+        assert!(!tc.is_moving());
+        assert_eq!(tc.task(), Task::Idle);
+    }
+
+    #[test]
     fn gathering_changes_checksums() {
         let mut a = sim_with(100, units());
         let mut b = sim_with(100, units());

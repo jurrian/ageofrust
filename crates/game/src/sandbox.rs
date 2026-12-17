@@ -7,8 +7,9 @@ use oar_sim::{GameSetup, Map, PlayerId, StartUnit};
 /// The player this client controls.
 pub const LOCAL_PLAYER: PlayerId = PlayerId(0);
 
-/// A 48×48 map with a lake ringed by shallows and a forest wall; player 0
-/// starts with villagers and a scout, player 1 with militia.
+/// A 48×48 map with a lake ringed by shallows. Player 0 has a town centre,
+/// villagers and a scout next to a forest, berries, gold and stone; player 1
+/// has militia across the lake.
 pub fn setup(data: &GameData) -> GameSetup {
     let terrain = |name| {
         data.terrain_id(name)
@@ -29,11 +30,8 @@ pub fn setup(data: &GameData) -> GameSetup {
             );
         }
     }
-    for se in 4..30 {
-        map.set(Tile::new(12, se), terrain("forest"));
-    }
-    for ne in 30..40 {
-        map.set(Tile::new(ne, 8), terrain("dirt"));
+    for ne in 2..16 {
+        map.set(Tile::new(ne, 16), terrain("dirt"));
     }
 
     let start = |owner, unit_type, ne, se| StartUnit {
@@ -41,15 +39,34 @@ pub fn setup(data: &GameData) -> GameSetup {
         unit_type,
         pos: Tile::new(ne, se).center(),
     };
-    let units = vec![
-        start(Some(LOCAL_PLAYER), unit("villager"), 5, 5),
-        start(Some(LOCAL_PLAYER), unit("villager"), 6, 5),
-        start(Some(LOCAL_PLAYER), unit("villager"), 7, 5),
-        start(Some(LOCAL_PLAYER), unit("scout"), 5, 8),
+    let me = Some(LOCAL_PLAYER);
+    let mut units = vec![
+        start(me, unit("town_center"), 8, 8),
+        start(me, unit("villager"), 6, 9),
+        start(me, unit("villager"), 6, 10),
+        start(me, unit("villager"), 6, 11),
+        start(me, unit("villager"), 13, 9),
+        start(me, unit("scout"), 10, 14),
         start(Some(PlayerId(1)), unit("militia"), 40, 40),
         start(Some(PlayerId(1)), unit("militia"), 41, 40),
         start(Some(PlayerId(1)), unit("militia"), 42, 40),
     ];
+    // A forest to the north-west of the town centre, with a few gaps.
+    for ne in 1..6 {
+        for se in 1..6 {
+            if (ne * 7 + se * 3) % 5 != 0 {
+                units.push(start(None, unit("tree"), ne, se));
+            }
+        }
+    }
+    for (ne, se) in [(14, 4), (15, 4), (14, 5), (15, 5), (16, 5)] {
+        units.push(start(None, unit("berry_bush"), ne, se));
+    }
+    units.push(start(None, unit("gold_mine"), 15, 12));
+    units.push(start(None, unit("gold_mine"), 16, 12));
+    units.push(start(None, unit("stone_mine"), 3, 13));
+    units.push(start(None, unit("stone_mine"), 3, 14));
+
     GameSetup {
         seed: 1,
         players: 2,
@@ -63,7 +80,41 @@ mod tests {
     use std::sync::Arc;
 
     use oar_data::GameData;
-    use oar_sim::Sim;
+    use oar_sim::{Command, CommandPayload, Sim, UnitId};
+
+    #[test]
+    fn villagers_can_gather_every_resource_in_the_sandbox() {
+        let data =
+            Arc::new(GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap());
+        let mut sim = Sim::new(data.clone(), &super::setup(&data)).unwrap();
+        let site = |name: &str| {
+            let id = data.unit_type_id(name).unwrap();
+            sim.units().iter().find(|u| u.unit_type == id).unwrap().id
+        };
+        let orders = [
+            (1, site("tree")),
+            (2, site("berry_bush")),
+            (3, site("stone_mine")),
+            (4, site("gold_mine")),
+        ];
+        let commands: Vec<Command> = orders
+            .into_iter()
+            .map(|(villager, target)| Command {
+                tick: 0,
+                player: super::LOCAL_PLAYER,
+                payload: CommandPayload::Gather {
+                    units: vec![UnitId(villager)],
+                    target,
+                },
+            })
+            .collect();
+        sim.step(&commands).unwrap();
+        for _ in 0..2000 {
+            sim.step(&[]).unwrap();
+        }
+        let stockpile = sim.stockpile(super::LOCAL_PLAYER);
+        assert!(stockpile.iter().all(|&n| n > 0), "{stockpile:?}");
+    }
 
     #[test]
     fn sandbox_runs() {

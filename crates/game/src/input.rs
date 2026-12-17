@@ -3,7 +3,11 @@
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use oar_sim::CommandPayload;
+use std::collections::BTreeSet;
+
+use oar_core::Phys2;
+use oar_sim::grid::footprint_tiles;
+use oar_sim::{CommandPayload, Sim, UnitId};
 
 use crate::sandbox::LOCAL_PLAYER;
 use crate::{Game, view};
@@ -103,19 +107,64 @@ pub fn select(
     game.selected = picked.into_iter().collect();
 }
 
-/// Right click orders the selected units to walk to the clicked point.
-pub fn order_move(buttons: Res<ButtonInput<MouseButton>>, cursor: Cursor, mut game: ResMut<Game>) {
+/// Right click on a resource site sends the selected gatherers there and the
+/// other selected units next to it; elsewhere it orders a move.
+pub fn order(buttons: Res<ButtonInput<MouseButton>>, cursor: Cursor, mut game: ResMut<Game>) {
     if !buttons.just_pressed(MouseButton::Right) || game.selected.is_empty() {
         return;
     }
     let Some(pos) = cursor.world() else {
         return;
     };
-    let units = game.selected.iter().copied().collect();
-    game.pending.push(CommandPayload::Move {
-        units,
-        target: view::phys_of(pos),
-    });
+    let target = view::phys_of(pos);
+    let mut walk: Vec<UnitId> = game.selected.iter().copied().collect();
+    if let Some(site) = pick_target(&game.sim, target) {
+        let gather;
+        (gather, walk) = split_gatherers(&game.sim, &game.selected, site);
+        if !gather.is_empty() {
+            game.pending.push(CommandPayload::Gather {
+                units: gather,
+                target: site,
+            });
+        }
+    }
+    if !walk.is_empty() {
+        game.pending.push(CommandPayload::Move {
+            units: walk,
+            target,
+        });
+    }
+}
+
+/// The resource site whose footprint contains `at`, if any.
+pub fn pick_target(sim: &Sim, at: Phys2) -> Option<UnitId> {
+    let tile = at.tile();
+    sim.units()
+        .iter()
+        .filter(|u| u.supply_left.is_some_and(|n| n > 0))
+        .find(|u| {
+            let size = sim.data().unit_type(u.unit_type).footprint.unwrap_or(1);
+            footprint_tiles(u.pos.tile(), size).any(|t| t == tile)
+        })
+        .map(|u| u.id)
+}
+
+/// Splits `units` into those that can gather from `site` and the rest.
+fn split_gatherers(
+    sim: &Sim,
+    units: &BTreeSet<UnitId>,
+    site: UnitId,
+) -> (Vec<UnitId>, Vec<UnitId>) {
+    let kind = sim
+        .unit(site)
+        .and_then(|s| sim.data().unit_type(s.unit_type).supply)
+        .map(|s| s.kind);
+    units.iter().copied().partition(|&id| {
+        let gatherer = sim
+            .unit(id)
+            .and_then(|u| sim.data().unit_type(u.unit_type).gatherer.as_ref());
+        kind.zip(gatherer).is_some_and(|(k, g)| g.rate(k).is_some())
+    })
 }
 
 /// The mouse cursor in world coordinates.
@@ -132,5 +181,49 @@ impl Cursor<'_, '_> {
         camera
             .viewport_to_world_2d(transform, self.window.cursor_position()?)
             .ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::sync::Arc;
+
+    use oar_core::Tile;
+    use oar_data::GameData;
+    use oar_sim::{Sim, UnitId};
+
+    use super::{pick_target, split_gatherers};
+    use crate::sandbox;
+
+    fn sim() -> Sim {
+        let data =
+            Arc::new(GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap());
+        Sim::new(data.clone(), &sandbox::setup(&data)).unwrap()
+    }
+
+    fn named(sim: &Sim, name: &str) -> UnitId {
+        sim.units()
+            .iter()
+            .find(|u| sim.data().unit_type(u.unit_type).name == name)
+            .unwrap()
+            .id
+    }
+
+    #[test]
+    fn pick_target_finds_sites_under_the_cursor() {
+        let sim = sim();
+        let tree = named(&sim, "tree");
+        assert_eq!(pick_target(&sim, sim.unit(tree).unwrap().pos), Some(tree));
+        assert_eq!(pick_target(&sim, Tile::new(0, 0).center()), None);
+    }
+
+    #[test]
+    fn only_gatherers_are_sent_to_gather() {
+        let sim = sim();
+        let selection: BTreeSet<_> = [named(&sim, "villager"), named(&sim, "scout")].into();
+        let (gather, walk) = split_gatherers(&sim, &selection, named(&sim, "tree"));
+        assert_eq!(gather, vec![named(&sim, "villager")]);
+        assert_eq!(walk, vec![named(&sim, "scout")]);
     }
 }

@@ -4,14 +4,14 @@ mod input;
 mod sandbox;
 mod view;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use oar_core::Phys2;
-use oar_data::GameData;
-use oar_sim::{Command, CommandPayload, Sim, TICKS_PER_SECOND, UnitId};
+use oar_core::{Fixed, Phys2};
+use oar_data::{GameData, ResourceKind};
+use oar_sim::{Command, CommandPayload, Sim, TICKS_PER_SECOND, Unit, UnitId};
 
 /// Most ticks simulated in one frame, so a stall cannot snowball.
 const MAX_TICKS_PER_FRAME: u32 = 5;
@@ -19,10 +19,13 @@ const MAX_TICKS_PER_FRAME: u32 = 5;
 /// Colours of players 0, 1, ….
 const PLAYER_COLORS: [Color; 2] = [Color::srgb(0.2, 0.45, 0.95), Color::srgb(0.9, 0.2, 0.2)];
 
+/// Colour of gaia units without a resource.
+const GAIA_COLOR: Color = Color::srgb(0.1, 0.35, 0.1);
+
 fn main() -> AppExit {
     let data = load_data();
     let sim = Sim::new(data.clone(), &sandbox::setup(&data)).expect("sandbox setup is valid");
-    let positions = sim.units().iter().map(|u| u.pos).collect();
+    let previous = positions(&sim);
 
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -35,7 +38,7 @@ fn main() -> AppExit {
         .insert_resource(ClearColor(Color::srgb(0.05, 0.05, 0.08)))
         .insert_resource(Game {
             sim,
-            previous: positions,
+            previous,
             accumulator: Duration::ZERO,
             pending: Vec::new(),
             selected: BTreeSet::new(),
@@ -46,10 +49,11 @@ fn main() -> AppExit {
             (
                 input::camera,
                 input::select,
-                input::order_move,
+                input::order,
                 advance_simulation,
                 draw_units,
                 draw_selection,
+                draw_resources,
             )
                 .chain(),
         )
@@ -69,7 +73,7 @@ pub struct Game {
     /// The simulation.
     pub sim: Sim,
     /// Unit positions before the last tick, for interpolated drawing.
-    previous: Vec<Phys2>,
+    previous: BTreeMap<UnitId, Phys2>,
     /// Real time not yet simulated.
     accumulator: Duration,
     /// Orders waiting for the next tick.
@@ -78,9 +82,40 @@ pub struct Game {
     pub selected: BTreeSet<UnitId>,
 }
 
+fn positions(sim: &Sim) -> BTreeMap<UnitId, Phys2> {
+    sim.units().iter().map(|u| (u.id, u.pos)).collect()
+}
+
 /// Draws a unit of the simulation.
 #[derive(Component)]
 struct UnitView(UnitId);
+
+/// The local player's stockpile display.
+#[derive(Component)]
+struct ResourceBar;
+
+/// Offset from a unit's position (the centre of its anchor tile) to the centre of its footprint.
+fn footprint_offset(sim: &Sim, unit: &Unit) -> Vec2 {
+    let size = sim
+        .data()
+        .unit_type(unit.unit_type)
+        .footprint
+        .map_or(1.0, f32::from);
+    let half = (size - 1.0) / 2.0;
+    view::phys_to_screen(half, half)
+}
+
+fn unit_color(sim: &Sim, unit: &Unit) -> Color {
+    let kind = sim.data().unit_type(unit.unit_type).supply.map(|s| s.kind);
+    match (kind, unit.owner) {
+        (Some(ResourceKind::Food), _) => Color::srgb(0.8, 0.2, 0.6),
+        (Some(ResourceKind::Wood), _) => Color::srgb(0.05, 0.3, 0.08),
+        (Some(ResourceKind::Gold), _) => Color::srgb(0.95, 0.8, 0.1),
+        (Some(ResourceKind::Stone), _) => Color::srgb(0.6, 0.6, 0.6),
+        (None, Some(p)) => PLAYER_COLORS[usize::from(p.0)],
+        (None, None) => GAIA_COLOR,
+    }
+}
 
 fn spawn_world(
     mut commands: Commands,
@@ -88,15 +123,16 @@ fn spawn_world(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
-    let map = game.sim.map();
-    let data = game.sim.data();
+    let sim = &game.sim;
+    let map = sim.map();
     commands.spawn((
         Camera2d,
-        Transform::from_translation(view::phys_to_screen(24.0, 24.0).extend(0.0)),
+        Transform::from_translation(view::phys_to_screen(12.0, 12.0).extend(0.0)),
     ));
 
     let diamond = meshes.add(Rhombus::new(view::TILE_W, view::TILE_H));
-    let terrain_materials: Vec<_> = data
+    let terrain_materials: Vec<_> = sim
+        .data()
         .terrains
         .iter()
         .map(|t| materials.add(Color::srgb_u8(t.color[0], t.color[1], t.color[2])))
@@ -113,24 +149,40 @@ fn spawn_world(
         }
     }
 
-    let player_materials: Vec<_> = PLAYER_COLORS.iter().map(|&c| materials.add(c)).collect();
-    let gaia_material = materials.add(Color::srgb(0.1, 0.35, 0.1));
-    for unit in game.sim.units() {
-        let radius = data.unit_type(unit.unit_type).radius.to_f32();
-        let shape = meshes.add(Ellipse::new(
-            radius * view::TILE_W / 2.0,
-            radius * view::TILE_H / 2.0,
-        ));
+    for unit in sim.units() {
+        let unit_type = sim.data().unit_type(unit.unit_type);
+        let shape = match unit_type.footprint {
+            Some(size) => {
+                // Slightly smaller than the footprint, so neighbouring trees stay distinguishable.
+                let size = f32::from(size) * 0.8;
+                meshes.add(Rhombus::new(size * view::TILE_W, size * view::TILE_H))
+            }
+            None => {
+                let radius = unit_type.radius.to_f32();
+                meshes.add(Ellipse::new(
+                    radius * view::TILE_W / 2.0,
+                    radius * view::TILE_H / 2.0,
+                ))
+            }
+        };
         commands.spawn((
             UnitView(unit.id),
             Mesh2d(shape),
-            MeshMaterial2d(match unit.owner {
-                Some(p) => player_materials[usize::from(p.0)].clone(),
-                None => gaia_material.clone(),
-            }),
+            MeshMaterial2d(materials.add(unit_color(sim, unit))),
             Transform::default(),
         ));
     }
+
+    commands.spawn((
+        ResourceBar,
+        Text::new(""),
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(8.0),
+            left: Val::Px(12.0),
+            ..default()
+        },
+    ));
 }
 
 /// Runs as many fixed ticks as real time demands, applying pending orders on the first.
@@ -139,7 +191,7 @@ fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>) {
     game.accumulator += time.delta();
     let mut steps = 0;
     while game.accumulator >= tick && steps < MAX_TICKS_PER_FRAME {
-        game.previous = game.sim.units().iter().map(|u| u.pos).collect();
+        game.previous = positions(&game.sim);
         let at = game.sim.tick();
         let commands: Vec<Command> = game
             .pending
@@ -159,19 +211,22 @@ fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>) {
     }
 }
 
-/// Places unit views between their previous and current positions.
-fn draw_units(game: Res<Game>, mut views: Query<(&UnitView, &mut Transform)>) {
+/// Places unit views between their previous and current positions; removes views of removed units.
+fn draw_units(
+    mut commands: Commands,
+    game: Res<Game>,
+    mut views: Query<(Entity, &UnitView, &mut Transform)>,
+) {
     let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
-    let alpha = game.accumulator.as_secs_f32() / tick.as_secs_f32();
-    for (view, mut transform) in &mut views {
-        let index = game
-            .sim
-            .units()
-            .binary_search_by_key(&view.0, |u| u.id)
-            .expect("unit exists");
-        let from = view::screen_of(game.previous[index]);
-        let to = view::screen_of(game.sim.units()[index].pos);
-        let p = from.lerp(to, alpha.min(1.0));
+    let alpha = (game.accumulator.as_secs_f32() / tick.as_secs_f32()).min(1.0);
+    for (entity, view, mut transform) in &mut views {
+        let Some(unit) = game.sim.unit(view.0) else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        let from = view::screen_of(game.previous.get(&unit.id).copied().unwrap_or(unit.pos));
+        let to = view::screen_of(unit.pos);
+        let p = from.lerp(to, alpha) + footprint_offset(&game.sim, unit);
         // Lower on screen is closer to the viewer.
         transform.translation = p.extend(1.0 - p.y * 1e-5);
     }
@@ -183,7 +238,9 @@ fn draw_selection(game: Res<Game>, views: Query<(&UnitView, &Transform)>, mut gi
         if !game.selected.contains(&view.0) {
             continue;
         }
-        let unit = game.sim.unit(view.0).expect("unit exists");
+        let Some(unit) = game.sim.unit(view.0) else {
+            continue;
+        };
         let radius = game.sim.data().unit_type(unit.unit_type).radius.to_f32() * 1.4;
         let half = Vec2::new(radius * view::TILE_W / 2.0, radius * view::TILE_H / 2.0);
         gizmos.ellipse_2d(
@@ -192,4 +249,20 @@ fn draw_selection(game: Res<Game>, views: Query<(&UnitView, &Transform)>, mut gi
             Color::WHITE,
         );
     }
+}
+
+/// Shows the local player's stockpile.
+fn draw_resources(game: Res<Game>, mut bar: Single<&mut Text, With<ResourceBar>>) {
+    let [food, wood, gold, stone] = game.sim.stockpile(sandbox::LOCAL_PLAYER);
+    let carrying: Fixed = game
+        .sim
+        .units()
+        .iter()
+        .filter(|u| u.owner == Some(sandbox::LOCAL_PLAYER))
+        .filter_map(|u| u.carrying.map(|(_, a)| a))
+        .fold(Fixed::ZERO, |sum, a| sum + a);
+    bar.0 = format!(
+        "Food {food}   Wood {wood}   Gold {gold}   Stone {stone}      (carried {})",
+        carrying.raw() >> Fixed::FRAC_BITS
+    );
 }
