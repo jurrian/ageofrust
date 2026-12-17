@@ -9,7 +9,7 @@ use oar_data::UnitTypeId;
 
 use crate::command::{PlayerId, Rejected, Rejection, TICKS_PER_SECOND};
 use crate::sim::Sim;
-use crate::unit::UnitId;
+use crate::unit::{Production, UnitId};
 
 /// Most unit types queued in one building.
 pub const MAX_QUEUE: usize = 15;
@@ -48,6 +48,13 @@ impl Sim {
             });
             return;
         }
+        if !self.meets_requirements(player, unit_type) {
+            self.rejections.push(Rejected {
+                player,
+                reason: Rejection::NotResearched,
+            });
+            return;
+        }
         if !self.pay(
             player,
             self.unit_type(Some(player), unit_type).cost.as_array(),
@@ -58,12 +65,18 @@ impl Sim {
             });
             return;
         }
-        self.units[i].queue.push(unit_type);
+        self.units[i].queue.push(Production::Unit(unit_type));
     }
 
     /// One tick of training in building `i`, whose queue is not empty.
-    pub(crate) fn train(&mut self, i: usize) {
-        let unit_type = self.units[i].queue[0];
+    pub(crate) fn produce(&mut self, i: usize) {
+        let unit_type = match self.units[i].queue[0] {
+            Production::Unit(t) => t,
+            Production::Tech(t) => {
+                self.research(i, t);
+                return;
+            }
+        };
         let t = self.unit_type(self.units[i].owner, unit_type);
         let (needed, pop_cost) = (t.create_time.expect("validated create_time"), t.pop_cost);
         if self.units[i].progress < needed {
@@ -115,7 +128,7 @@ mod tests {
     use crate::map::Map;
     use crate::sim::tests::data;
     use crate::sim::{GameSetup, Sim, StartUnit};
-    use crate::unit::UnitId;
+    use crate::unit::{Production, UnitId};
 
     const VILLAGER: UnitTypeId = UnitTypeId(0);
     const MILITIA: UnitTypeId = UnitTypeId(1);
@@ -188,7 +201,7 @@ mod tests {
         sim.step(&[train(&sim, TC, VILLAGER)]).unwrap();
         assert!(sim.rejections().is_empty(), "{:?}", sim.rejections());
         assert_eq!(sim.stockpile(P0), [450, 500, 500, 500]);
-        assert_eq!(sim.unit(TC).unwrap().queue(), [VILLAGER]);
+        assert_eq!(sim.unit(TC).unwrap().queue(), [Production::Unit(VILLAGER)]);
     }
 
     #[test]
@@ -239,7 +252,7 @@ mod tests {
             sim.step(&[]).unwrap();
         }
         assert_eq!(sim.units().len(), 6, "held by the population limit");
-        assert_eq!(sim.unit(TC).unwrap().queue(), [VILLAGER]);
+        assert_eq!(sim.unit(TC).unwrap().queue(), [Production::Unit(VILLAGER)]);
 
         let build = Command {
             tick: sim.tick(),

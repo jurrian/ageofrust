@@ -41,7 +41,7 @@
         (name: "barracks", hp: 1200, radius: 1.5, footprint: 3, cost: (wood: 175), create_time: 50, trains: ["militia"], armor: (pierce: 7)),
         (
             name: "archer", hp: 30, speed: 0.96, radius: 0.2, cost: (wood: 25, gold: 45), create_time: 35, pop_cost: 1,
-            attack: (damage: 4, kind: Pierce, range: 4, reload: 2), line_of_sight: 6,
+            attack: (damage: 4, kind: Pierce, range: 4, reload: 2), line_of_sight: 6, requires: ["feudal_age"],
         ),
         (
             name: "archery_range", hp: 1200, radius: 1.5, footprint: 3, cost: (wood: 175), create_time: 50,

@@ -58,6 +58,13 @@ impl Sim {
             });
             return;
         }
+        if !self.meets_requirements(player, unit_type) {
+            self.rejections.push(Rejected {
+                player,
+                reason: Rejection::NotResearched,
+            });
+            return;
+        }
         if !self.pay(
             player,
             self.unit_type(Some(player), unit_type).cost.as_array(),

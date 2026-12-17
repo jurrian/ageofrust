@@ -46,6 +46,8 @@ pub struct StartUnit {
 pub(crate) struct PlayerState {
     /// Unit types with the player's research applied, indexed by [`UnitTypeId`].
     pub(crate) types: Vec<UnitType>,
+    /// Which techs are researched, indexed by [`TechId`].
+    pub(crate) researched: Vec<bool>,
 }
 
 /// Why a game setup cannot start; `index` is the position in [`GameSetup::units`].
@@ -146,7 +148,8 @@ impl Sim {
             stockpiles: vec![setup.resources; usize::from(setup.players)],
             players: vec![
                 PlayerState {
-                    types: data.unit_types.clone()
+                    types: data.unit_types.clone(),
+                    researched: vec![false; data.techs.len()],
                 };
                 usize::from(setup.players)
             ],
@@ -313,6 +316,10 @@ impl Sim {
             .hash_state(&mut h);
         self.units.hash_state(&mut h);
         self.next_id.hash_state(&mut h);
+        // The per-player unit types follow from the researched techs.
+        for p in &self.players {
+            p.researched.hash_state(&mut h);
+        }
         h.finish()
     }
 
@@ -356,6 +363,9 @@ impl Sim {
                 }
             }
             CommandPayload::Attack { units, target } => self.order_attack(player, units, *target),
+            CommandPayload::Research { building, tech } => {
+                self.order_research(player, *building, *tech)
+            }
             CommandPayload::Train {
                 building,
                 unit_type,
@@ -406,7 +416,7 @@ impl Sim {
         }
         for i in 0..self.units.len() {
             if !self.units[i].queue.is_empty() {
-                self.train(i);
+                self.produce(i);
             }
         }
         self.remove_exhausted_sites();

@@ -3,7 +3,7 @@
 use std::fmt;
 
 use oar_core::{Phys2, Tile};
-use oar_data::UnitTypeId;
+use oar_data::{TechId, UnitTypeId};
 use serde::{Deserialize, Serialize};
 
 use crate::unit::UnitId;
@@ -65,6 +65,13 @@ pub enum CommandPayload {
         /// The enemy.
         target: UnitId,
     },
+    /// The building queues research of `tech`, paying its cost.
+    Research {
+        /// The building.
+        building: UnitId,
+        /// What to research.
+        tech: TechId,
+    },
     /// The units walk to `target`; units that cannot reach it ignore the command.
     Move {
         /// The units to move.
@@ -120,6 +127,11 @@ pub enum Rejection {
     CannotTrain,
     /// The unit cannot attack, or the target is no enemy.
     CannotAttack(UnitId),
+    /// The building does not research that tech, its requirements are missing,
+    /// or it is researched or queued already.
+    CannotResearch,
+    /// The unit type requires a tech not researched yet.
+    NotResearched,
 }
 
 impl fmt::Display for Rejection {
@@ -133,6 +145,8 @@ impl fmt::Display for Rejection {
             Rejection::CannotAfford => write!(f, "not enough resources"),
             Rejection::CannotTrain => write!(f, "cannot train that now"),
             Rejection::CannotAttack(_) => write!(f, "cannot attack that"),
+            Rejection::CannotResearch => write!(f, "cannot research that now"),
+            Rejection::NotResearched => write!(f, "requires research first"),
         }
     }
 }

@@ -1,0 +1,370 @@
+//! Research: buildings turn queued techs into changes to their player's unit types.
+//!
+//! A tech is paid when queued and shares the building's production queue with
+//! training. Once its research time has passed, its effects apply to the
+//! player's unit types at once; units already in play gain any added hp.
+
+use oar_core::Fixed;
+use oar_data::{TechId, UnitTypeId};
+
+use crate::command::{PlayerId, Rejected, Rejection, TICKS_PER_SECOND};
+use crate::sim::Sim;
+use crate::unit::{Production, UnitId};
+
+impl Sim {
+    /// Whether a player has researched a tech.
+    pub fn has_researched(&self, player: PlayerId, tech: TechId) -> bool {
+        self.players[usize::from(player.0)].researched[usize::from(tech.0)]
+    }
+
+    /// Whether a player has researched everything a unit type requires.
+    pub fn meets_requirements(&self, player: PlayerId, unit_type: UnitTypeId) -> bool {
+        self.data
+            .unit_type(unit_type)
+            .requires_ids
+            .iter()
+            .all(|&t| self.has_researched(player, t))
+    }
+
+    /// Whether `player` can queue `tech` in `building` now, costs aside: the
+    /// building is theirs, complete and researches it, its requirements are
+    /// researched, and it is neither researched nor queued.
+    pub fn can_research(&self, player: PlayerId, building: UnitId, tech: TechId) -> bool {
+        let Some(b) = self.unit(building) else {
+            return false;
+        };
+        let t = self.data.tech(tech);
+        let queued = self
+            .units
+            .iter()
+            .filter(|u| u.owner == Some(player))
+            .any(|u| u.queue.contains(&Production::Tech(tech)));
+        b.owner == Some(player)
+            && b.is_complete()
+            && t.researched_at_ids.contains(&b.unit_type)
+            && t.requires_ids
+                .iter()
+                .all(|&r| self.has_researched(player, r))
+            && !self.has_researched(player, tech)
+            && !queued
+    }
+
+    /// Applies a research command: pays and queues the tech.
+    pub(crate) fn order_research(&mut self, player: PlayerId, building: UnitId, tech: TechId) {
+        let Some(i) = self.owned(player, building) else {
+            return;
+        };
+        if !self.can_research(player, building, tech) {
+            self.rejections.push(Rejected {
+                player,
+                reason: Rejection::CannotResearch,
+            });
+            return;
+        }
+        if !self.pay(player, self.data.tech(tech).cost.as_array()) {
+            self.rejections.push(Rejected {
+                player,
+                reason: Rejection::CannotAfford,
+            });
+            return;
+        }
+        self.units[i].queue.push(Production::Tech(tech));
+    }
+
+    /// One tick of researching `tech` at the front of building `i`'s queue.
+    pub(crate) fn research(&mut self, i: usize, tech: TechId) {
+        let ticks = Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
+        self.units[i].progress += Fixed::from_int(1) / ticks;
+        if self.units[i].progress < self.data.tech(tech).research_time {
+            return;
+        }
+        self.units[i].queue.remove(0);
+        self.units[i].progress = Fixed::ZERO;
+        let owner = self.units[i]
+            .owner
+            .expect("buildings that research have an owner");
+        self.complete_research(owner, tech);
+    }
+
+    /// Marks a tech researched and applies its effects to the player's unit types.
+    pub(crate) fn complete_research(&mut self, player: PlayerId, tech: TechId) {
+        let p = usize::from(player.0);
+        self.players[p].researched[usize::from(tech.0)] = true;
+        let data = self.data.clone();
+        for effect in &data.tech(tech).effects {
+            for &id in &effect.unit_ids {
+                let t = &mut self.players[p].types[usize::from(id.0)];
+                let before = t.hp;
+                effect.apply(t);
+                let gained = t.hp.saturating_sub(before);
+                for u in self
+                    .units
+                    .iter_mut()
+                    .filter(|u| u.owner == Some(player) && u.unit_type == id)
+                {
+                    u.hp += gained;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use oar_core::{Fixed, Tile};
+    use oar_data::{TechId, TerrainId, UnitTypeId};
+
+    use crate::command::{Command, CommandPayload, PlayerId, Rejected, Rejection};
+    use crate::map::Map;
+    use crate::sim::tests::data;
+    use crate::sim::{GameSetup, Sim, StartUnit};
+    use crate::unit::{Production, UnitId};
+
+    const VILLAGER: UnitTypeId = UnitTypeId(0);
+    const TREE: UnitTypeId = UnitTypeId(3);
+    const TOWN_CENTER: UnitTypeId = UnitTypeId(7);
+    const ARCHER: UnitTypeId = UnitTypeId(10);
+    const ARCHERY_RANGE: UnitTypeId = UnitTypeId(11);
+    const LOOM: TechId = TechId(0);
+    const FEUDAL: TechId = TechId(1);
+    const WHEELBARROW: TechId = TechId(2);
+    const DOUBLE_BIT_AXE: TechId = TechId(3);
+    const FORGING: TechId = TechId(4);
+    const P0: PlayerId = PlayerId(0);
+    const P1: PlayerId = PlayerId(1);
+    const TC: UnitId = UnitId(0);
+
+    fn unit(owner: Option<PlayerId>, unit_type: UnitTypeId, ne: i32, se: i32) -> StartUnit {
+        StartUnit {
+            owner,
+            unit_type,
+            pos: Tile::new(ne, se).center(),
+        }
+    }
+
+    /// 0: town centre (p0); 1: villager (p0); 2: villager (p1); 3: tree; 4: town centre (p1);
+    /// 5: archery range (p0).
+    fn sim() -> Sim {
+        let units = vec![
+            unit(Some(P0), TOWN_CENTER, 4, 4),
+            unit(Some(P0), VILLAGER, 10, 10),
+            unit(Some(P1), VILLAGER, 15, 15),
+            unit(None, TREE, 1, 15),
+            unit(Some(P1), TOWN_CENTER, 14, 4),
+            unit(Some(P0), ARCHERY_RANGE, 9, 15),
+        ];
+        let setup = GameSetup {
+            seed: 17,
+            players: 2,
+            resources: [1000; 4],
+            map: Map::new(20, 20, TerrainId(0)),
+            units,
+        };
+        Sim::new(data(), &setup).unwrap()
+    }
+
+    fn command(sim: &Sim, payload: CommandPayload) -> Vec<Command> {
+        vec![Command {
+            tick: sim.tick(),
+            player: P0,
+            payload,
+        }]
+    }
+
+    fn research(sim: &Sim, building: UnitId, tech: TechId) -> Vec<Command> {
+        command(sim, CommandPayload::Research { building, tech })
+    }
+
+    #[test]
+    fn research_pays_queues_and_completes_after_its_time() {
+        let mut sim = sim();
+        sim.step(&research(&sim, TC, LOOM)).unwrap();
+        assert!(sim.rejections().is_empty(), "{:?}", sim.rejections());
+        assert_eq!(sim.stockpile(P0), [1000, 1000, 950, 1000]);
+        assert_eq!(sim.unit(TC).unwrap().queue(), [Production::Tech(LOOM)]);
+        let mut ticks = 1u32;
+        while !sim.has_researched(P0, LOOM) {
+            sim.step(&[]).unwrap();
+            ticks += 1;
+            assert!(ticks < 600);
+        }
+        // Loom takes 25 s at 20 ticks per second.
+        assert!(ticks.abs_diff(500) <= 1, "{ticks}");
+        assert!(sim.unit(TC).unwrap().queue().is_empty());
+        assert!(!sim.has_researched(P1, LOOM));
+    }
+
+    #[test]
+    fn effects_change_only_the_researching_player() {
+        let mut sim = sim();
+        sim.complete_research(P0, LOOM);
+        assert_eq!(
+            sim.unit(UnitId(1)).unwrap().hp,
+            40,
+            "existing villagers gain the hp"
+        );
+        let mine = sim.unit_type(Some(P0), VILLAGER);
+        assert_eq!((mine.hp, mine.armor.melee, mine.armor.pierce), (40, 1, 2));
+        assert_eq!(sim.unit(UnitId(2)).unwrap().hp, 25);
+        assert_eq!(sim.unit_type(Some(P1), VILLAGER).hp, 25);
+        assert_eq!(sim.unit_type(None, VILLAGER).hp, 25);
+    }
+
+    #[test]
+    fn wheelbarrow_raises_capacity_and_speed() {
+        let mut sim = sim();
+        let base = sim.unit_type(Some(P0), VILLAGER).speed.unwrap();
+        sim.complete_research(P0, FEUDAL);
+        sim.complete_research(P0, WHEELBARROW);
+        let villager = sim.unit_type(Some(P0), VILLAGER);
+        assert_eq!(villager.gatherer.as_ref().unwrap().capacity, 13);
+        assert_eq!(villager.speed, Some(base * Fixed::from_ratio(11, 10)));
+    }
+
+    #[test]
+    fn double_bit_axe_speeds_up_woodcutting() {
+        let ticks_to_fill = |axe: bool| {
+            let mut sim = sim();
+            if axe {
+                sim.complete_research(P0, FEUDAL);
+                sim.complete_research(P0, DOUBLE_BIT_AXE);
+            }
+            let gather = CommandPayload::Gather {
+                units: vec![UnitId(1)],
+                target: UnitId(3),
+            };
+            sim.step(&command(&sim, gather)).unwrap();
+            let mut n = 0;
+            while sim
+                .unit(UnitId(1))
+                .unwrap()
+                .carrying
+                .is_none_or(|(_, a)| a < Fixed::from_int(10))
+            {
+                sim.step(&[]).unwrap();
+                n += 1;
+                assert!(n < 2000);
+            }
+            n
+        };
+        let (without, with) = (ticks_to_fill(false), ticks_to_fill(true));
+        assert!(with < without, "{with} < {without}");
+    }
+
+    #[test]
+    fn invalid_research_is_rejected() {
+        let mut sim = sim();
+        let range = UnitId(5);
+        for (building, tech, reason) in [
+            (TC, WHEELBARROW, Rejection::CannotResearch),
+            (TC, FORGING, Rejection::CannotResearch),
+            (range, LOOM, Rejection::CannotResearch),
+            (UnitId(4), LOOM, Rejection::NotOwner(UnitId(4))),
+        ] {
+            sim.step(&research(&sim, building, tech)).unwrap();
+            assert_eq!(sim.rejections(), [Rejected { player: P0, reason }]);
+        }
+        assert_eq!(sim.stockpile(P0), [1000; 4]);
+
+        sim.step(&research(&sim, TC, LOOM)).unwrap();
+        sim.step(&research(&sim, TC, LOOM)).unwrap();
+        assert_eq!(
+            sim.rejections(),
+            [Rejected {
+                player: P0,
+                reason: Rejection::CannotResearch
+            }],
+            "queued"
+        );
+        sim.complete_research(P0, LOOM);
+        sim.step(&research(&sim, TC, LOOM)).unwrap();
+        assert_eq!(
+            sim.rejections(),
+            [Rejected {
+                player: P0,
+                reason: Rejection::CannotResearch
+            }],
+            "researched"
+        );
+
+        sim.stockpiles[0] = [0; 4];
+        sim.complete_research(P0, FEUDAL);
+        sim.step(&research(&sim, TC, WHEELBARROW)).unwrap();
+        assert_eq!(
+            sim.rejections(),
+            [Rejected {
+                player: P0,
+                reason: Rejection::CannotAfford
+            }]
+        );
+    }
+
+    #[test]
+    fn foundations_cannot_research() {
+        let mut sim = sim();
+        let build = CommandPayload::Build {
+            units: vec![UnitId(1)],
+            unit_type: TOWN_CENTER,
+            at: Tile::new(12, 9),
+        };
+        sim.step(&command(&sim, build)).unwrap();
+        let foundation = UnitId(6);
+        assert!(!sim.unit(foundation).unwrap().is_complete());
+        sim.step(&research(&sim, foundation, LOOM)).unwrap();
+        assert_eq!(
+            sim.rejections(),
+            [Rejected {
+                player: P0,
+                reason: Rejection::CannotResearch
+            }]
+        );
+    }
+
+    #[test]
+    fn ages_gate_training_and_building() {
+        let mut sim = sim();
+        let train = CommandPayload::Train {
+            building: UnitId(5),
+            unit_type: ARCHER,
+        };
+        let place = CommandPayload::Build {
+            units: vec![UnitId(1)],
+            unit_type: ARCHERY_RANGE,
+            at: Tile::new(12, 9),
+        };
+        sim.step(&command(&sim, train.clone())).unwrap();
+        assert_eq!(
+            sim.rejections(),
+            [Rejected {
+                player: P0,
+                reason: Rejection::NotResearched
+            }]
+        );
+        sim.step(&command(&sim, place.clone())).unwrap();
+        assert_eq!(
+            sim.rejections(),
+            [Rejected {
+                player: P0,
+                reason: Rejection::NotResearched
+            }]
+        );
+
+        sim.complete_research(P0, FEUDAL);
+        let mut both = command(&sim, train);
+        both.extend(command(&sim, place));
+        sim.step(&both).unwrap();
+        assert!(sim.rejections().is_empty(), "{:?}", sim.rejections());
+    }
+
+    #[test]
+    fn research_changes_checksums() {
+        let (mut a, mut b) = (sim(), sim());
+        assert_ne!(
+            a.step(&research(&a, TC, LOOM)).unwrap(),
+            b.step(&[]).unwrap()
+        );
+        let (mut c, d) = (sim(), sim());
+        c.complete_research(P0, LOOM);
+        assert_ne!(c.checksum(), d.checksum());
+    }
+}

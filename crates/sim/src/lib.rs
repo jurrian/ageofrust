@@ -13,6 +13,7 @@ pub mod grid;
 pub mod map;
 pub mod pathfinding;
 pub mod replay;
+pub mod research;
 pub mod sim;
 pub mod timer;
 pub mod train;
@@ -24,4 +25,4 @@ pub use command::{
 pub use map::Map;
 pub use sim::{GameSetup, SetupError, Sim, StartUnit};
 pub use timer::TimerQueue;
-pub use unit::{Task, Unit, UnitId};
+pub use unit::{Production, Task, Unit, UnitId};

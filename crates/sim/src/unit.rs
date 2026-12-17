@@ -1,7 +1,7 @@
 //! Units: the movable things players own.
 
 use oar_core::{Fixed, Hasher, Phys2, StateHash};
-use oar_data::{ResourceKind, UnitType, UnitTypeId};
+use oar_data::{ResourceKind, TechId, UnitType, UnitTypeId};
 use serde::{Deserialize, Serialize};
 
 use crate::command::PlayerId;
@@ -34,9 +34,18 @@ pub struct Unit {
     pub(crate) task: Task,
     pub(crate) path: Vec<Phys2>,
     /// Unit types waiting to be trained, the front one in training.
-    pub(crate) queue: Vec<UnitTypeId>,
+    pub(crate) queue: Vec<Production>,
     /// Seconds spent training the front of the queue.
     pub(crate) progress: Fixed,
+}
+
+/// Something a building makes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Production {
+    /// Trains a unit.
+    Unit(UnitTypeId),
+    /// Researches a tech.
+    Tech(TechId),
 }
 
 /// What a unit is doing; tasks with a path walk it first.
@@ -102,7 +111,7 @@ impl Unit {
     }
 
     /// Unit types waiting to be trained, the front one in training.
-    pub fn queue(&self) -> &[UnitTypeId] {
+    pub fn queue(&self) -> &[Production] {
         &self.queue
     }
 
@@ -157,11 +166,15 @@ impl StateHash for Unit {
         second.hash_state(h);
         (self.hp, self.cooldown).hash_state(h);
         self.path.hash_state(h);
-        self.queue
+        let queue: Vec<(u8, u16)> = self
+            .queue
             .iter()
-            .map(|t| t.0)
-            .collect::<Vec<u16>>()
-            .hash_state(h);
+            .map(|p| match p {
+                Production::Unit(t) => (0, t.0),
+                Production::Tech(t) => (1, t.0),
+            })
+            .collect();
+        queue.hash_state(h);
         self.progress.hash_state(h);
     }
 }
