@@ -629,7 +629,12 @@ mod tests {
         let villager = data.unit_type(id("villager"));
         assert_eq!(
             villager.build_ids,
-            vec![id("house"), id("barracks"), id("town_center"), id("archery_range")]
+            vec![
+                id("house"),
+                id("barracks"),
+                id("town_center"),
+                id("archery_range")
+            ]
         );
         assert_eq!(villager.cost.as_array(), [50, 0, 0, 0]);
         assert_eq!(villager.pop_cost, 1);

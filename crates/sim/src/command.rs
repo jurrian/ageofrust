@@ -58,6 +58,13 @@ pub enum CommandPayload {
         /// What to train.
         unit_type: UnitTypeId,
     },
+    /// The units chase and hit an enemy unit or building.
+    Attack {
+        /// The attackers.
+        units: Vec<UnitId>,
+        /// The enemy.
+        target: UnitId,
+    },
     /// The units walk to `target`; units that cannot reach it ignore the command.
     Move {
         /// The units to move.
@@ -111,6 +118,8 @@ pub enum Rejection {
     CannotAfford,
     /// The building is unfinished, does not train that type, or its queue is full.
     CannotTrain,
+    /// The unit cannot attack, or the target is no enemy.
+    CannotAttack(UnitId),
 }
 
 impl fmt::Display for Rejection {
@@ -123,6 +132,7 @@ impl fmt::Display for Rejection {
             Rejection::CannotBuildThere => write!(f, "cannot build there"),
             Rejection::CannotAfford => write!(f, "not enough resources"),
             Rejection::CannotTrain => write!(f, "cannot train that now"),
+            Rejection::CannotAttack(_) => write!(f, "cannot attack that"),
         }
     }
 }

@@ -86,7 +86,7 @@ pub struct Sim {
     pub(crate) data: Arc<GameData>,
     tick: Tick,
     rng: Rng,
-    defeated: Vec<bool>,
+    pub(crate) defeated: Vec<bool>,
     /// Resources per player, indexed by [`ResourceKind::index`].
     pub(crate) stockpiles: Vec<[u32; 4]>,
     /// Commands of the last step that the game state did not allow; not part of the checksum.
@@ -330,6 +330,7 @@ impl Sim {
                     }
                 }
             }
+            CommandPayload::Attack { units, target } => self.order_attack(player, units, *target),
             CommandPayload::Train {
                 building,
                 unit_type,
@@ -371,7 +372,11 @@ impl Sim {
     /// Advances every unit by one tick, in ID order, then removes exhausted sites.
     fn update_units(&mut self) {
         for i in 0..self.units.len() {
-            if self.units[i].path.is_empty() {
+            let unit = &mut self.units[i];
+            unit.cooldown = unit.cooldown.saturating_sub(1);
+            if let Task::Attack { target } = unit.task {
+                self.fight(i, target);
+            } else if unit.path.is_empty() {
                 self.act(i);
             } else {
                 self.walk(i);
@@ -383,6 +388,7 @@ impl Sim {
             }
         }
         self.remove_exhausted_sites();
+        self.remove_dead();
     }
 
     /// Acts on unit `i`'s task once it has arrived where the task needs it.
@@ -394,13 +400,23 @@ impl Sim {
                 Some(j) => self.gather_from(i, j),
                 None => self.units[i].task = Task::Idle,
             },
-            Task::Deliver { site } => self.deposit(i, site),
+            Task::Deliver { site, dropsite } => {
+                if self.index_of(dropsite).is_some() {
+                    self.deposit(i, site);
+                } else {
+                    let (kind, _) = self.units[i]
+                        .carrying
+                        .expect("delivering units carry resources");
+                    self.go_deliver(i, site, kind);
+                }
+            }
             Task::Build { site } => self.construct(i, site),
+            Task::Attack { .. } => unreachable!("attackers fight instead"),
         }
     }
 
     /// Moves a unit one tick along its path.
-    fn walk(&mut self, i: usize) {
+    pub(crate) fn walk(&mut self, i: usize) {
         let ticks = Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
         let unit = &mut self.units[i];
         if let (Some(&next), Some(speed)) =

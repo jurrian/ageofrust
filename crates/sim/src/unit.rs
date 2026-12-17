@@ -25,6 +25,10 @@ pub struct Unit {
     pub supply_left: Option<u32>,
     /// Resource a gatherer carries.
     pub carrying: Option<(ResourceKind, Fixed)>,
+    /// Hit points left; the unit is removed at 0.
+    pub hp: u32,
+    /// Ticks until it can hit again.
+    pub(crate) cooldown: u32,
     /// Seconds of construction done on a foundation; `None` once complete.
     pub construction: Option<Fixed>,
     pub(crate) task: Task,
@@ -51,6 +55,13 @@ pub enum Task {
     Deliver {
         /// The site to return to.
         site: UnitId,
+        /// Where the resources go.
+        dropsite: UnitId,
+    },
+    /// Chasing and hitting an enemy.
+    Attack {
+        /// The enemy.
+        target: UnitId,
     },
     /// Walking to or constructing a foundation.
     Build {
@@ -75,6 +86,8 @@ impl Unit {
             pos,
             supply_left: data.unit_type(unit_type).supply.map(|s| s.amount),
             carrying: None,
+            hp: data.unit_type(unit_type).hp,
+            cooldown: 0,
             construction: None,
             task: Task::Idle,
             path: Vec::new(),
@@ -131,15 +144,18 @@ impl StateHash for Unit {
         self.carrying
             .map(|(k, a)| (k.index() as u8, a))
             .hash_state(h);
-        let (tag, site) = match self.task {
-            Task::Idle => (0u8, None),
-            Task::Move => (1, None),
-            Task::Gather { site } => (2, Some(site)),
-            Task::Deliver { site } => (3, Some(site)),
-            Task::Build { site } => (4, Some(site)),
+        let (tag, first, second) = match self.task {
+            Task::Idle => (0u8, None, None),
+            Task::Move => (1, None, None),
+            Task::Gather { site } => (2, Some(site), None),
+            Task::Deliver { site, dropsite } => (3, Some(site), Some(dropsite)),
+            Task::Build { site } => (4, Some(site), None),
+            Task::Attack { target } => (5, Some(target), None),
         };
         tag.hash_state(h);
-        site.hash_state(h);
+        first.hash_state(h);
+        second.hash_state(h);
+        (self.hp, self.cooldown).hash_state(h);
         self.path.hash_state(h);
         self.queue
             .iter()

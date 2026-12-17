@@ -1,0 +1,465 @@
+//! Combat: units attack, take damage and die; players without units are defeated.
+//!
+//! An attacker walks toward its target until the gap between them is within
+//! its range, then hits whenever its reload has passed. Hits are instant and
+//! deal `max(1, damage - armor)`. Units at 0 hp are removed at the end of the
+//! tick; a player left without units is defeated.
+
+use oar_core::{Fixed, Phys2};
+
+use crate::command::{PlayerId, Rejected, Rejection, TICKS_PER_SECOND};
+use crate::pathfinding::find_path;
+use crate::sim::Sim;
+use crate::unit::{Task, UnitId};
+
+/// Slack added to every range, in tiles, so attackers standing on a tile next
+/// to their target (diagonally too) are in reach.
+fn contact() -> Fixed {
+    Fixed::from_ratio(3, 4)
+}
+
+impl Sim {
+    /// Applies an attack command.
+    pub(crate) fn order_attack(&mut self, player: PlayerId, units: &[UnitId], target: UnitId) {
+        let Some(t) = self.unit(target) else {
+            self.rejections.push(Rejected {
+                player,
+                reason: Rejection::UnknownUnit(target),
+            });
+            return;
+        };
+        if t.owner.is_none_or(|o| o == player) {
+            self.rejections.push(Rejected {
+                player,
+                reason: Rejection::CannotAttack(target),
+            });
+            return;
+        }
+        for &id in units {
+            let Some(i) = self.owned(player, id) else {
+                continue;
+            };
+            if self
+                .data
+                .unit_type(self.units[i].unit_type)
+                .attack
+                .is_none()
+            {
+                self.rejections.push(Rejected {
+                    player,
+                    reason: Rejection::CannotAttack(id),
+                });
+                continue;
+            }
+            self.units[i].task = Task::Attack { target };
+            self.units[i].path.clear();
+        }
+    }
+
+    /// One tick of unit `i` chasing or hitting `target`.
+    pub(crate) fn fight(&mut self, i: usize, target: UnitId) {
+        let Some(j) = self.index_of(target).filter(|&j| self.units[j].hp > 0) else {
+            self.idle(i);
+            return;
+        };
+        let attack = self
+            .data
+            .unit_type(self.units[i].unit_type)
+            .attack
+            .expect("attackers have an attack");
+        if self.gap(i, j) <= attack.range + contact() {
+            self.units[i].path.clear();
+            if self.units[i].cooldown == 0 {
+                self.hit(i, j);
+            }
+            return;
+        }
+
+        let target_pos = self.units[j].pos;
+        let building = self
+            .data
+            .unit_type(self.units[j].unit_type)
+            .footprint
+            .is_some();
+        // Buildings stay put; units are re-pathed once they move a tile from the path's end.
+        let stale = match self.units[i].path.last() {
+            None => true,
+            Some(&end) => !building && (end - target_pos).length() > Fixed::from_int(1),
+        };
+        if stale {
+            let from = self.units[i].pos;
+            let path = if building {
+                self.path_next_to_unit(from, target)
+            } else {
+                find_path(&self.grid(), from, target_pos)
+            };
+            match path {
+                Some(path) if !path.is_empty() => self.units[i].path = path,
+                _ => {
+                    self.idle(i);
+                    return;
+                }
+            }
+        }
+        self.walk(i);
+    }
+
+    /// Unit `i` hits unit `j` and starts reloading.
+    fn hit(&mut self, i: usize, j: usize) {
+        let attack = self
+            .data
+            .unit_type(self.units[i].unit_type)
+            .attack
+            .expect("attackers have an attack");
+        let armor = self
+            .data
+            .unit_type(self.units[j].unit_type)
+            .armor
+            .against(attack.kind);
+        let damage = attack.damage.saturating_sub(armor).max(1);
+        self.units[j].hp = self.units[j].hp.saturating_sub(damage);
+        let ticks = attack.reload
+            * Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
+        let whole = (ticks.raw() + (1 << Fixed::FRAC_BITS) - 1) >> Fixed::FRAC_BITS;
+        self.units[i].cooldown = u32::try_from(whole).expect("reload fits u32 ticks");
+    }
+
+    /// Gap between unit `i`'s edge and unit `j`'s edge or footprint, in tiles.
+    fn gap(&self, i: usize, j: usize) -> Fixed {
+        let (a, b) = (&self.units[i], &self.units[j]);
+        let radius = self.data.unit_type(a.unit_type).radius;
+        let target = self.data.unit_type(b.unit_type);
+        match target.footprint {
+            Some(size) => {
+                let anchor = b.pos.tile();
+                let clamp = |v: Fixed, lo: i32| {
+                    v.max(Fixed::from_int(lo))
+                        .min(Fixed::from_int(lo + i32::from(size)))
+                };
+                let nearest = Phys2::new(clamp(a.pos.ne, anchor.ne), clamp(a.pos.se, anchor.se));
+                (a.pos - nearest).length() - radius
+            }
+            None => (a.pos - b.pos).length() - radius - target.radius,
+        }
+    }
+
+    fn idle(&mut self, i: usize) {
+        self.units[i].task = Task::Idle;
+        self.units[i].path.clear();
+    }
+
+    /// Removes units at 0 hp and defeats players left without units.
+    pub(crate) fn remove_dead(&mut self) {
+        let before = self.units.len();
+        self.units.retain(|u| u.hp > 0);
+        if self.units.len() == before {
+            return;
+        }
+        self.rebuild_blocked();
+        for i in 0..self.units.len() {
+            if let Task::Attack { target } = self.units[i].task
+                && self.index_of(target).is_none()
+            {
+                self.idle(i);
+            }
+        }
+        for p in 0..self.defeated.len() {
+            let alive = self
+                .units
+                .iter()
+                .any(|u| u.owner.is_some_and(|o| usize::from(o.0) == p));
+            if !alive {
+                self.defeated[p] = true;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use oar_core::Tile;
+    use oar_data::{GameData, TerrainId, UnitTypeId};
+
+    use crate::command::{Command, CommandPayload, PlayerId, Rejected, Rejection};
+    use crate::map::Map;
+    use crate::sim::{GameSetup, Sim, StartUnit};
+    use crate::unit::{Task, UnitId};
+
+    const VILLAGER: UnitTypeId = UnitTypeId(0);
+    const MILITIA: UnitTypeId = UnitTypeId(1);
+    const SCOUT: UnitTypeId = UnitTypeId(2);
+    const TREE: UnitTypeId = UnitTypeId(3);
+    const TOWN_CENTER: UnitTypeId = UnitTypeId(7);
+    const HOUSE: UnitTypeId = UnitTypeId(8);
+    const ARCHER: UnitTypeId = UnitTypeId(10);
+    const P0: PlayerId = PlayerId(0);
+    const P1: PlayerId = PlayerId(1);
+
+    fn data_with(hp: &[(UnitTypeId, u32)]) -> Arc<GameData> {
+        let mut data = GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap();
+        for &(t, h) in hp {
+            data.unit_types[usize::from(t.0)].hp = h;
+        }
+        Arc::new(data)
+    }
+
+    fn unit(owner: Option<PlayerId>, unit_type: UnitTypeId, ne: i32, se: i32) -> StartUnit {
+        StartUnit {
+            owner,
+            unit_type,
+            pos: Tile::new(ne, se).center(),
+        }
+    }
+
+    fn sim_of(data: Arc<GameData>, units: Vec<StartUnit>) -> Sim {
+        let setup = GameSetup {
+            seed: 11,
+            players: 2,
+            resources: [0; 4],
+            map: Map::new(20, 20, TerrainId(0)),
+            units,
+        };
+        Sim::new(data, &setup).unwrap()
+    }
+
+    fn sim(units: Vec<StartUnit>) -> Sim {
+        sim_of(data_with(&[]), units)
+    }
+
+    fn order(sim: &Sim, player: PlayerId, payload: CommandPayload) -> Vec<Command> {
+        vec![Command {
+            tick: sim.tick(),
+            player,
+            payload,
+        }]
+    }
+
+    fn attack(sim: &Sim, units: &[u32], target: u32) -> Vec<Command> {
+        let units = units.iter().map(|&u| UnitId(u)).collect();
+        order(
+            sim,
+            P0,
+            CommandPayload::Attack {
+                units,
+                target: UnitId(target),
+            },
+        )
+    }
+
+    fn hp(sim: &Sim, id: u32) -> Option<u32> {
+        sim.unit(UnitId(id)).map(|u| u.hp)
+    }
+
+    #[test]
+    fn melee_hits_every_reload_until_the_target_dies() {
+        let mut sim = sim(vec![
+            unit(Some(P0), MILITIA, 5, 5),
+            unit(Some(P1), VILLAGER, 6, 5),
+        ]);
+        let mut hits = Vec::new();
+        let mut last = hp(&sim, 1).unwrap();
+        sim.step(&attack(&sim, &[0], 1)).unwrap();
+        for tick in 0..400u32 {
+            if tick > 0 {
+                sim.step(&[]).unwrap();
+            }
+            match hp(&sim, 1) {
+                Some(now) if now < last => {
+                    assert_eq!(last - now, 4, "militia deals 4 against no melee armor");
+                    hits.push(tick);
+                    last = now;
+                }
+                Some(_) => {}
+                None => {
+                    hits.push(tick);
+                    break;
+                }
+            }
+        }
+        // 25 hp at 4 per hit: 7 hits, one every 40 ticks starting at once.
+        assert_eq!(hits, vec![0, 40, 80, 120, 160, 200, 240]);
+        assert_eq!(sim.unit(UnitId(0)).unwrap().task(), Task::Idle);
+    }
+
+    #[test]
+    fn archers_hit_from_range_without_walking() {
+        let mut sim = sim(vec![
+            unit(Some(P0), ARCHER, 5, 5),
+            unit(Some(P1), MILITIA, 8, 5),
+        ]);
+        let start = sim.unit(UnitId(0)).unwrap().pos;
+        sim.step(&attack(&sim, &[0], 1)).unwrap();
+        assert_eq!(hp(&sim, 1), Some(40 - 3), "4 pierce against 1 pierce armor");
+        assert_eq!(sim.unit(UnitId(0)).unwrap().pos, start);
+    }
+
+    #[test]
+    fn every_hit_deals_at_least_one_damage() {
+        let mut sim = sim(vec![
+            unit(Some(P0), VILLAGER, 6, 9),
+            unit(Some(P1), TOWN_CENTER, 8, 8),
+        ]);
+        sim.step(&attack(&sim, &[0], 1)).unwrap();
+        let mut seen = vec![hp(&sim, 1).unwrap()];
+        for _ in 0..200 {
+            sim.step(&[]).unwrap();
+            let now = hp(&sim, 1).unwrap();
+            if now != *seen.last().unwrap() {
+                seen.push(now);
+            }
+        }
+        assert!(seen.len() >= 3, "{seen:?}");
+        assert!(
+            seen.windows(2).all(|w| w[0] - w[1] == 1),
+            "3 melee against 3 armor: {seen:?}"
+        );
+    }
+
+    #[test]
+    fn chasers_follow_a_moving_target() {
+        let mut sim = sim(vec![
+            unit(Some(P0), SCOUT, 2, 5),
+            unit(Some(P1), VILLAGER, 6, 5),
+        ]);
+        let flee = order(
+            &sim,
+            P1,
+            CommandPayload::Move {
+                units: vec![UnitId(1)],
+                target: Tile::new(18, 15).center(),
+            },
+        );
+        let mut both = attack(&sim, &[0], 1);
+        both.extend(flee);
+        sim.step(&both).unwrap();
+        for _ in 0..300 {
+            sim.step(&[]).unwrap();
+        }
+        assert!(
+            hp(&sim, 1).is_none_or(|h| h < 25),
+            "the faster scout caught up"
+        );
+    }
+
+    #[test]
+    fn invalid_attacks_are_rejected() {
+        let mut sim = sim(vec![
+            unit(Some(P0), MILITIA, 5, 5),
+            unit(None, TREE, 6, 5),
+            unit(Some(P0), VILLAGER, 5, 6),
+            unit(Some(P0), TOWN_CENTER, 10, 10),
+            unit(Some(P1), VILLAGER, 15, 15),
+        ]);
+        for (units, target, reason) in [
+            (vec![0], 1, Rejection::CannotAttack(UnitId(1))),
+            (vec![0], 2, Rejection::CannotAttack(UnitId(2))),
+            (vec![3], 4, Rejection::CannotAttack(UnitId(3))),
+            (vec![0], 9, Rejection::UnknownUnit(UnitId(9))),
+        ] {
+            sim.step(&attack(&sim, &units, target)).unwrap();
+            assert_eq!(sim.rejections(), [Rejected { player: P0, reason }]);
+        }
+        assert_eq!(sim.unit(UnitId(0)).unwrap().task(), Task::Idle);
+    }
+
+    #[test]
+    fn attackers_of_a_dead_target_go_idle() {
+        let mut sim = sim(vec![
+            unit(Some(P0), MILITIA, 5, 5),
+            unit(Some(P0), MILITIA, 7, 5),
+            unit(Some(P1), VILLAGER, 6, 5),
+            unit(Some(P1), VILLAGER, 18, 18),
+        ]);
+        sim.step(&attack(&sim, &[0, 1], 2)).unwrap();
+        for _ in 0..200 {
+            sim.step(&[]).unwrap();
+        }
+        assert!(sim.unit(UnitId(2)).is_none());
+        for a in [0, 1] {
+            assert_eq!(sim.unit(UnitId(a)).unwrap().task(), Task::Idle);
+        }
+    }
+
+    #[test]
+    fn builders_of_a_destroyed_foundation_go_idle() {
+        let mut sim = sim_of(
+            data_with(&[(HOUSE, 5)]),
+            vec![
+                unit(Some(P0), MILITIA, 5, 5),
+                unit(Some(P1), VILLAGER, 5, 8),
+            ],
+        );
+        sim.stockpiles[1] = [100; 4];
+        let build = CommandPayload::Build {
+            units: vec![UnitId(1)],
+            unit_type: HOUSE,
+            at: Tile::new(6, 6),
+        };
+        sim.step(&order(&sim, P1, build)).unwrap();
+        sim.step(&attack(&sim, &[0], 2)).unwrap();
+        for _ in 0..100 {
+            sim.step(&[]).unwrap();
+        }
+        assert!(sim.unit(UnitId(2)).is_none(), "5 hp at 4 per hit: two hits");
+        assert_eq!(sim.unit(UnitId(1)).unwrap().task(), Task::Idle);
+    }
+
+    #[test]
+    fn deliveries_to_a_destroyed_dropsite_do_not_count() {
+        let mut sim = sim_of(
+            data_with(&[(TOWN_CENTER, 1)]),
+            vec![
+                unit(Some(P1), VILLAGER, 3, 3),
+                unit(None, TREE, 4, 3),
+                unit(Some(P1), TOWN_CENTER, 10, 2),
+                unit(Some(P0), MILITIA, 9, 7),
+            ],
+        );
+        let gather = CommandPayload::Gather {
+            units: vec![UnitId(0)],
+            target: UnitId(1),
+        };
+        sim.step(&order(&sim, P1, gather)).unwrap();
+        while !matches!(sim.unit(UnitId(0)).unwrap().task(), Task::Deliver { .. }) {
+            sim.step(&[]).unwrap();
+        }
+        sim.step(&attack(&sim, &[3], 2)).unwrap();
+        for _ in 0..400 {
+            sim.step(&[]).unwrap();
+        }
+        assert!(sim.unit(UnitId(2)).is_none());
+        let villager = sim.unit(UnitId(0)).unwrap();
+        assert_eq!(villager.task(), Task::Idle, "no dropsite left");
+        assert!(villager.carrying.is_some());
+        assert_eq!(sim.stockpile(P1), [0; 4]);
+    }
+
+    #[test]
+    fn losing_the_last_unit_defeats_the_player() {
+        let mut sim = sim(vec![
+            unit(Some(P0), MILITIA, 5, 5),
+            unit(Some(P1), VILLAGER, 6, 5),
+        ]);
+        sim.step(&attack(&sim, &[0], 1)).unwrap();
+        while sim.unit(UnitId(1)).is_some() {
+            assert!(!sim.is_defeated(P1));
+            sim.step(&[]).unwrap();
+        }
+        assert!(sim.is_defeated(P1));
+        assert!(!sim.is_defeated(P0));
+    }
+
+    #[test]
+    fn combat_changes_checksums() {
+        let units = || {
+            vec![
+                unit(Some(P0), MILITIA, 5, 5),
+                unit(Some(P1), VILLAGER, 6, 5),
+            ]
+        };
+        let (mut a, mut b) = (sim(units()), sim(units()));
+        assert_ne!(a.step(&attack(&a, &[0], 1)).unwrap(), b.step(&[]).unwrap());
+    }
+}

@@ -108,7 +108,7 @@ impl Sim {
     }
 
     /// Sends unit `i` to the nearest reachable own dropsite for `kind`; idles it if there is none.
-    fn go_deliver(&mut self, i: usize, site: UnitId, kind: ResourceKind) {
+    pub(crate) fn go_deliver(&mut self, i: usize, site: UnitId, kind: ResourceKind) {
         let owner = self.units[i].owner;
         let from = self.units[i].pos;
         let mut dropsites: Vec<(Fixed, UnitId)> = self
@@ -124,7 +124,7 @@ impl Sim {
         dropsites.sort();
         for (_, dropsite) in dropsites {
             if let Some(path) = self.path_next_to_unit(from, dropsite) {
-                self.units[i].task = Task::Deliver { site };
+                self.units[i].task = Task::Deliver { site, dropsite };
                 self.units[i].path = path;
                 return;
             }
@@ -352,7 +352,11 @@ mod tests {
             assert!(
                 matches!(
                     sim.unit(UnitId(v)).unwrap().task(),
-                    Task::Gather { site: UnitId(3) } | Task::Deliver { site: UnitId(3) }
+                    Task::Gather { site: UnitId(3) }
+                        | Task::Deliver {
+                            site: UnitId(3),
+                            ..
+                        }
                 ),
                 "villager {v}: {:?}",
                 sim.unit(UnitId(v)).unwrap().task()
