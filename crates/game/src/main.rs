@@ -59,7 +59,8 @@ fn main() -> AppExit {
         mode: options.mode.clone().unwrap_or(Mode::Offline),
         name: options.name.clone(),
     })
-    .add_systems(Startup, spawn_camera);
+    .add_systems(Startup, spawn_camera)
+    .add_systems(Update, present_by_focus);
     let initial = if options.mode.is_some() {
         AppState::Playing
     } else {
@@ -181,6 +182,22 @@ fn end_game(mut commands: Commands, game: Res<Game>, mut status: ResMut<menu::Me
     commands.remove_resource::<Game>();
     commands.remove_resource::<TerrainMaterials>();
     commands.remove_resource::<minimap::MinimapImage>();
+}
+
+/// Waits for vsync only while the window has focus. A hidden window under
+/// vsync can stall each frame for a second, which would slow the game and,
+/// in lockstep, every other player; unfocused, winit caps updates at 60 Hz.
+fn present_by_focus(mut windows: Query<&mut Window>) {
+    for mut window in &mut windows {
+        let mode = if window.focused {
+            bevy::window::PresentMode::AutoVsync
+        } else {
+            bevy::window::PresentMode::AutoNoVsync
+        };
+        if window.present_mode != mode {
+            window.present_mode = mode;
+        }
+    }
 }
 
 fn spawn_camera(mut commands: Commands) {
@@ -840,6 +857,31 @@ mod tests {
         assert_eq!(state(&app), AppState::Menu);
         assert!(app.world().get_resource::<Game>().is_none());
         assert!(!app.world().resource::<MenuStatus>().0.is_empty());
+    }
+
+    #[test]
+    fn hidden_windows_do_not_wait_for_vsync() {
+        use bevy::window::PresentMode;
+        let mut app = App::new();
+        app.add_systems(Update, super::present_by_focus);
+        let window = app
+            .world_mut()
+            .spawn(Window {
+                focused: false,
+                ..default()
+            })
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<Window>(window).unwrap().present_mode,
+            PresentMode::AutoNoVsync
+        );
+        app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
+        app.update();
+        assert_eq!(
+            app.world().get::<Window>(window).unwrap().present_mode,
+            PresentMode::AutoVsync
+        );
     }
 
     #[test]
