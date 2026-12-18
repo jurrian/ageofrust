@@ -568,3 +568,49 @@ fn unit_sounds_export_per_civilisation() {
     assert!(opus > 0, "music is Opus");
     std::fs::remove_dir_all(&out).unwrap();
 }
+
+/// Attacker, target and damage per hit, from DE's `.dat` with the spec formula.
+const MATCHUPS: [(&str, &str, u32); 6] = [
+    ("militia", "militia", 4),
+    ("archer", "spearman", 7),
+    ("spearman", "knight", 16),
+    ("militia", "house", 6),
+    ("archer", "battering_ram", 1),
+    ("scout_cavalry", "monk", 9),
+];
+
+#[test]
+fn de_matchups_follow_the_formula() {
+    let Some(game) = game() else { return };
+    let data = converted(&game);
+    let unit = |name: &str| {
+        let id = data.unit_type_id(name).unwrap_or_else(|| {
+            let near: Vec<_> = data
+                .unit_types
+                .iter()
+                .map(|u| u.name.as_str())
+                .filter(|n| n.contains(name.split('_').next().unwrap()))
+                .collect();
+            panic!("no unit {name:?}; near: {near:?}")
+        });
+        data.unit_type(id)
+    };
+    let mut wrong = Vec::new();
+    for (attacker, target, expected) in MATCHUPS {
+        let (a, t) = (unit(attacker), unit(target));
+        let attack = a.attack.as_ref().expect("attacker attacks");
+        let got = oar_sim::damage(&data, attack, t);
+        eprintln!("{attacker} -> {target}: {got} (expected {expected})");
+        if got != expected {
+            wrong.push(format!(
+                "{attacker} -> {target}: {got}, expected {expected}\n  attack {:?}\n  armor {:?} default {}",
+                attack.hits, t.armor, t.default_armor
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+#[ignore = "unconfirmed in DE: measure in the scenario editor (spec table)"]
+fn de_measured_matchups() {}
