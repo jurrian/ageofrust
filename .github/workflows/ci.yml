@@ -19,6 +19,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -31,6 +33,15 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Saved-game fixtures stay unchanged
+        if: matrix.os == 'ubuntu-latest' && github.ref != 'refs/heads/main'
+        shell: bash
+        run: |
+          changed=$(git diff --name-only --no-renames --diff-filter=MD origin/main...HEAD -- crates/sim/tests/saves)
+          if [ -n "$changed" ]; then
+            echo "::error::Saved-game fixtures were changed or deleted, which breaks old saves. That needs a MAJOR version and the user's approval: $changed"
+            exit 1
+          fi
       - name: Test
         run: cargo test --workspace
       - name: Simulation benchmark
