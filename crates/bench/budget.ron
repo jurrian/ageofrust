@@ -1,0 +1,9 @@
+// The most the heavy eight-player battle may cost on a CI runner, in
+// milliseconds. A developer machine (Ryzen 9 8940HX) measures about
+// tick_avg 0.35, tick_p99 1.9 and ai_avg 0.13: the margins absorb slow
+// runners and still catch any real regression.
+(
+    tick_avg_ms: Some(3.0),
+    tick_p99_ms: Some(15.0),
+    ai_avg_ms: Some(1.5),
+)
