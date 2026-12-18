@@ -505,6 +505,25 @@ pub fn action_buttons(
             unlocked: sim.meets_requirements(player, id),
         });
     }
+    // A farm that ran dry can be filled again for its price.
+    for unit in selected.iter().filter_map(|&id| sim.unit(id)) {
+        let t = sim.type_of(unit);
+        if unit.owner == Some(player)
+            && unit.is_complete()
+            && unit.supply_left == Some(0)
+            && t.supply.is_some()
+        {
+            let cost = sim.unit_type(Some(player), unit.unit_type).cost;
+            buttons.push(ActionButton {
+                kind: ActionKind::Reseed(unit.id),
+                name: t.name.clone(),
+                key: String::new(),
+                cost: cost_text(&cost),
+                affordable: affordable(&cost),
+                unlocked: true,
+            });
+        }
+    }
     for (n, (building, tech)) in research_options(sim, player, selected)
         .into_iter()
         .take(9)
@@ -799,7 +818,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::sync::Arc;
 
-    use oar_data::GameData;
+    use oar_data::{Cost, GameData};
     use oar_sim::{Command, CommandPayload, Sim, UnitId};
 
     use super::{
@@ -1169,6 +1188,55 @@ mod tests {
         assert_eq!(page_of(&few, 0), few);
         assert_eq!(page_of(&few, 7), few, "no page to turn to");
         assert!(page_of(&[], 3).is_empty());
+    }
+
+    /// The sandbox with a bush of the local player that has no food left,
+    /// priced 60 wood, standing in for an emptied farm: its unit's id.
+    fn sim_with_an_emptied_farm() -> (Sim, UnitId) {
+        let mut data = GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap();
+        let bush = data.unit_type_id("berry_bush").unwrap();
+        let t = &mut data.unit_types[usize::from(bush.0)];
+        t.supply.as_mut().unwrap().amount = 0;
+        t.cost = Cost {
+            food: 0,
+            wood: 60,
+            gold: 0,
+            stone: 0,
+        };
+        let data = Arc::new(data);
+        let mut setup = sandbox::setup(&data);
+        let first_new = setup.units.len();
+        setup.units.push(oar_sim::StartUnit {
+            owner: Some(sandbox::LOCAL_PLAYER),
+            unit_type: bush,
+            pos: oar_core::Tile::new(12, 12).center(),
+        });
+        let sim = Sim::new(data, &setup).unwrap();
+        let farm = sim.units()[first_new].id;
+        (sim, farm)
+    }
+
+    #[test]
+    fn an_emptied_farm_offers_a_button_to_reseed_it() {
+        let (sim, farm) = sim_with_an_emptied_farm();
+        let buttons = action_buttons(&sim, sandbox::LOCAL_PLAYER, &[farm].into());
+        let reseed = buttons
+            .iter()
+            .find(|b| b.kind == ActionKind::Reseed(farm))
+            .expect("a reseed button");
+        assert_eq!(reseed.name, "berry_bush");
+        assert_eq!(reseed.cost, "60 wood");
+        assert!(reseed.affordable, "the player has the wood");
+        // A farm with food left offers nothing.
+        let full = sim.units().iter().find(|u| {
+            u.supply_left.is_some_and(|n| n > 0) && u.owner == Some(sandbox::LOCAL_PLAYER)
+        });
+        assert!(
+            full.is_none()
+                || !action_buttons(&sim, sandbox::LOCAL_PLAYER, &[full.unwrap().id].into())
+                    .iter()
+                    .any(|b| matches!(b.kind, ActionKind::Reseed(_)))
+        );
     }
 
     #[test]

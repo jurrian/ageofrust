@@ -28,8 +28,12 @@ pub fn label(b: &ActionButton) -> String {
     if matches!(b.kind, ActionKind::NextPage) {
         return "Next page".into();
     }
+    let reseed = matches!(b.kind, ActionKind::Reseed(_));
     let mut name = b.name.replace('_', " ");
-    if let Some(first) = name.get(..1) {
+    if reseed {
+        name = format!("Reseed {name}");
+    }
+    if let Some(first) = name.get(..1).filter(|_| !reseed) {
         name = first.to_uppercase() + &name[1..];
     }
     let key = if b.key.is_empty() {

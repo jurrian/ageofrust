@@ -453,6 +453,8 @@ pub enum ActionKind {
     Research(UnitId, TechId),
     /// Show the next page of the buttons.
     NextPage,
+    /// Pay to fill this emptied farm again.
+    Reseed(UnitId),
 }
 
 /// What carrying out an action does.
@@ -496,6 +498,7 @@ pub fn outcome(sim: &Sim, selected: &BTreeSet<UnitId>, kind: ActionKind) -> Outc
             Outcome::Send(vec![CommandPayload::Research { building, tech }])
         }
         ActionKind::NextPage => Outcome::NextPage,
+        ActionKind::Reseed(farm) => Outcome::Send(vec![CommandPayload::Reseed { farm }]),
     }
 }
 
@@ -596,6 +599,16 @@ mod tests {
 
     fn one(sim: &Sim, name: &str) -> BTreeSet<UnitId> {
         [own(sim, name)].into()
+    }
+
+    #[test]
+    fn a_reseed_action_sends_the_reseed_command() {
+        let sim = sim();
+        let farm = UnitId(0);
+        assert_eq!(
+            outcome(&sim, &BTreeSet::new(), ActionKind::Reseed(farm)),
+            Outcome::Send(vec![CommandPayload::Reseed { farm }])
+        );
     }
 
     #[test]
