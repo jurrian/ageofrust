@@ -65,6 +65,7 @@ Run each scenario in DE's scenario editor (one player, or two for enemy cases), 
 - [ ] **Collide & Correcting:** what is the option's default in a new scenario and in a random map game? Run "Overlap at start" and "Crowd at one point" with it on and off.
 - [ ] **Attacking while overlapping an ally:** an archer pressed into its own crowd next to an enemy in range. Does it hold fire until it no longer overlaps an ally?
 - [ ] **Spacing by unit size:** for one small (villager), one medium (militia) and one large unit (a cavalry or siege unit), the closest centre distance two of them reach.
+- [ ] The scenarios above are automated by `tools/de-measure/collision_test.xs` (instructions in `tools/de-measure/README.md`); read its `.xsdat` results with `tools/de-measure/read_results.py`. Two scenarios are not in the script yet: "Spacing by unit size" for a large unit (mangonel) and boar.
 - [ ] Commit the measurements doc. If a scenario cannot be run, write it down as still to measure, with the reason. On the issue, say what was measured and what is still open.
 
 ## Task 2: Converter keeps the collision fields
