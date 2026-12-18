@@ -12,6 +12,7 @@
 
 pub mod compat;
 pub mod schema;
+mod sim;
 
 use std::fmt;
 

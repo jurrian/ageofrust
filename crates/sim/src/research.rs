@@ -90,21 +90,14 @@ impl Sim {
     /// Marks a tech researched and applies its effects to the player's unit types.
     pub(crate) fn complete_research(&mut self, player: PlayerId, tech: TechId) {
         let p = usize::from(player.0);
-        self.players[p].researched[usize::from(tech.0)] = true;
         let data = self.data.clone();
-        for effect in &data.tech(tech).effects {
-            for &id in &effect.unit_ids {
-                let t = &mut self.players[p].types[usize::from(id.0)];
-                let before = t.hp;
-                effect.apply(t);
-                let gained = t.hp.saturating_sub(before);
-                for u in self
-                    .units
-                    .iter_mut()
-                    .filter(|u| u.owner == Some(player) && u.unit_type == id)
-                {
-                    u.hp += gained;
-                }
+        for (id, gained) in self.players[p].apply_tech(&data, tech) {
+            for u in self
+                .units
+                .iter_mut()
+                .filter(|u| u.owner == Some(player) && u.unit_type == id)
+            {
+                u.hp += gained;
             }
         }
     }

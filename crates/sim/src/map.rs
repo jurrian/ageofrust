@@ -22,6 +22,21 @@ impl Map {
         }
     }
 
+    /// A map from row-major tiles; `tiles` must hold `width * height` entries.
+    pub(crate) fn from_tiles(width: u16, height: u16, tiles: Vec<TerrainId>) -> Map {
+        debug_assert_eq!(tiles.len(), usize::from(width) * usize::from(height));
+        Map {
+            width,
+            height,
+            tiles,
+        }
+    }
+
+    /// The terrain of every tile, row-major.
+    pub(crate) fn tiles(&self) -> &[TerrainId] {
+        &self.tiles
+    }
+
     /// Size along the NE axis.
     pub fn width(&self) -> u16 {
         self.width
