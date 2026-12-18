@@ -42,6 +42,18 @@ pub fn role(moving: bool, working: bool) -> Role {
     }
 }
 
+/// What a unit is shown doing, given whether it is a building. A building
+/// always shows its standing graphic: its attack graphic is only an overlay
+/// of the arrows and fire, so showing it alone makes the building vanish
+/// whenever it shoots.
+pub fn role_of(building: bool, moving: bool, working: bool) -> Role {
+    if building {
+        Role::Idle
+    } else {
+        role(moving, working)
+    }
+}
+
 /// The graphic a unit shows in `role` while doing `job`, carrying a load or
 /// not; missing job graphics fall back to the unit's own, and those to idle.
 pub fn graphic_for<'a>(
@@ -173,7 +185,7 @@ pub fn parts(
     layers
 }
 
-fn load_png(path: &Path) -> Option<Image> {
+pub fn load_png(path: &Path) -> Option<Image> {
     let bytes = std::fs::read(path).ok()?;
     Image::from_buffer(
         &bytes,
@@ -312,7 +324,7 @@ mod tests {
 
     use super::{
         PLAYER_RGB, Role, SheetCache, corpse_alpha, death_frame, facing, frame_index, graphic_for,
-        parts, role, tint,
+        parts, role, role_of, tint,
     };
 
     fn graphic(
@@ -486,6 +498,20 @@ mod tests {
             vec![("back".to_string(), 0, 0)],
             "annexes only when idle"
         );
+    }
+
+    #[test]
+    fn a_building_that_attacks_keeps_its_standing_graphic() {
+        assert_eq!(
+            role_of(true, false, true),
+            Role::Idle,
+            "a town centre shooting"
+        );
+        assert_eq!(role_of(true, false, false), Role::Idle);
+        // Units still show what they do.
+        assert_eq!(role_of(false, false, true), Role::Work);
+        assert_eq!(role_of(false, true, false), Role::Walk);
+        assert_eq!(role_of(false, false, false), Role::Idle);
     }
 
     /// Writes a 2x1 grey PNG with the first pixel masked, in a fresh folder.

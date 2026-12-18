@@ -150,7 +150,12 @@ fn row_text(volumes: &Volumes, channel: Channel) -> String {
 }
 
 /// Adds one row per channel to a menu panel.
-pub fn volume_rows(panel: &mut ChildSpawnerCommands, volumes: &Volumes, button_color: Color) {
+pub fn volume_rows(
+    panel: &mut ChildSpawnerCommands,
+    volumes: &Volumes,
+    button_color: Color,
+    skin: Option<&crate::skin::Skin>,
+) {
     for channel in Channel::ALL {
         panel
             .spawn(Node {
@@ -160,7 +165,7 @@ pub fn volume_rows(panel: &mut ChildSpawnerCommands, volumes: &Volumes, button_c
                 ..default()
             })
             .with_children(|row| {
-                for (delta, text) in [(-1, "−"), (1, "+")] {
+                for (delta, text) in [(-1, "-"), (1, "+")] {
                     if delta == 1 {
                         row.spawn((
                             VolumeLabel(channel),
@@ -172,18 +177,30 @@ pub fn volume_rows(panel: &mut ChildSpawnerCommands, volumes: &Volumes, button_c
                             },
                         ));
                     }
-                    row.spawn((
+                    let mut button = row.spawn((
                         VolumeButton(channel, delta),
                         Button,
+                        bevy::picking::hover::Hovered::default(),
                         Node {
-                            width: px(32.0),
+                            width: px(36.0),
                             justify_content: JustifyContent::Center,
+                            align_items: AlignItems::Center,
                             padding: px(4.0).all(),
                             ..default()
                         },
-                        BackgroundColor(button_color),
-                    ))
-                    .with_child((Text::new(text), TextFont::from_font_size(18.0)));
+                    ));
+                    match skin {
+                        Some(skin) => {
+                            button.insert((
+                                crate::skin::SkinButton,
+                                skin.button.node(crate::skin::ButtonState::Normal),
+                            ));
+                        }
+                        None => {
+                            button.insert(BackgroundColor(button_color));
+                        }
+                    }
+                    button.with_child((Text::new(text), TextFont::from_font_size(18.0)));
                 }
             });
     }

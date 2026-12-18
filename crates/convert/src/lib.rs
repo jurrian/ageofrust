@@ -4,6 +4,7 @@
 pub mod dat;
 pub mod dds;
 pub mod game;
+pub mod icons;
 pub mod map;
 pub mod maps;
 pub mod paths;
@@ -12,4 +13,5 @@ pub mod sld;
 pub mod sounds;
 pub mod sprites;
 pub mod strings;
+pub mod ui;
 pub mod wwise;

@@ -149,6 +149,32 @@ pub fn default_dir() -> Option<PathBuf> {
     Some(base.join("ageofrust").join("de2"))
 }
 
+/// The message for a civilisation name the data does not have, with some
+/// names that it does.
+pub fn unknown_civ(data: &GameData, name: &str) -> String {
+    let known: Vec<&str> = data.civs.iter().map(|c| c.name.as_str()).take(10).collect();
+    format!(
+        "unknown civilisation {name:?}; some are: {}",
+        known.join(", ")
+    )
+}
+
+/// Gives `player` the civilisation named `name`.
+pub fn choose_civ(
+    setup: &mut GameSetup,
+    data: &GameData,
+    name: &str,
+    player: oar_sim::PlayerId,
+) -> Result<(), String> {
+    let Some(id) = data.civ_id(name) else {
+        return Err(unknown_civ(data, name));
+    };
+    if let Some(slot) = setup.civs.get_mut(usize::from(player.0)) {
+        *slot = id;
+    }
+    Ok(())
+}
+
 /// The content the options ask for.
 pub fn load(choice: &net::Content) -> Content {
     match choice {
@@ -215,7 +241,7 @@ pub fn load_from(dir: Option<PathBuf>) -> Content {
 mod tests {
     use std::path::PathBuf;
 
-    use super::{Origin, load_from};
+    use super::{Origin, choose_civ, load_from};
 
     fn dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("oar-content-{name}-{}", std::process::id()));
@@ -224,6 +250,30 @@ mod tests {
     }
 
     const SANDBOX: &str = include_str!("../../../assets/sandbox.ron");
+
+    #[test]
+    fn a_player_can_be_given_another_civ_by_name() {
+        let data = oar_data::GameData::from_ron(SANDBOX).unwrap();
+        let mut setup = crate::sandbox::setup(&data);
+        let franks = data.civ_id("franks").unwrap();
+        choose_civ(&mut setup, &data, "franks", crate::sandbox::LOCAL_PLAYER).unwrap();
+        assert_eq!(setup.civs[0], franks);
+        assert_eq!(setup.civs[1], franks, "the other player is as it was");
+    }
+
+    #[test]
+    fn an_unknown_civ_is_refused_with_some_names_to_try() {
+        let data = oar_data::GameData::from_ron(SANDBOX).unwrap();
+        let mut setup = crate::sandbox::setup(&data);
+        let before = setup.civs.clone();
+        let error =
+            choose_civ(&mut setup, &data, "martians", crate::sandbox::LOCAL_PLAYER).unwrap_err();
+        assert!(
+            error.contains("martians") && error.contains("britons"),
+            "{error}"
+        );
+        assert_eq!(setup.civs, before, "nothing changed");
+    }
 
     #[test]
     fn without_converted_data_the_sandbox_plays() {

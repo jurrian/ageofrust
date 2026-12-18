@@ -44,6 +44,12 @@ pub struct Options {
     pub load: Option<String>,
     /// Save the game to this slot at the `exit_at` tick.
     pub save: Option<String>,
+    /// The converted name of the civilisation the local player plays, in a
+    /// single player game; the data's first civ when not given.
+    pub civ: Option<String>,
+    /// Enemy units to place next to the local player's town centre at the
+    /// start of a single player game: the unit type name and how many.
+    pub enemy: Option<(String, usize)>,
 }
 
 /// Which data to play.
@@ -58,7 +64,7 @@ pub enum Content {
 }
 
 /// How to use the options.
-pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--map NAME] [--seed N] [--no-ai] [--mute] [--name NAME] [--load SLOT] [--save SLOT] [--exit-at TICK] [--screenshot PATH.png] [--bench FILE] | --version\n--load SLOT excludes --play, --host, --join, --map, --seed, --no-ai and --bench; --save SLOT needs --exit-at and a single player game; a loaded game starts paused, unless --exit-at is given: then it runs until that tick, which must be after the save's";
+pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--map NAME] [--seed N] [--no-ai] [--mute] [--civ NAME] [--enemy NAME[:COUNT]] [--name NAME] [--load SLOT] [--save SLOT] [--exit-at TICK] [--screenshot PATH.png] [--bench FILE] | --version";
 
 /// Parses the command-line arguments, without the program name.
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -75,6 +81,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
         mute: false,
         load: None,
         save: None,
+        civ: None,
+        enemy: None,
     };
     let mut map_given = false;
     let mut args = args.into_iter();
@@ -94,6 +102,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
             }
             "--no-ai" => options.ai = false,
             "--mute" => options.mute = true,
+            "--civ" => options.civ = Some(value()?.to_lowercase()),
+            "--enemy" => options.enemy = Some(crate::enemies::parse_enemy(&value()?)?),
             "--seed" => {
                 let seed = value()?;
                 options.seed = Some(seed.parse().map_err(|_| format!("bad seed {seed:?}"))?);
@@ -135,6 +145,14 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
                     .into(),
             );
         }
+    }
+    if (options.civ.is_some() || options.enemy.is_some())
+        && matches!(options.mode, Some(Mode::Host(_) | Mode::Join(_)))
+    {
+        return Err(
+            "--civ and --enemy are for single player games: the host decides in a network game"
+                .into(),
+        );
     }
     if options.exit_at.is_some() && options.mode.is_none() {
         options.mode = Some(Mode::Offline);
@@ -214,6 +232,8 @@ mod tests {
                 mute: false,
                 load: None,
                 save: None,
+                civ: None,
+                enemy: None,
             })
         );
         assert_eq!(args("--play").unwrap().mode, Some(Mode::Offline));
@@ -268,6 +288,35 @@ mod tests {
         let o = args("--save x --exit-at 5").unwrap();
         assert_eq!(o.save.as_deref(), Some("x"));
         assert_eq!(o.mode, Some(Mode::Offline));
+    }
+
+    #[test]
+    fn a_civ_can_be_chosen_for_single_player_only() {
+        assert_eq!(
+            args("--play --civ Vietnamese").unwrap().civ.as_deref(),
+            Some("vietnamese")
+        );
+        assert_eq!(args("").unwrap().civ, None);
+        assert!(
+            args("--host 47000 --civ vikings").is_err(),
+            "the host decides"
+        );
+        assert!(args("--join 127.0.0.1:47000 --civ vikings").is_err());
+        assert!(args("--civ").is_err(), "needs a name");
+    }
+
+    #[test]
+    fn enemies_can_be_asked_for_in_single_player_only() {
+        assert_eq!(
+            args("--play --enemy militia:3").unwrap().enemy,
+            Some(("militia".to_string(), 3))
+        );
+        assert_eq!(
+            args("--enemy archer").unwrap().enemy,
+            Some(("archer".to_string(), 1))
+        );
+        assert!(args("--enemy militia:0").is_err());
+        assert!(args("--host 47000 --enemy militia").is_err());
     }
 
     #[test]

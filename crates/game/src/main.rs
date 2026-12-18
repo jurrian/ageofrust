@@ -1,8 +1,11 @@
 //! The game client: draws the simulation with Bevy and turns input into commands.
 
+mod action_ui;
 mod audio;
 mod bench;
 mod content;
+mod de_hud;
+mod enemies;
 mod fog;
 mod fps;
 mod hud;
@@ -14,6 +17,7 @@ mod opus_audio;
 mod sandbox;
 mod saves;
 mod settings;
+mod skin;
 mod sprites;
 mod start;
 mod terrain;
@@ -93,7 +97,15 @@ fn main() -> AppExit {
     })
     .init_resource::<sprites::SheetCache>()
     .add_systems(Startup, spawn_camera)
-    .add_systems(Update, present_by_focus);
+    .add_systems(
+        Update,
+        (
+            present_by_focus,
+            skin::skin_buttons,
+            skin::art_buttons,
+            de_hud::track_ui_scale,
+        ),
+    );
     fps::add(&mut app);
     if std::env::var_os("OAR_FPS").is_some() {
         // Also logs frames per second and frame time every second.
@@ -128,6 +140,27 @@ fn main() -> AppExit {
         None => info!("playing converted data from {:?}", content.origin),
     }
     let content_data = content.data.clone();
+    if let Some(civ) = &options.civ
+        && content.data.civ_id(civ).is_none()
+    {
+        eprintln!("{}", content::unknown_civ(&content.data, civ));
+        return AppExit::error();
+    }
+    if let Some((name, _)) = &options.enemy
+        && content.data.unit_type_id(name).is_none()
+    {
+        eprintln!("unknown unit {name:?} for --enemy");
+        return AppExit::error();
+    }
+    app.insert_resource(CivChoice(options.civ.clone()))
+        .insert_resource(EnemyChoice(options.enemy.clone()));
+    let skin = skin::for_content(
+        &content,
+        &mut app.world_mut().resource_mut::<Assets<Image>>(),
+    );
+    if let Some(skin) = skin {
+        app.insert_resource(skin);
+    }
     app.insert_resource(content)
         .insert_resource(MapChoice {
             name: options.map.clone(),
@@ -181,6 +214,13 @@ fn add_game_systems(app: &mut App) {
             draw_health,
             minimap::draw,
             hud::draw,
+            (
+                de_hud::update_top_bar,
+                de_hud::update_selection,
+                de_hud::update_queue,
+                de_hud::show_tooltip,
+            )
+                .chain(),
             exit_at,
         )
             .chain()
@@ -224,6 +264,14 @@ struct MapChoice {
     seed: Option<u64>,
 }
 
+/// The enemies to place next to the local town centre, from `--enemy`.
+#[derive(Resource, Clone, Debug, Default)]
+struct EnemyChoice(Option<(String, usize)>);
+
+/// The civilisation the local player plays, from `--civ`.
+#[derive(Resource, Clone, Debug, Default)]
+struct CivChoice(Option<String>);
+
 /// The tick games stop at, from `--exit-at`.
 #[derive(Resource)]
 struct StopAt(Option<u64>);
@@ -235,6 +283,8 @@ fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
         .init_resource::<MapChoice>()
         .init_resource::<view::Viewport>()
         .init_resource::<AiChoice>()
+        .init_resource::<CivChoice>()
+        .init_resource::<EnemyChoice>()
         .insert_resource(StopAt(stop_at))
         .insert_state(initial)
         .add_systems(
@@ -243,6 +293,8 @@ fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
         )
         .add_systems(OnExit(AppState::Playing), end_game);
     menu::add(app);
+    action_ui::add(app);
+    app.add_observer(de_hud::on_panel_button);
     audio::add(app);
 }
 
@@ -261,6 +313,8 @@ fn start_game(
     map_choice: Res<MapChoice>,
     ai: Res<AiChoice>,
     bench: Option<Res<bench::BenchRun>>,
+    civ: Res<CivChoice>,
+    enemy: Res<EnemyChoice>,
     mut next: ResMut<NextState<AppState>>,
     pending: Option<ResMut<saves::PendingLoad>>,
 ) {
@@ -275,11 +329,28 @@ fn start_game(
             .map_or(1, |d| d.as_nanos() as u64)
     });
     let script = bench.is_some();
-    let setup = if script {
+    let mut setup = if script {
         oar_bench::battle(&data, oar_bench::Size::FULL)
     } else {
         content.setup(&map_choice.name, seed)
     };
+    // `--civ` picks the local player's civilisation in a single player game.
+    if let (Some(civ), Mode::Offline) = (&civ.0, &launch.mode) {
+        content::choose_civ(&mut setup, &data, civ, sandbox::LOCAL_PLAYER)
+            .expect("checked at startup");
+    }
+    // `--enemy` puts units of player 2 next to the local town centre.
+    if let (Some((name, count)), Mode::Offline) = (&enemy.0, &launch.mode) {
+        enemies::add_enemies(
+            &mut setup,
+            &data,
+            name,
+            *count,
+            sandbox::LOCAL_PLAYER,
+            PlayerId(1),
+        )
+        .unwrap_or_else(|e| warn!("--enemy: {e}"));
+    }
     let players = setup.players;
     let sim = Sim::new(data.clone(), &setup).expect("sandbox setup is valid");
     let net = connect(&launch, &data, &setup);
@@ -307,6 +378,7 @@ fn start_game(
         accumulator: Duration::ZERO,
         pending: Vec::new(),
         selected: BTreeSet::new(),
+        inspected: None,
         placing: None,
         feedback: None,
         menu_open: false,
@@ -502,6 +574,9 @@ pub struct Game {
     pub pending: Vec<CommandPayload>,
     /// The local player's selected units.
     pub selected: BTreeSet<UnitId>,
+    /// Something the player clicked that is not theirs to command, such as
+    /// an enemy or a resource: only its figures are shown.
+    pub inspected: Option<UnitId>,
     /// The building type being placed, if any.
     pub placing: Option<UnitTypeId>,
     /// The latest refusal of a local order, and the real time it is still shown.
@@ -515,6 +590,16 @@ pub struct Game {
 }
 
 impl Game {
+    /// What the selection panel describes: the selected units, or else the
+    /// thing the player looked at.
+    pub fn described(&self) -> BTreeSet<UnitId> {
+        if self.selected.is_empty() {
+            self.inspected.into_iter().collect()
+        } else {
+            self.selected.clone()
+        }
+    }
+
     /// Whether the simulation waits: a single-player game with its menu open.
     pub fn paused(&self) -> bool {
         self.menu_open && matches!(self.net, Net::Offline)
@@ -1068,7 +1153,7 @@ fn animate_sprites(
                 sprited.facing = Some(d.to_angle());
             }
         }
-        let role = sprites::role(moving, working);
+        let role = sprites::role_of(sim.type_of(unit).footprint.is_some(), moving, working);
         let carrying = unit
             .carrying
             .is_some_and(|(_, amount)| amount > oar_core::Fixed::ZERO);
