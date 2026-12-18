@@ -122,6 +122,9 @@ pub struct Skin {
     pub population: Handle<Image>,
     /// The stat icons: hit points, attack, armour, range.
     pub stats: [Handle<Image>; 4],
+    /// The minimap's corner buttons: flare, player scores, colour mode and
+    /// filter, in that order.
+    pub minimap_buttons: [ButtonArt; 4],
 }
 
 /// The panel style a civ without an entry gets.
@@ -138,6 +141,8 @@ pub struct StyleArt {
     pub command_panel: Handle<Image>,
     /// The parchment panel of the selection, next to it.
     pub selection_panel: Handle<Image>,
+    /// The frame of the minimap, bottom right.
+    pub map_panel: Handle<Image>,
     /// The age shield for each age, in order.
     pub shields: [ButtonArt; 4],
 }
@@ -204,6 +209,16 @@ impl Skin {
             disabled: frame("blank_icon.png")?,
             border: 12.0,
         };
+        let stat_dir = dir.join("ingame/staticons");
+        let mut stat = |file: &str| {
+            crate::sprites::load_png(&stat_dir.join(file)).map(|image| images.add(image))
+        };
+        let stats = [
+            stat("hp.png")?,
+            stat("damage.png")?,
+            stat("armor.png")?,
+            stat("range.png")?,
+        ];
         let icon_dir = dir.join("ingame/icons");
         let mut icon = |file: String| {
             crate::sprites::load_png(&icon_dir.join(file)).map(|image| images.add(image))
@@ -216,15 +231,22 @@ impl Skin {
             0.0,
         );
         let population = icon("pop.png".into())?;
-        let stat_dir = dir.join("ingame/staticons");
-        let mut stat = |file: &str| {
-            crate::sprites::load_png(&stat_dir.join(file)).map(|image| images.add(image))
+        let mut mini = |name: &str| {
+            let mut state = |s: &str| icon(format!("minimap_{name}_{s}.png"));
+            let normal = state("normal")?;
+            Some(ButtonArt::new(
+                normal.clone(),
+                state("hover")?,
+                state("active")?,
+                state("disabled").unwrap_or(normal),
+                0.0,
+            ))
         };
-        let stats = [
-            stat("hp.png")?,
-            stat("damage.png")?,
-            stat("armor.png")?,
-            stat("range.png")?,
+        let minimap_buttons = [
+            mini("flare")?,
+            mini("playerstats")?,
+            mini("mode_color")?,
+            mini("filter_all")?,
         ];
         let styles = std::fs::read_to_string(dir.join("civ_styles.ron"))
             .ok()
@@ -241,6 +263,7 @@ impl Skin {
             idle,
             population,
             stats,
+            minimap_buttons,
         })
     }
 }
@@ -282,6 +305,7 @@ impl Skin {
         let top_strip = load("topbar.png")?;
         let command_panel = load("command-panel_extended.png")?;
         let selection_panel = load("single-selection-panel.png")?;
+        let map_panel = load("map-panel.png")?;
         let shield = |age: crate::de_hud::Age,
                       load: &mut dyn FnMut(&str) -> Option<Handle<Image>>| {
             let mut state = |s: &str| load(&crate::de_hud::shield_file(age, &style, s));
@@ -300,6 +324,7 @@ impl Skin {
             top_strip,
             command_panel,
             selection_panel,
+            map_panel,
             shields: [
                 shield(a, &mut load)?,
                 shield(b, &mut load)?,

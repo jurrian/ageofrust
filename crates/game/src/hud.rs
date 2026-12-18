@@ -533,6 +533,7 @@ pub fn spawn(
     skin: Option<Res<Skin>>,
     game: Res<Game>,
     mut images: ResMut<Assets<Image>>,
+    minimap: Query<Entity, With<crate::minimap::Minimap>>,
 ) {
     let skin = skin.as_deref();
     let padding = UiRect::axes(Val::Px(12.0), Val::Px(6.0));
@@ -550,6 +551,7 @@ pub fn spawn(
     if let Some((skin, art)) = style {
         crate::de_hud::spawn_top_bar(&mut commands, skin, &art);
         crate::de_hud::spawn_bottom_left(&mut commands, skin, &art);
+        crate::de_hud::spawn_bottom_right(&mut commands, skin, &art, minimap.single().ok());
         commands.insert_resource(crate::de_hud::DeStyle(art));
     } else {
         panel(&mut commands, None, TopBar, top);

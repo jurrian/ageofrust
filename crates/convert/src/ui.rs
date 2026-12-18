@@ -32,7 +32,7 @@ pub const WANTED: &[(&str, &[&str])] = &[
         ],
     ),
     ("ingame/staticons", &[]),
-    ("ingame/icons", &["pop"]),
+    ("ingame/icons", &["pop", "minimap_"]),
     ("ingame/icons", &["age-", "icon_overlay", "idle-villager"]),
     ("backgrounds", &["popup_menu_bg"]),
 ];
@@ -122,6 +122,7 @@ mod tests {
             "ingame/staticons/food.png",
             "ingame/icons/age-2.png",
             "ingame/icons/connect_good.png",
+            "ingame/icons/minimap_flare_normal.png",
         ] {
             let path = textures.join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -142,6 +143,7 @@ mod tests {
             "ingame/panels/blank_icon.png",
             "ingame/staticons/food.png",
             "ingame/icons/age-2.png",
+            "ingame/icons/minimap_flare_normal.png",
         ] {
             assert!(out.join(wanted).is_file(), "{wanted}");
         }
@@ -152,7 +154,7 @@ mod tests {
         ] {
             assert!(!out.join(left).exists(), "{left} is not wanted");
         }
-        assert_eq!(copied, 5);
+        assert_eq!(copied, 6);
         assert!(
             report.count("interface folders missing") > 0,
             "the folders the fake lacks"

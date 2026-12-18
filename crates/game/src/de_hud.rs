@@ -578,6 +578,60 @@ pub fn spawn_bottom_left(commands: &mut Commands, skin: &Skin, art: &StyleArt) {
         });
 }
 
+/// The minimap's corner buttons: where DE puts them in its map panel, and
+/// what they will do.
+const MINIMAP_BUTTONS: [(f32, f32, &str); 4] = [
+    (185.0, 129.0, "Flare"),
+    (776.0, 129.0, "Player scores"),
+    (185.0, 318.0, "Minimap colours"),
+    (776.0, 318.0, "Minimap filter"),
+];
+
+/// The map panel at the bottom right, around the minimap the game already
+/// has, with DE's four corner buttons as placeholders.
+pub fn spawn_bottom_right(
+    commands: &mut Commands,
+    skin: &Skin,
+    art: &StyleArt,
+    minimap: Option<Entity>,
+) {
+    let mut panel = commands.spawn((
+        HudNode,
+        DespawnOnExit(AppState::Playing),
+        RelativeCursorPosition::default(),
+        ImageNode::new(art.map_panel.clone()),
+        Node {
+            position_type: PositionType::Absolute,
+            right: px(0.0),
+            bottom: px(0.0),
+            width: d(860.0),
+            height: d(413.0),
+            ..default()
+        },
+    ));
+    panel.with_children(|panel| {
+        for (n, (x, y, tip)) in MINIMAP_BUTTONS.into_iter().enumerate() {
+            panel.spawn((
+                skin_art_button(skin.minimap_buttons[n].clone()),
+                place(x, y, 69.0, 69.0, Align::CentreCentre),
+                Tooltip(format!("{tip}: {}", NOT_IMPLEMENTED.to_lowercase())),
+            ));
+        }
+    });
+    if let Some(minimap) = minimap {
+        let panel = panel.id();
+        // The map view sits in the middle of the panel, under the buttons.
+        commands
+            .entity(minimap)
+            .remove::<BackgroundColor>()
+            .insert(Node {
+                overflow: Overflow::clip(),
+                ..place(472.0, 216.0, 720.0, 360.0, Align::CentreCentre)
+            });
+        commands.entity(panel).insert_children(0, &[minimap]);
+    }
+}
+
 /// What [`update_selection`] changes of the selection panel.
 type SelTexts<'w, 's> = Query<'w, 's, (&'static SelPart, &'static mut Text)>;
 
