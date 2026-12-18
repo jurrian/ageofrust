@@ -12,7 +12,7 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-On Ubuntu, the presenter (later milestones) also needs `libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev`.
+On Ubuntu, the game needs the ALSA headers for sound: `sudo apt install libasound2-dev`.
 
 ## Play
 
@@ -27,8 +27,14 @@ Over the internet, the host must forward its UDP port; there is no relay yet.
 
 ## Game files
 
-ageofrust reads your own AoE2 DE installation.
+ageofrust reads your own AoE2 DE installation:
+
+```sh
+cargo run --release -p oar-convert -- convert   # data, sprites, sounds and maps
+```
+
 Game files and converted assets are never committed or distributed.
+DE's Vorbis sounds are rebuilt with the codebook library of [ww2ogg](https://github.com/hcs64/ww2ogg) (BSD), bundled in `crates/convert/assets`.
 
 ## License
 

@@ -64,6 +64,7 @@ pub fn select(
     cursor: Cursor,
     over_ui: Res<PointerOverUi>,
     mut game: ResMut<Game>,
+    mut cues: ResMut<crate::audio::Cues>,
     mut gizmos: Gizmos,
 ) {
     // A drag starts only in the world, but may end over the HUD.
@@ -110,7 +111,23 @@ pub fn select(
             .map(|u| u.id)
             .collect()
     };
+    if let Some(first) = picked.first().and_then(|&id| game.sim.unit(id)) {
+        voice(&mut cues, game, first.id, crate::audio::Occasion::Select);
+    }
     game.selected = picked.into_iter().collect();
+}
+
+/// Queues `unit`'s sound for `occasion`, in its owner's voice.
+fn voice(
+    cues: &mut crate::audio::Cues,
+    game: &Game,
+    unit: UnitId,
+    occasion: crate::audio::Occasion,
+) {
+    if let Some(unit) = game.sim.unit(unit) {
+        let civ = crate::audio::civ_of(&game.sim, &game.setup, unit.owner);
+        cues.push(&game.sim.type_of(unit).name, civ, occasion);
+    }
 }
 
 /// Right click on a resource site sends the selected gatherers there and the
@@ -120,6 +137,7 @@ pub fn order(
     cursor: Cursor,
     over_ui: Res<PointerOverUi>,
     mut game: ResMut<Game>,
+    mut cues: ResMut<crate::audio::Cues>,
 ) {
     if over_ui.0
         || !buttons.just_pressed(MouseButton::Right)
@@ -157,6 +175,9 @@ pub fn order(
             units: walk,
             target,
         });
+    }
+    if let Some(&first) = game.selected.first() {
+        voice(&mut cues, &game, first, crate::audio::Occasion::Command);
     }
 }
 

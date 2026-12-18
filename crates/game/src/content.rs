@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bevy::prelude::Resource;
-use oar_data::{GameData, SpriteManifest};
+use oar_data::{GameData, SoundManifest, SpriteManifest};
 use oar_sim::GameSetup;
 
 use crate::net;
@@ -29,11 +29,19 @@ pub struct Sprites {
     pub manifest: SpriteManifest,
 }
 
-/// The data and sprites to play.
+/// Converted sounds: their folder and their manifest.
+#[derive(Debug)]
+pub struct Sounds {
+    pub dir: PathBuf,
+    pub manifest: SoundManifest,
+}
+
+/// The data, sprites and sounds to play.
 #[derive(Resource, Clone)]
 pub struct Content {
     pub data: Arc<GameData>,
     pub sprites: Option<Arc<Sprites>>,
+    pub sounds: Option<Arc<Sounds>>,
     pub origin: Origin,
 }
 
@@ -122,6 +130,7 @@ pub fn sandbox(reason: Option<String>) -> Content {
     Content {
         data: Arc::new(data),
         sprites: None,
+        sounds: None,
         origin: Origin::Sandbox(reason),
     }
 }
@@ -175,9 +184,19 @@ pub fn load_from(dir: Option<PathBuf>) -> Content {
                 manifest,
             })
         });
+    let sounds = std::fs::read_to_string(dir.join("sounds.ron"))
+        .ok()
+        .and_then(|text| ron::from_str::<SoundManifest>(&text).ok())
+        .map(|manifest| {
+            Arc::new(Sounds {
+                dir: dir.join("sounds"),
+                manifest,
+            })
+        });
     Content {
         data: Arc::new(data),
         sprites,
+        sounds,
         origin: Origin::Converted(dir),
     }
 }
@@ -230,5 +249,14 @@ mod tests {
         std::fs::write(d.join("sprites.ron"), "(graphics: {}, units: {})").unwrap();
         let content = load_from(Some(d.clone()));
         assert_eq!(content.sprites.unwrap().dir, d.join("sprites"));
+        assert!(
+            load_from(Some(d.clone())).sounds.is_none(),
+            "no sounds.ron yet"
+        );
+        std::fs::write(d.join("sounds.ron"), "(units: {})").unwrap();
+        assert_eq!(
+            load_from(Some(d.clone())).sounds.unwrap().dir,
+            d.join("sounds")
+        );
     }
 }

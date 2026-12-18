@@ -1,5 +1,6 @@
 //! The game client: draws the simulation with Bevy and turns input into commands.
 
+mod audio;
 mod content;
 mod fog;
 mod hud;
@@ -118,6 +119,7 @@ fn add_game_systems(app: &mut App) {
             animate_corpses,
             draw_selection,
             draw_health,
+            audio::play_cues,
             minimap::draw,
             hud::draw,
             exit_at,
@@ -171,6 +173,7 @@ struct StopAt(Option<u64>);
 /// leaving [`AppState::Playing`].
 fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
     app.insert_resource(content::sandbox(None))
+        .init_resource::<audio::Cues>()
         .init_resource::<MapChoice>()
         .init_resource::<AiChoice>()
         .insert_resource(StopAt(stop_at))
@@ -787,6 +790,7 @@ fn sync_views(
     mut commands: Commands,
     game: Res<Game>,
     content: Res<content::Content>,
+    mut cues: ResMut<audio::Cues>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
     mut views: Query<(&mut UnitView, &mut MeshMaterial2d<ColorMaterial>)>,
@@ -804,6 +808,13 @@ fn sync_views(
     }
     for unit in sim.units().iter().filter(|u| !drawn.contains(&u.id)) {
         let unit_type = sim.type_of(unit);
+        // Start units come first; a later complete one was just trained.
+        let trained = usize::try_from(unit.id.0).is_ok_and(|id| id >= game.setup.units.len());
+        if trained && unit.is_complete() && unit.owner == Some(game.player) {
+            let civ = audio::civ_of(sim, &game.setup, unit.owner);
+            cues.push(&unit_type.name, civ, audio::Occasion::Create);
+        }
+        let voice = Voice(unit_type.name.clone(), unit.owner);
         let graphics = content
             .sprites
             .as_ref()
@@ -811,6 +822,7 @@ fn sync_views(
         if let Some(graphics) = graphics.filter(|g| g.idle.is_some()) {
             commands.spawn((
                 UnitView(unit.id, unit.is_complete()),
+                voice,
                 Sprited {
                     death: graphics.death.clone(),
                     owner: unit.owner.map(|p| usize::from(p.0)),
@@ -838,6 +850,7 @@ fn sync_views(
         };
         commands.spawn((
             UnitView(unit.id, unit.is_complete()),
+            voice,
             DespawnOnExit(AppState::Playing),
             Mesh2d(shape),
             MeshMaterial2d(materials.add(unit_color(sim, unit))),
@@ -851,18 +864,20 @@ fn draw_units(
     mut commands: Commands,
     game: Res<Game>,
     time: Res<Time>,
-    mut views: Query<(
-        Entity,
-        &UnitView,
-        &mut Transform,
-        &mut Visibility,
-        Option<&mut Sprited>,
-    )>,
+    mut cues: ResMut<audio::Cues>,
+    mut views: Query<UnitViewParts>,
 ) {
     let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
     let alpha = (game.accumulator.as_secs_f32() / tick.as_secs_f32()).min(1.0);
-    for (entity, view, mut transform, mut visibility, sprited) in &mut views {
+    for (entity, view, mut transform, mut visibility, sprited, voice) in &mut views {
         let Some(unit) = game.sim.unit(view.0) else {
+            // A unit the player saw die is heard dying.
+            if let Some(Voice(unit_type, owner)) = voice
+                && *visibility != Visibility::Hidden
+            {
+                let civ = audio::civ_of(&game.sim, &game.setup, *owner);
+                cues.push(unit_type, civ, audio::Occasion::Death);
+            }
             // A player's unit that disappears has died: leave its corpse.
             match sprited.and_then(|mut s| {
                 Some((
@@ -901,6 +916,20 @@ fn draw_units(
         transform.translation = p.extend(1.0 - p.y * 1e-5);
     }
 }
+
+/// What [`draw_units`] reads and changes of each unit view.
+type UnitViewParts = (
+    Entity,
+    &'static UnitView,
+    &'static mut Transform,
+    &'static mut Visibility,
+    Option<&'static mut Sprited>,
+    Option<&'static Voice>,
+);
+
+/// Who a unit view speaks as: its type name and owner.
+#[derive(Component)]
+struct Voice(String, Option<PlayerId>);
 
 /// A unit drawn with its sprites: its facing and its part entities.
 #[derive(Component, Default)]
@@ -1357,6 +1386,66 @@ mod tests {
         assert_eq!(state(&app), AppState::Menu);
         assert!(app.world().get_resource::<Game>().is_none());
         button(&mut app, Action::Play);
+    }
+
+    #[test]
+    fn a_trained_unit_announces_itself_and_start_units_do_not() {
+        use oar_sim::{Command, CommandPayload, TICKS_PER_SECOND};
+
+        use crate::audio::{Cues, Occasion};
+
+        let mut app = app(Mode::Offline);
+        // Room to train: the sandbox starts at its population cap.
+        let mut content = crate::content::sandbox(None);
+        let data = std::sync::Arc::make_mut(&mut content.data);
+        let centre = data.unit_type_id("town_center").unwrap();
+        data.unit_types[usize::from(centre.0)].pop_space = 50;
+        app.insert_resource(content);
+        app.add_systems(
+            Update,
+            super::sync_views.run_if(in_state(AppState::Playing)),
+        );
+        enter(&mut app, AppState::Playing);
+        app.update();
+        assert!(
+            app.world().resource::<Cues>().0.is_empty(),
+            "start units are quiet"
+        );
+
+        let mut game = app.world_mut().resource_mut::<Game>();
+        let player = game.player;
+        let centre = game
+            .sim
+            .units()
+            .iter()
+            .find(|u| u.owner == Some(player) && game.sim.type_of(u).name == "town_center")
+            .expect("a town centre")
+            .id;
+        let villager = game.sim.data().unit_type_id("villager").unwrap();
+        let tick = game.sim.tick();
+        super::step(
+            &mut game,
+            &[Command {
+                tick,
+                player,
+                payload: CommandPayload::Train {
+                    building: centre,
+                    unit_type: villager,
+                },
+            }],
+        );
+        for _ in 0..30 * TICKS_PER_SECOND {
+            super::step(&mut game, &[]);
+        }
+        app.update();
+        let cues = &app.world().resource::<Cues>().0;
+        assert_eq!(cues.len(), 1, "{cues:?}");
+        assert_eq!(cues[0].unit_type, "villager");
+        assert_eq!(cues[0].occasion, Occasion::Create);
+        assert!(
+            !cues[0].civ.is_empty(),
+            "spoken in the owner's civilisation"
+        );
     }
 
     #[test]

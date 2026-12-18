@@ -20,7 +20,7 @@ oar-sim.workspace = true
 oar-net.workspace = true
 oar-maps.workspace = true
 oar-ai.workspace = true
-# Audio, gamepads and Wayland stay off until the milestones that need them.
+# Gamepads and Wayland stay off until the milestones that need them.
 bevy = { version = "0.20", default-features = false, features = [
     "default_app",
     "std",
@@ -36,6 +36,9 @@ bevy = { version = "0.20", default-features = false, features = [
     "ui_bevy_render",
     "bevy_ui_widgets",
     "png",
+    "bevy_audio",
+    "vorbis",
+    "wav",
 ] }
 
 [features]
