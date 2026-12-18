@@ -3,7 +3,7 @@
 use oar_core::Fixed;
 use serde::{Deserialize, Serialize};
 
-use crate::{Cost, ResourceKind, UnitType, UnitTypeId};
+use crate::{ArmorClassId, Cost, ResourceKind, UnitType, UnitTypeId};
 
 /// Index of a technology in [`crate::GameData::techs`].
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
@@ -46,9 +46,16 @@ pub struct Effect {
     pub op: Op,
     /// The operand.
     pub value: Fixed,
+    /// Name of the armor class changed; required for [`Attribute::Attack`] and
+    /// [`Attribute::Armor`], forbidden for the others.
+    #[serde(default)]
+    pub class: Option<String>,
     /// [`Effect::units`] resolved on load.
     #[serde(skip)]
     pub unit_ids: Vec<UnitTypeId>,
+    /// [`Effect::class`] resolved on load.
+    #[serde(skip)]
+    pub class_id: Option<ArmorClassId>,
 }
 
 /// A unit type attribute that effects can change.
@@ -58,14 +65,14 @@ pub enum Attribute {
     Hp,
     /// Movement speed.
     Speed,
-    /// Attack damage.
-    Damage,
+    /// Attack damage of one armor class ([`Effect::class`]).
+    Attack,
     /// Attack range.
     Range,
-    /// Armor against melee.
-    MeleeArmor,
-    /// Armor against pierce.
-    PierceArmor,
+    /// Armor against one armor class ([`Effect::class`]).
+    Armor,
+    /// Share of the damage above the first hit that is resisted.
+    BonusDamageResistance,
     /// Line of sight.
     LineOfSight,
     /// Gatherer capacity.
@@ -81,6 +88,8 @@ pub enum Op {
     Add,
     /// `current × value`.
     Multiply,
+    /// `value`.
+    Set,
 }
 
 impl Op {
@@ -88,6 +97,7 @@ impl Op {
         match self {
             Op::Add => current + value,
             Op::Multiply => current * value,
+            Op::Set => value,
         }
     }
 
@@ -95,10 +105,16 @@ impl Op {
     /// (halves up) and stopping at 0. Nearest, not down, because decimal
     /// factors such as 1.2 are not exact in fixed point: 45 × 1.2 must be 54.
     fn on_int(self, current: u32, value: Fixed) -> u32 {
-        let current = Fixed::from_int(i32::try_from(current).expect("attribute fits i32"));
+        let current = i32::try_from(current).expect("attribute fits i32");
+        u32::try_from(self.on_i32(current, value).max(0)).expect("attribute fits u32")
+    }
+
+    /// Like [`Op::on_int`] for a signed attribute such as armor, which can
+    /// go below 0.
+    fn on_i32(self, current: i32, value: Fixed) -> i32 {
         let half = 1 << (Fixed::FRAC_BITS - 1);
-        let result = (self.on(current, value).raw() + half) >> Fixed::FRAC_BITS;
-        u32::try_from(result.max(0)).expect("attribute fits u32")
+        let result = (self.on(Fixed::from_int(current), value).raw() + half) >> Fixed::FRAC_BITS;
+        i32::try_from(result).expect("attribute fits i32")
     }
 }
 
@@ -110,9 +126,11 @@ impl Effect {
         match self.attribute {
             Attribute::Hp => t.hp = op.on_int(t.hp, v),
             Attribute::Speed => t.speed = t.speed.map(|s| op.on(s, v)),
-            Attribute::Damage => {
-                if let Some(a) = &mut t.attack {
-                    a.damage = op.on_int(a.damage, v);
+            Attribute::Attack => {
+                if let (Some(a), Some(class)) = (&mut t.attack, self.class_id)
+                    && let Some(h) = a.hits.iter_mut().find(|h| h.class_id == class)
+                {
+                    h.amount = op.on_i32(h.amount, v);
                 }
             }
             Attribute::Range => {
@@ -120,8 +138,16 @@ impl Effect {
                     a.range = op.on(a.range, v);
                 }
             }
-            Attribute::MeleeArmor => t.armor.melee = op.on_int(t.armor.melee, v),
-            Attribute::PierceArmor => t.armor.pierce = op.on_int(t.armor.pierce, v),
+            Attribute::Armor => {
+                if let Some(class) = self.class_id
+                    && let Some(h) = t.armor.iter_mut().find(|h| h.class_id == class)
+                {
+                    h.amount = op.on_i32(h.amount, v);
+                }
+            }
+            Attribute::BonusDamageResistance => {
+                t.bonus_damage_resistance = op.on(t.bonus_damage_resistance, v);
+            }
             Attribute::LineOfSight => t.line_of_sight = op.on(t.line_of_sight, v),
             Attribute::Capacity => {
                 if let Some(g) = &mut t.gatherer {
@@ -146,6 +172,9 @@ mod tests {
     use super::{Attribute, Effect, Op};
     use crate::{GameData, ResourceKind, UnitType};
 
+    const MELEE: &str = "melee";
+    const PIERCE: &str = "pierce";
+
     const SANDBOX: &str = include_str!("../../../assets/sandbox.ron");
 
     fn sandbox() -> GameData {
@@ -162,7 +191,24 @@ mod tests {
             attribute,
             op,
             value,
+            class: None,
             unit_ids: Vec::new(),
+            class_id: None,
+        }
+    }
+
+    /// An effect on one armor class, resolved against `data`.
+    fn class_effect(
+        data: &GameData,
+        attribute: Attribute,
+        class: &str,
+        op: Op,
+        value: Fixed,
+    ) -> Effect {
+        Effect {
+            class: Some(class.to_owned()),
+            class_id: Some(data.armor_class_id(class).unwrap()),
+            ..effect(attribute, op, value)
         }
     }
 
@@ -195,8 +241,10 @@ mod tests {
         );
         effect(Attribute::Capacity, Op::Add, Fixed::from_int(3)).apply(&mut villager);
         assert_eq!(villager.gatherer.as_ref().unwrap().capacity, 13);
-        effect(Attribute::PierceArmor, Op::Add, Fixed::from_int(2)).apply(&mut villager);
-        assert_eq!(villager.armor.pierce, 2);
+        let pierce = data.armor_class_id(PIERCE).unwrap();
+        class_effect(&data, Attribute::Armor, PIERCE, Op::Add, Fixed::from_int(2))
+            .apply(&mut villager);
+        assert_eq!(villager.armor_against(pierce), 2);
     }
 
     #[test]
@@ -205,8 +253,20 @@ mod tests {
         let mut militia = of(&data, "militia");
         effect(Attribute::Hp, Op::Multiply, Fixed::from_ratio(3, 2)).apply(&mut militia);
         assert_eq!(militia.hp, 60);
-        effect(Attribute::Damage, Op::Multiply, Fixed::from_ratio(13, 10)).apply(&mut militia);
-        assert_eq!(militia.attack.unwrap().damage, 5, "4 × 1.3 = 5.2");
+        class_effect(
+            &data,
+            Attribute::Attack,
+            MELEE,
+            Op::Multiply,
+            Fixed::from_ratio(13, 10),
+        )
+        .apply(&mut militia);
+        let melee = data.armor_class_id(MELEE).unwrap();
+        assert_eq!(
+            militia.attack.unwrap().amount(melee),
+            Some(5),
+            "4 × 1.3 = 5.2"
+        );
         let mut scout = of(&data, "scout");
         effect(
             Attribute::Hp,
@@ -245,7 +305,7 @@ mod tests {
         let mut house = of(&data, "house");
         let before = house.clone();
         for attribute in [
-            Attribute::Damage,
+            Attribute::Attack,
             Attribute::Range,
             Attribute::Speed,
             Attribute::Capacity,
@@ -253,5 +313,58 @@ mod tests {
             effect(attribute, Op::Add, Fixed::from_int(1)).apply(&mut house);
         }
         assert_eq!(house, before);
+    }
+
+    #[test]
+    fn class_effects_add_multiply_and_set() {
+        let data = sandbox();
+        let pierce = data.armor_class_id(PIERCE).unwrap();
+        let amount = |a: &UnitType| a.attack.as_ref().unwrap().amount(pierce);
+        let mut archer = of(&data, "archer");
+        assert_eq!(amount(&archer), Some(4));
+        let on_pierce = |op, v| class_effect(&data, Attribute::Attack, PIERCE, op, v);
+        on_pierce(Op::Add, Fixed::ONE).apply(&mut archer);
+        assert_eq!(amount(&archer), Some(5));
+        on_pierce(Op::Multiply, Fixed::from_ratio(5, 4)).apply(&mut archer);
+        assert_eq!(amount(&archer), Some(6), "5 × 1.25 = 6.25");
+        on_pierce(Op::Set, Fixed::from_int(3)).apply(&mut archer);
+        assert_eq!(amount(&archer), Some(3));
+
+        let mut militia = of(&data, "militia");
+        let melee = data.armor_class_id(MELEE).unwrap();
+        class_effect(&data, Attribute::Armor, MELEE, Op::Add, Fixed::ONE).apply(&mut militia);
+        assert_eq!(militia.armor_against(melee), 1);
+        class_effect(&data, Attribute::Armor, MELEE, Op::Add, Fixed::from_int(-3))
+            .apply(&mut militia);
+        assert_eq!(militia.armor_against(melee), -2, "armor can go negative");
+
+        effect(
+            Attribute::BonusDamageResistance,
+            Op::Set,
+            Fixed::from_ratio(1, 4),
+        )
+        .apply(&mut archer);
+        assert_eq!(archer.bonus_damage_resistance, Fixed::from_ratio(1, 4));
+        effect(Attribute::Hp, Op::Set, Fixed::from_int(50)).apply(&mut archer);
+        assert_eq!(archer.hp, 50);
+    }
+
+    #[test]
+    fn class_effects_leave_unlisted_classes_alone() {
+        let data = sandbox();
+        let cavalry = data.armor_class_id("cavalry").unwrap();
+        let mut archer = of(&data, "archer");
+        let before = archer.clone();
+        class_effect(
+            &data,
+            Attribute::Attack,
+            "cavalry",
+            Op::Add,
+            Fixed::from_int(3),
+        )
+        .apply(&mut archer);
+        class_effect(&data, Attribute::Armor, "cavalry", Op::Add, Fixed::ONE).apply(&mut archer);
+        assert_eq!(archer, before);
+        assert_eq!(archer.armor_against(cavalry), 10000);
     }
 }

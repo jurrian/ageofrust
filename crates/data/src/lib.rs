@@ -30,6 +30,36 @@ pub struct TerrainId(pub u16);
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 pub struct UnitTypeId(pub u16);
 
+/// Index of an armor class in [`GameData::armor_classes`].
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Serialize, Deserialize)]
+pub struct ArmorClassId(pub u16);
+
+/// DE's number of the melee armor class.
+pub const MELEE: u16 = 4;
+/// DE's number of the pierce armor class.
+pub const PIERCE: u16 = 3;
+
+/// A kind of damage and the armor against it, as AoE2 DE's armor classes.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct ArmorClass {
+    /// Unique name, used by other data to refer to it.
+    pub name: String,
+    /// DE's class number.
+    pub number: u16,
+}
+
+/// An amount of damage dealt, or of armor held, against one armor class.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Hit {
+    /// Name of the armor class.
+    pub class: String,
+    /// Damage, or armor.
+    pub amount: i32,
+    /// [`Hit::class`] resolved on load.
+    #[serde(skip)]
+    pub class_id: ArmorClassId,
+}
+
 /// A kind of ground.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Terrain {
@@ -90,9 +120,15 @@ pub struct UnitType {
     /// How it fights; `None` for units that cannot attack.
     #[serde(default)]
     pub attack: Option<Attack>,
-    /// Damage subtracted from each hit.
+    /// Armor against each class listed, sorted by class on load.
     #[serde(default)]
-    pub armor: Armor,
+    pub armor: Vec<Hit>,
+    /// Armor against every class not listed.
+    #[serde(default = "default_armor")]
+    pub default_armor: i32,
+    /// Share of the damage above the first hit that is resisted.
+    #[serde(default)]
+    pub bonus_damage_resistance: Fixed,
     /// How far, in tiles, it notices enemies.
     #[serde(default)]
     pub line_of_sight: Fixed,
@@ -110,45 +146,42 @@ pub struct UnitType {
     pub build_ids: Vec<UnitTypeId>,
 }
 
+fn default_armor() -> i32 {
+    10000
+}
+
+impl UnitType {
+    /// The armor against a class: the listed amount, else [`UnitType::default_armor`].
+    pub fn armor_against(&self, class: ArmorClassId) -> i32 {
+        self.armor
+            .iter()
+            .find(|h| h.class_id == class)
+            .map_or(self.default_armor, |h| h.amount)
+    }
+}
+
 /// How a unit fights.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Attack {
-    /// Damage per hit before armor.
-    pub damage: u32,
-    /// Which armor applies.
-    pub kind: DamageKind,
+    /// Damage per hit against each class listed, before armor; sorted by class
+    /// on load.
+    pub hits: Vec<Hit>,
+    /// Whether it shoots; ranged hits can be dodged by a projectile's flight.
+    #[serde(default)]
+    pub ranged: bool,
     /// Reach in tiles beyond touching; 0 for melee.
     pub range: Fixed,
     /// Seconds between hits.
     pub reload: Fixed,
 }
 
-/// The kind of damage an attack deals.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub enum DamageKind {
-    /// Hand to hand.
-    Melee,
-    /// Arrows and other missiles.
-    Pierce,
-}
-
-/// Damage subtracted from each hit, per kind.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Armor {
-    /// Against melee attacks.
-    pub melee: u32,
-    /// Against pierce attacks.
-    pub pierce: u32,
-}
-
-impl Armor {
-    /// The armor against a kind of damage.
-    pub fn against(&self, kind: DamageKind) -> u32 {
-        match kind {
-            DamageKind::Melee => self.melee,
-            DamageKind::Pierce => self.pierce,
-        }
+impl Attack {
+    /// The damage against a class; `None` if it does not hit it.
+    pub fn amount(&self, class: ArmorClassId) -> Option<i32> {
+        self.hits
+            .iter()
+            .find(|h| h.class_id == class)
+            .map(|h| h.amount)
     }
 }
 
@@ -238,6 +271,9 @@ pub struct GatherRate {
 /// All game content of a game session.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct GameData {
+    /// Armor classes, indexed by [`ArmorClassId`].
+    #[serde(default)]
+    pub armor_classes: Vec<ArmorClass>,
     /// Terrains, indexed by [`TerrainId`].
     pub terrains: Vec<Terrain>,
     /// Unit types, indexed by [`UnitTypeId`].
@@ -298,6 +334,7 @@ impl GameData {
             name: name.to_owned(),
             reason,
         };
+        self.resolve_classes()?;
         let ids = |names: &[String], owner: &str| -> Result<Vec<UnitTypeId>, DataError> {
             names
                 .iter()
@@ -409,11 +446,94 @@ impl GameData {
         Ok(())
     }
 
+    /// Resolves the armor class names of hits and effects, and sorts the hits.
+    fn resolve_classes(&mut self) -> Result<(), DataError> {
+        let invalid = |name: &str, reason: String| DataError::Invalid {
+            name: name.to_owned(),
+            reason,
+        };
+        let classes = self.armor_classes.clone();
+        let id_of = |name: &str, owner: &str| {
+            classes
+                .iter()
+                .position(|c| c.name == name)
+                .and_then(|i| u16::try_from(i).ok())
+                .map(ArmorClassId)
+                .ok_or_else(|| invalid(owner, format!("unknown armor class {name:?}")))
+        };
+        let resolve_hits = |hits: &mut Vec<Hit>, owner: &str| -> Result<(), DataError> {
+            for h in hits.iter_mut() {
+                h.class_id = id_of(&h.class, owner)?;
+            }
+            hits.sort_by_key(|h| h.class_id);
+            if hits.windows(2).any(|w| w[0].class_id == w[1].class_id) {
+                return Err(invalid(owner, "lists an armor class twice".to_owned()));
+            }
+            Ok(())
+        };
+        let melee = self.armor_class_by_number(MELEE);
+        let pierce = self.armor_class_by_number(PIERCE);
+        for u in &mut self.unit_types {
+            if let Some(a) = &mut u.attack {
+                resolve_hits(&mut a.hits, &u.name)?;
+            }
+            resolve_hits(&mut u.armor, &u.name)?;
+            let lists = |c: Option<ArmorClassId>| {
+                c.is_some_and(|c| u.armor.iter().any(|h| h.class_id == c))
+            };
+            if u.default_armor > 0 && !lists(melee) && !lists(pierce) {
+                return Err(invalid(
+                    &u.name,
+                    "lists neither melee nor pierce armor".to_owned(),
+                ));
+            }
+        }
+        let effects = self
+            .techs
+            .iter_mut()
+            .flat_map(|t| t.effects.iter_mut().map(|e| (e, t.name.as_str())))
+            .chain(
+                self.civs
+                    .iter_mut()
+                    .flat_map(|c| c.bonuses.iter_mut().map(|e| (e, c.name.as_str()))),
+            );
+        for (e, owner) in effects {
+            let takes_class = matches!(e.attribute, Attribute::Attack | Attribute::Armor);
+            e.class_id = match (&e.class, takes_class) {
+                (Some(name), true) => Some(id_of(name, owner)?),
+                (None, false) => None,
+                (None, true) => {
+                    return Err(invalid(
+                        owner,
+                        "an attack or armor effect needs a class".to_owned(),
+                    ));
+                }
+                (Some(_), false) => {
+                    return Err(invalid(
+                        owner,
+                        "only attack and armor effects take a class".to_owned(),
+                    ));
+                }
+            };
+        }
+        Ok(())
+    }
+
     fn validate(&self) -> Result<(), DataError> {
         unique_names("terrain", self.terrains.iter().map(|t| t.name.as_str()))?;
         unique_names("unit type", self.unit_types.iter().map(|u| u.name.as_str()))?;
         unique_names("tech", self.techs.iter().map(|t| t.name.as_str()))?;
         unique_names("civ", self.civs.iter().map(|c| c.name.as_str()))?;
+        unique_names(
+            "armor class",
+            self.armor_classes.iter().map(|c| c.name.as_str()),
+        )?;
+        if !unique(self.armor_classes.iter().map(|c| c.number)) {
+            return Err(DataError::Invalid {
+                name: "armor_classes".to_owned(),
+                reason: "two classes share a number".to_owned(),
+            });
+        }
 
         let invalid = |name: &str, reason: &str| DataError::Invalid {
             name: name.to_owned(),
@@ -451,9 +571,9 @@ impl GameData {
             if !unique(u.dropsite.iter().copied()) {
                 return Err(invalid(&u.name, "dropsite repeats a resource kind"));
             }
-            if let Some(a) = u.attack {
-                if a.damage == 0 {
-                    return Err(invalid(&u.name, "attack damage must be positive"));
+            if let Some(a) = &u.attack {
+                if !a.hits.iter().any(|h| h.amount > 0) {
+                    return Err(invalid(&u.name, "attack needs a positive amount"));
                 }
                 if a.reload <= Fixed::ZERO {
                     return Err(invalid(&u.name, "attack reload must be positive"));
@@ -504,6 +624,23 @@ impl GameData {
         &self.civs[usize::from(id.0)]
     }
 
+    /// The armor class with this ID.
+    pub fn armor_class(&self, id: ArmorClassId) -> &ArmorClass {
+        &self.armor_classes[usize::from(id.0)]
+    }
+
+    /// Looks up an armor class by name.
+    pub fn armor_class_id(&self, name: &str) -> Option<ArmorClassId> {
+        let i = self.armor_classes.iter().position(|c| c.name == name)?;
+        Some(ArmorClassId(u16::try_from(i).ok()?))
+    }
+
+    /// Looks up an armor class by DE's class number.
+    pub fn armor_class_by_number(&self, number: u16) -> Option<ArmorClassId> {
+        let i = self.armor_classes.iter().position(|c| c.number == number)?;
+        Some(ArmorClassId(u16::try_from(i).ok()?))
+    }
+
     /// Looks up a civilization by name.
     pub fn civ_id(&self, name: &str) -> Option<CivId> {
         let i = self.civs.iter().position(|c| c.name == name)?;
@@ -530,6 +667,11 @@ impl GameData {
     /// Checksum of everything that affects the simulation (not presentation colours).
     pub fn checksum(&self) -> Checksum {
         let mut h = Hasher::new();
+        (self.armor_classes.len() as u64).hash_state(&mut h);
+        for c in &self.armor_classes {
+            hash_str(&c.name, &mut h);
+            c.number.hash_state(&mut h);
+        }
         (self.terrains.len() as u64).hash_state(&mut h);
         for t in &self.terrains {
             hash_str(&t.name, &mut h);
@@ -560,10 +702,19 @@ impl GameData {
             let dropsite: Vec<u8> = u.dropsite.iter().map(|k| k.index() as u8).collect();
             dropsite.hash_state(&mut h);
             u.cost.as_array().hash_state(&mut h);
-            u.attack
-                .map(|a| (a.damage, (a.kind as u8, (a.range, a.reload))))
-                .hash_state(&mut h);
-            (u.armor.melee, u.armor.pierce).hash_state(&mut h);
+            match &u.attack {
+                None => 0u8.hash_state(&mut h),
+                Some(a) => {
+                    1u8.hash_state(&mut h);
+                    hash_hits(&a.hits, &mut h);
+                    a.ranged.hash_state(&mut h);
+                    a.range.hash_state(&mut h);
+                    a.reload.hash_state(&mut h);
+                }
+            }
+            hash_hits(&u.armor, &mut h);
+            u.default_armor.hash_state(&mut h);
+            u.bonus_damage_resistance.hash_state(&mut h);
             u.line_of_sight.hash_state(&mut h);
             u.create_time.hash_state(&mut h);
             (u.pop_cost, u.pop_space).hash_state(&mut h);
@@ -612,6 +763,14 @@ impl GameData {
     }
 }
 
+fn hash_hits(hits: &[Hit], h: &mut Hasher) {
+    (hits.len() as u64).hash_state(h);
+    for hit in hits {
+        hit.class_id.hash_state(h);
+        hit.amount.hash_state(h);
+    }
+}
+
 fn hash_effects(effects: &[Effect], h: &mut Hasher) {
     (effects.len() as u64).hash_state(h);
     for e in effects {
@@ -623,15 +782,16 @@ fn hash_effects(effects: &[Effect], h: &mut Hasher) {
         let (attribute, kind) = match e.attribute {
             Attribute::Hp => (0u8, 0u8),
             Attribute::Speed => (1, 0),
-            Attribute::Damage => (2, 0),
+            Attribute::Attack => (2, 0),
             Attribute::Range => (3, 0),
-            Attribute::MeleeArmor => (4, 0),
-            Attribute::PierceArmor => (5, 0),
+            Attribute::Armor => (4, 0),
+            Attribute::BonusDamageResistance => (5, 0),
             Attribute::LineOfSight => (6, 0),
             Attribute::Capacity => (7, 0),
             Attribute::GatherRate(k) => (8, k.index() as u8),
         };
         (attribute, kind).hash_state(h);
+        e.class_id.map(|c| c.0).hash_state(h);
         (e.op as u8).hash_state(h);
         e.value.hash_state(h);
     }
@@ -677,6 +837,12 @@ impl StateHash for TerrainId {
     }
 }
 
+impl StateHash for ArmorClassId {
+    fn hash_state(&self, h: &mut Hasher) {
+        self.0.hash_state(h);
+    }
+}
+
 impl StateHash for UnitTypeId {
     fn hash_state(&self, h: &mut Hasher) {
         self.0.hash_state(h);
@@ -685,15 +851,17 @@ impl StateHash for UnitTypeId {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Armor, CivId, DamageKind, DataError, GameData, ResourceKind, Supply, TerrainId, UnitTypeId,
-    };
+    use super::{CivId, DataError, GameData, ResourceKind, Supply, TerrainId, UnitTypeId};
     use oar_core::Fixed;
 
     const SANDBOX: &str = include_str!("../../../assets/sandbox.ron");
 
     fn sandbox() -> GameData {
         GameData::from_ron(SANDBOX).unwrap()
+    }
+
+    fn t<'a>(data: &'a GameData, name: &str) -> &'a super::UnitType {
+        data.unit_type(data.unit_type_id(name).unwrap())
     }
 
     #[test]
@@ -844,7 +1012,11 @@ mod tests {
     #[test]
     fn invalid_build_and_train_lists_are_rejected() {
         for (from, to, name) in [
-            ("trains: [\"militia\"]", "trains: [\"dragon\"]", "barracks"),
+            (
+                "trains: [\"militia\", \"spearman\"]",
+                "trains: [\"dragon\"]",
+                "barracks",
+            ),
             ("builds: [\"house\"", "builds: [\"tree\"", "villager"),
             (
                 "cost: (food: 60, gold: 20), create_time: 21,",
@@ -878,22 +1050,18 @@ mod tests {
     fn combat_values_load() {
         let data = sandbox();
         let t = |n: &str| data.unit_type(data.unit_type_id(n).unwrap());
-        let archer = t("archer").attack.unwrap();
+        let class = |n: &str| data.armor_class_id(n).unwrap();
+        let archer = t("archer").attack.as_ref().unwrap();
         assert_eq!(
-            (archer.damage, archer.kind, archer.range),
-            (4, DamageKind::Pierce, Fixed::from_int(4))
+            (archer.amount(class("pierce")), archer.ranged, archer.range),
+            (Some(4), true, Fixed::from_int(4))
         );
         assert_eq!(archer.reload, Fixed::from_int(2));
         assert_eq!(t("archer").line_of_sight, Fixed::from_int(6));
-        assert_eq!(
-            t("militia").armor,
-            Armor {
-                melee: 0,
-                pierce: 1
-            }
-        );
-        assert_eq!(t("town_center").armor.against(DamageKind::Melee), 3);
-        assert_eq!(t("town_center").armor.against(DamageKind::Pierce), 5);
+        assert_eq!(t("militia").armor_against(class("pierce")), 1);
+        assert_eq!(t("militia").armor_against(class("melee")), 0);
+        assert_eq!(t("town_center").armor_against(class("melee")), 3);
+        assert_eq!(t("town_center").armor_against(class("pierce")), 5);
         assert!(t("tree").attack.is_none());
         let range = data.unit_type_id("archery_range").unwrap();
         assert!(t("villager").build_ids.contains(&range));
@@ -904,27 +1072,103 @@ mod tests {
     }
 
     #[test]
+    fn armor_classes_resolve_and_sort() {
+        let data = sandbox();
+        let spear = t(&data, "spearman");
+        let cavalry = data.armor_class_id("cavalry").unwrap();
+        assert_eq!(data.armor_class(cavalry).number, 8);
+        assert_eq!(data.armor_class_by_number(8), Some(cavalry));
+        let hits = &spear.attack.as_ref().unwrap().hits;
+        assert!(
+            hits.windows(2).all(|w| w[0].class_id < w[1].class_id),
+            "sorted by class"
+        );
+        assert_eq!(spear.attack.as_ref().unwrap().amount(cavalry), Some(15));
+        assert_eq!(
+            spear.armor_against(cavalry),
+            10000,
+            "unlisted class uses the default"
+        );
+    }
+
+    fn invalid_name(text: &str) -> String {
+        match GameData::from_ron(text) {
+            Err(DataError::Invalid { name, .. }) => name,
+            other => panic!("expected Invalid, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn unknown_or_missing_classes_are_errors() {
+        let replaced = |from: &str, to: &str| {
+            let text = SANDBOX.replace(from, to);
+            assert_ne!(text, SANDBOX, "{from}");
+            text
+        };
+        let hit =
+            "attack: (hits: [(class: \"pierce\", amount: 4), (class: \"spearman\", amount: 3)]";
+        assert_eq!(
+            invalid_name(&replaced(
+                hit,
+                "attack: (hits: [(class: \"dragon\", amount: 4)]"
+            )),
+            "archer"
+        );
+        assert_eq!(
+            invalid_name(&replaced(
+                hit,
+                "attack: (hits: [(class: \"pierce\", amount: 0)]"
+            )),
+            "archer"
+        );
+        assert_eq!(
+            invalid_name(&replaced(
+                hit,
+                "attack: (hits: [(class: \"pierce\", amount: 4), (class: \"pierce\", amount: 3)]"
+            )),
+            "archer"
+        );
+        assert_eq!(
+            invalid_name(&replaced(
+                "attribute: Attack, class: \"melee\"",
+                "attribute: Attack"
+            )),
+            "forging"
+        );
+        assert_eq!(
+            invalid_name(&replaced(
+                "attribute: Hp, op: Add, value: 15",
+                "attribute: Hp, class: \"melee\", op: Add, value: 15"
+            )),
+            "loom"
+        );
+        let barracks_armor = "trains: [\"militia\", \"spearman\"],\n            armor: [(class: \"melee\", amount: 0), (class: \"pierce\", amount: 7), (class: \"building\", amount: 0)]";
+        assert_eq!(
+            invalid_name(&replaced(
+                barracks_armor,
+                "trains: [\"militia\", \"spearman\"],\n            armor: []"
+            )),
+            "barracks",
+            "lists neither melee nor pierce armor"
+        );
+        // Ruling R1: a unit without default armor needs no listed armor.
+        let none = replaced(
+            "(name: \"tree\", default_armor: 0, hp: 20",
+            "(name: \"tree\", default_armor: 0, armor: [], hp: 20",
+        );
+        assert!(GameData::from_ron(&none).is_ok());
+    }
+
+    #[test]
     fn invalid_attacks_are_rejected() {
-        for (to, name) in [
-            (
-                "attack: (damage: 4, kind: Pierce, range: 4, reload: 0)",
-                "archer",
-            ),
-            (
-                "attack: (damage: 0, kind: Pierce, range: 4, reload: 2)",
-                "archer",
-            ),
-            (
-                "attack: (damage: 4, kind: Pierce, range: -1, reload: 2)",
-                "archer",
-            ),
+        let hits = "hits: [(class: \"pierce\", amount: 4), (class: \"spearman\", amount: 3)], ranged: true, range: 4, reload: 2";
+        for to in [
+            "hits: [(class: \"pierce\", amount: 4)], range: 4, reload: 0",
+            "hits: [(class: \"pierce\", amount: 4)], range: -1, reload: 2",
         ] {
-            let text =
-                SANDBOX.replace("attack: (damage: 4, kind: Pierce, range: 4, reload: 2)", to);
-            assert!(
-                matches!(GameData::from_ron(&text), Err(DataError::Invalid { name: n, .. }) if n == name),
-                "{to}"
-            );
+            let text = SANDBOX.replace(hits, to);
+            assert_ne!(text, SANDBOX);
+            assert_eq!(invalid_name(&text), "archer", "{to}");
         }
     }
 
@@ -932,14 +1176,34 @@ mod tests {
     fn checksum_covers_combat() {
         let base = sandbox();
         let mut stronger = base.clone();
-        stronger.unit_types[1].attack.as_mut().unwrap().damage += 1;
+        stronger.unit_types[1].attack.as_mut().unwrap().hits[0].amount += 1;
         assert_ne!(stronger.checksum(), base.checksum());
         let mut armored = base.clone();
-        armored.unit_types[1].armor.melee += 1;
+        armored.unit_types[1].armor[0].amount += 1;
         assert_ne!(armored.checksum(), base.checksum());
         let mut sighted = base.clone();
         sighted.unit_types[1].line_of_sight = Fixed::from_int(9);
         assert_ne!(sighted.checksum(), base.checksum());
+    }
+
+    #[test]
+    fn checksum_covers_classes() {
+        let base = sandbox();
+        let mut changed = base.clone();
+        changed.unit_types[10].attack.as_mut().unwrap().hits[1].amount += 1;
+        assert_ne!(changed.checksum(), base.checksum());
+        let mut changed = base.clone();
+        changed.unit_types[1].default_armor -= 1;
+        assert_ne!(changed.checksum(), base.checksum());
+        let mut changed = base.clone();
+        changed.unit_types[1].bonus_damage_resistance = Fixed::from_ratio(1, 4);
+        assert_ne!(changed.checksum(), base.checksum());
+        let mut changed = base.clone();
+        changed.armor_classes[3].number += 1;
+        assert_ne!(changed.checksum(), base.checksum());
+        let mut changed = base.clone();
+        changed.unit_types[10].attack.as_mut().unwrap().ranged = false;
+        assert_ne!(changed.checksum(), base.checksum());
     }
 
     #[test]
@@ -966,8 +1230,8 @@ mod tests {
                 "forging",
             ),
             (
-                "trains: [\"archer\"], armor: (pierce: 7), requires: [\"feudal_age\"]",
-                "trains: [\"archer\"], armor: (pierce: 7), requires: [\"iron_age\"]",
+                "trains: [\"archer\"], armor: [(class: \"melee\", amount: 0), (class: \"pierce\", amount: 7), (class: \"building\", amount: 0)], requires: [\"feudal_age\"]",
+                "trains: [\"archer\"], armor: [(class: \"melee\", amount: 0), (class: \"pierce\", amount: 7), (class: \"building\", amount: 0)], requires: [\"iron_age\"]",
                 "archery_range",
             ),
         ] {
