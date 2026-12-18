@@ -12,6 +12,7 @@ Things the user asked for that are not done yet. Remove an item when it is done.
 - DE interface, features for later (their buttons are placeholders with the tooltip "Not implemented yet" for now): player scores list above the minimap, minimap toggles (flare, player colours, filter, colour mode), diplomacy, chat, objectives, settings dialog, tech tree, control groups, collapsing the command panel, the idle villager button's cycling, the age-up button.
 - Verify the civ to panel style mapping against DE (see the m1k design: `icon_set` 4, 7 and 11, and how the newer civs get their own folders).
 - The start screen could offer a civ too (`--civ NAME` exists for single player).
+- Check on DE how a building shows its attack: we draw only the standing graphic while it shoots (its attack graphic in the data is a single overlay layer), so the arrow and fire overlay is not shown yet.
 
 ## Low priority: left over from milestone 1j (performance)
 
