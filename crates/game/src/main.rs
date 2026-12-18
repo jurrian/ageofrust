@@ -1,6 +1,7 @@
 //! The game client: draws the simulation with Bevy and turns input into commands.
 
 mod audio;
+mod bench;
 mod content;
 mod fog;
 mod hud;
@@ -111,6 +112,14 @@ fn main() -> AppExit {
             seed: options.seed,
         })
         .insert_resource(AiChoice(options.ai));
+    if let Some(out) = options.bench.clone() {
+        app.insert_resource(bench::BenchRun::new(out)).add_systems(
+            Update,
+            bench::run
+                .run_if(in_state(AppState::Playing))
+                .run_if(resource_exists::<Game>),
+        );
+    }
     app.add_systems(Update, screenshot_menu.run_if(in_state(AppState::Menu)));
     add_game_systems(&mut app);
     app.run()
@@ -213,6 +222,10 @@ fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
 /// Creates the game the [`Launch`] asks for. A connection that fails at
 /// once returns to the start screen, unless the run is scripted with
 /// `--exit-at`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes its parameters as system params"
+)]
 fn start_game(
     mut commands: Commands,
     content: Res<content::Content>,
@@ -220,6 +233,7 @@ fn start_game(
     stop_at: Res<StopAt>,
     map_choice: Res<MapChoice>,
     ai: Res<AiChoice>,
+    bench: Option<Res<bench::BenchRun>>,
     mut next: ResMut<NextState<AppState>>,
 ) {
     let data = content.data.clone();
@@ -228,7 +242,12 @@ fn start_game(
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |d| d.as_nanos() as u64)
     });
-    let setup = content.setup(&map_choice.name, seed);
+    let script = bench.is_some();
+    let setup = if script {
+        oar_bench::battle(&data, oar_bench::Size::FULL)
+    } else {
+        content.setup(&map_choice.name, seed)
+    };
     let players = setup.players;
     let sim = Sim::new(data.clone(), &setup).expect("sandbox setup is valid");
     let net = connect(&launch, &data, &setup);
@@ -242,7 +261,14 @@ fn start_game(
         net,
         recenter: true,
         stop_at: stop_at.0,
-        fog: Fog::new(sim.map().width(), sim.map().height()),
+        fog: {
+            let mut fog = Fog::new(sim.map().width(), sim.map().height());
+            if script {
+                // Every unit drawn: the worst case.
+                fog.reveal_all();
+            }
+            fog
+        },
         fog_tick: None,
         previous: positions(&sim),
         sim,
@@ -252,7 +278,8 @@ fn start_game(
         placing: None,
         feedback: None,
         menu_open: false,
-        ai: if launch.mode == Mode::Offline && ai.0 {
+        script,
+        ai: if launch.mode == Mode::Offline && ai.0 && !script {
             (0..players)
                 .map(PlayerId)
                 .filter(|&p| p != sandbox::LOCAL_PLAYER)
@@ -277,9 +304,10 @@ fn end_game(mut commands: Commands, game: Res<Game>, mut status: ResMut<menu::Me
 /// Waits for vsync only while the window has focus. A hidden window under
 /// vsync can stall each frame for a second, which would slow the game and,
 /// in lockstep, every other player; unfocused, winit caps updates at 60 Hz.
-fn present_by_focus(mut windows: Query<&mut Window>) {
+fn present_by_focus(mut windows: Query<&mut Window>, bench: Option<Res<bench::BenchRun>>) {
     for mut window in &mut windows {
-        let mode = if window.focused {
+        // A benchmark measures frames as fast as they come.
+        let mode = if window.focused && bench.is_none() {
             bevy::window::PresentMode::AutoVsync
         } else {
             bevy::window::PresentMode::AutoNoVsync
@@ -436,6 +464,8 @@ pub struct Game {
     pub menu_open: bool,
     /// Players the computer plays, in single player.
     ai: Vec<PlayerId>,
+    /// Whether every player follows the benchmark battle's script.
+    script: bool,
 }
 
 impl Game {
@@ -727,6 +757,9 @@ fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>) {
                         payload,
                     })
                     .collect();
+                if game.script {
+                    commands.extend(oar_bench::script(&game.sim, at, oar_bench::FIGHT_AT));
+                }
                 for &player in &game.ai {
                     if oar_ai::thinks_at(player, at) {
                         let thoughts = oar_ai::think(&game.sim, player);

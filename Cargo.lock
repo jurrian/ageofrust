@@ -3588,6 +3588,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "oar-ai",
+ "oar-bench",
  "oar-core",
  "oar-data",
  "oar-maps",
