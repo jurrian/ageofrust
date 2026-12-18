@@ -77,3 +77,13 @@ strategy and give almost no rules.
 - `resources/_common/performance/benchmark.aoe2spgame` is a raw-deflate (`wbits -15`)
   save, 22 MB inflated: about 1.2 MB of AI memory per player, then map arrays at
   about 10.6 MB, then variable-length object records.
+
+## `.dat` fields the converter parses but drops
+
+`Tools_Builds/docs/Source.7z` holds the source of genieutils (GPL), whose
+`src/dat` names DE's fields. Compared with `crates/convert/src/dat/units.rs`:
+
+- **Train locations are split wrongly.** DE stores `count x {train time i16, building i16, button u8, hotkey i32}`. We read the first location's first five bytes as `creation_time`, `train_location_id` and `creation_button_id`, then `count - 1` "variants" whose `unknown_0` and `unknown_1` are the previous location's hotkey and whose `unknown_2` to `unknown_4` are the next location's time, building and button; `unknown_de2_6` and `_7` are the last hotkey. 18 units have a second building (`dump_train_locations` example): Pikeman, Halberdier and Serjeant also at the Donjon (1665), Petard and Konnik also at the Krepost (1251), Temple Guard at the Barracks (28 s) and building 104 (25 s), Serjeant 12 s at the Castle but 16 s at the Donjon.
+- **Misnamed:** `heal_timer` is RearAttackModifier; `min_convert_mod` and `max_convert_mod` are Min and Max Conversion Time Mod; `charge_cost` is ChargeEvent.
+- **Named by genieutils:** `unknown_de2_0` to `_4` (combat) are DamageReflection, FriendlyFireDamage, InterruptFrame, GarrisonFirepower, AttackGraphic2; `unknown_de2_8` to `_15` (creatable) are IdleAttackGraphic, ChargeTarget, ChargeProjectileUnit, AttackPriority, InvulnerabilityLevel (an `f32`, read as `i32`), then ButtonIconID `i16`, ButtonShortTooltipID `i32`, ButtonExtendedTooltipID `i32`, ButtonHotkeyAction `i16` (same 12 bytes we read as three `i32`); the task's `unknown_de2` is Enabled.
+- **Gameplay fields dropped** (parsed, never used): blast damage, range and levels (splash), bonus damage resistance, rear and flank attack modifiers, charge fields (DE charge attacks), conversion time and chance mods, garrison repair rate, garrison firepower, damage reflection, friendly fire, attack reaction, search radius, turn speed and yaw rates, transform unit, and every task field beyond kind and target (`work_value1` and `2`, `work_range`, `search_time`, `gather_type`, `owner_type`, `combat_level_flag`, `carry_check`), which carry per-task rates such as heal and aura values.
