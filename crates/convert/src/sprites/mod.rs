@@ -43,11 +43,37 @@ fn roles(dat: &Dat, id: usize) -> [Option<usize>; 4] {
     ]
 }
 
-/// The graphics to export for the units, with their deltas.
+/// A building's annex units with their offsets in tiles.
+fn annexes(dat: &Dat, id: usize) -> Vec<(usize, f32, f32)> {
+    let Some(building) = source(dat, id).and_then(|u| u.building.as_ref()) else {
+        return Vec::new();
+    };
+    building
+        .building_annex
+        .iter()
+        .filter_map(|a| Some((usize::try_from(a.unit_id).ok()?, a.misplaced0, a.misplaced1)))
+        .collect()
+}
+
+/// Screen pixels of an offset in tiles: a tile is 96 by 48 pixels.
+fn tile_to_pixels(a: f32, b: f32) -> (i32, i32) {
+    (
+        ((a + b) * 48.0).round() as i32,
+        ((b - a) * 24.0).round() as i32,
+    )
+}
+
+/// The graphics to export for the units and their annexes, with deltas.
 pub fn graphics_of(dat: &Dat, units: &BTreeMap<usize, String>) -> Vec<usize> {
+    let annex_ids = units
+        .keys()
+        .flat_map(|&id| annexes(dat, id))
+        .map(|(a, _, _)| a);
     let mut todo: Vec<usize> = units
         .keys()
-        .flat_map(|&id| roles(dat, id))
+        .copied()
+        .chain(annex_ids)
+        .flat_map(|id| roles(dat, id))
         .flatten()
         .collect();
     let mut seen = BTreeSet::new();
@@ -143,10 +169,11 @@ pub fn export_graphic(
         .deltas
         .iter()
         .filter_map(|d| {
-            let other = dat
-                .graphics
-                .get(usize::try_from(d.graphic_id).ok()?)?
-                .as_ref()?;
+            // A delta without a graphic shifts the graphic itself.
+            let other = match usize::try_from(d.graphic_id) {
+                Ok(id) => dat.graphics.get(id)?.as_ref()?,
+                Err(_) => graphic,
+            };
             Some(SpriteDelta {
                 graphic: other.filename.clone(),
                 offset_x: d.offset_x.into(),
@@ -225,6 +252,18 @@ pub fn export(
                 .map(|gr| gr.filename.clone())
         };
         let [idle, walk, attack, death] = roles(dat, id);
+        let annexes = annexes(dat, id)
+            .into_iter()
+            .filter_map(|(annex, a, b)| {
+                let graphic = name_of(roles(dat, annex)[0])?;
+                let (offset_x, offset_y) = tile_to_pixels(a, b);
+                Some(SpriteDelta {
+                    graphic,
+                    offset_x,
+                    offset_y,
+                })
+            })
+            .collect();
         manifest.units.insert(
             name.clone(),
             UnitGraphics {
@@ -232,6 +271,7 @@ pub fn export(
                 walk: name_of(walk),
                 attack: name_of(attack),
                 death: name_of(death),
+                annexes,
             },
         );
     }

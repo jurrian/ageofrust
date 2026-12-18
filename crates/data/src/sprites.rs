@@ -25,7 +25,9 @@ pub struct SpriteGraphic {
     pub frame_time: Fixed,
     /// `angles * frames_per_angle` frames, angle by angle.
     pub frames: Vec<SpriteFrame>,
-    /// Graphics drawn with this one, such as the parts of a building.
+    /// Graphics drawn with this one, such as the parts of a building. A
+    /// delta naming this graphic itself draws it at that offset instead of
+    /// at the anchor.
     pub deltas: Vec<SpriteDelta>,
     /// Whether a player colour mask sheet exists.
     pub mask: bool,
@@ -60,4 +62,8 @@ pub struct UnitGraphics {
     pub walk: Option<String>,
     pub attack: Option<String>,
     pub death: Option<String>,
+    /// Further parts of a building, drawn with its idle graphic at a pixel
+    /// offset, in drawing order.
+    #[serde(default)]
+    pub annexes: Vec<SpriteDelta>,
 }

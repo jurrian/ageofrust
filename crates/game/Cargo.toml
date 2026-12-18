@@ -4,7 +4,16 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "oar-game"
+path = "src/main.rs"
+
+[[bin]]
+name = "oar-viewer"
+path = "src/bin/viewer.rs"
+
 [dependencies]
+ron.workspace = true
 oar-core.workspace = true
 oar-data.workspace = true
 oar-sim.workspace = true

@@ -3397,6 +3397,7 @@ dependencies = [
  "oar-data",
  "oar-net",
  "oar-sim",
+ "ron",
 ]
 
 [[package]]
