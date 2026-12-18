@@ -25,8 +25,16 @@ pub const GATHERERS: [(usize, ResourceKind); 4] = [
 pub const BUILDER: usize = 118;
 
 /// Gaia unit classes that hold resources: berry bushes, stone mines, prey,
+/// predators (the boar),
 /// trees, gold mines and herdables.
-const RESOURCE_CLASSES: [i16; 6] = [7, 8, 9, 15, 32, 58];
+const RESOURCE_CLASSES: [i16; 7] = [7, 8, 9, 10, 15, 32, 58];
+
+/// The farm class, whose food DE sets at game start through a resource the
+/// schema has no place for.
+const FARM_CLASS: i16 = 49;
+
+/// A farm's food in DE.
+const FARM_FOOD: u32 = 175;
 
 const MELEE_CLASS: i16 = 4;
 const PIERCE_CLASS: i16 = 3;
@@ -294,10 +302,23 @@ fn unit_type(unit: &Unit, name: String, report: &mut Report) -> UnitType {
                 amount: amount(s.amount),
             })
         })
-        .filter(|s| s.amount > 0 && head.unit_class != 3 && unit.unit_type != 70);
+        .filter(|s| {
+            s.amount > 0
+                && (RESOURCE_CLASSES.contains(&head.unit_class) || head.unit_class == FARM_CLASS)
+        })
+        .map(|s| {
+            if head.unit_class == FARM_CLASS {
+                Supply {
+                    amount: FARM_FOOD,
+                    ..s
+                }
+            } else {
+                s
+            }
+        });
     let footprint = if unit.unit_type == 80 {
         Some(u8::try_from(round(radius * Fixed::from_int(2)).clamp(1, 255)).unwrap_or(1))
-    } else if supply.is_some() {
+    } else if supply.is_some() && unit.speed.is_none() {
         Some(1)
     } else {
         None
@@ -478,6 +499,47 @@ mod tests {
             Some((ResourceKind::Wood, 100))
         );
         assert_eq!(tree.footprint, Some(1));
+    }
+
+    #[test]
+    fn animals_and_farms_hold_food_but_villagers_never() {
+        use crate::dat::units::ResourceStorage;
+        let mut dat = sample::dat();
+        let mut sheep = sample::unit(70, 594, 5501, "SHEEP");
+        sheep.object.head.unit_class = 58;
+        sheep.object.head.resource_storage[0] = ResourceStorage {
+            kind: 0,
+            amount: 100.0,
+            used_mode: 0,
+        };
+        dat.civs[0].units[594] = Some(sheep);
+        let mut farm = sample::unit(80, 50, 5502, "FARM");
+        farm.object.head.unit_class = 49;
+        farm.object.head.resource_storage[0] = ResourceStorage {
+            kind: 0,
+            amount: 15.0,
+            used_mode: 0,
+        };
+        dat.civs[1].units[50] = Some(farm);
+        dat.tech_tree
+            .buildings
+            .push(crate::dat::techs::BuildingNode {
+                id: 50,
+                ..Default::default()
+            });
+        let villager = dat.civs[1].units[sample::VILLAGER].as_mut().unwrap();
+        villager.object.head.resource_storage[1] = ResourceStorage {
+            kind: 0,
+            amount: 10.0,
+            used_mode: 0,
+        };
+        let strings = sample::strings();
+        let mut report = Report::default();
+        let types = convert_units(&dat, &mut Names::new(&strings), &mut report).types;
+        let supply = |name: &str| get(&types, name).supply.map(|s| (s.kind, s.amount));
+        assert_eq!(supply("sheep"), Some((ResourceKind::Food, 100)));
+        assert_eq!(supply("farm"), Some((ResourceKind::Food, 175)));
+        assert_eq!(supply("villager"), None);
     }
 
     #[test]

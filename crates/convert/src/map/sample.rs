@@ -386,6 +386,6 @@ fn creatable(location: usize, time: i16, cost: &[(i16, i16)]) -> CreatablePart {
 /// The sample's English strings.
 pub fn strings() -> Strings {
     Strings::parse(
-        "7222 \"Man-at-Arms\"\n5080 \"Man-at-Arms\"\n5083 \"Archer\"\n7022 \"Loom\"\n7035 \"Forging\"\n7101 \"Feudal Age\"\n7102 \"Castle Age\"\n7023 \"Coinage\"\n5121 \"Villager (Male)\"\n5164 \"Town Center\"\n5135 \"Barracks\"\n5079 \"Militia\"\n5401 \"Tree\"\n",
+        "5501 \"Sheep\"\n5502 \"Farm\"\n7222 \"Man-at-Arms\"\n5080 \"Man-at-Arms\"\n5083 \"Archer\"\n7022 \"Loom\"\n7035 \"Forging\"\n7101 \"Feudal Age\"\n7102 \"Castle Age\"\n7023 \"Coinage\"\n5121 \"Villager (Male)\"\n5164 \"Town Center\"\n5135 \"Barracks\"\n5079 \"Militia\"\n5401 \"Tree\"\n",
     )
 }
