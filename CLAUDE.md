@@ -27,6 +27,16 @@ Several Claude Code sessions may work on this repo at the same time. To keep the
 - Each worktree has its own `target/`, so its first build is a full build. The main `target/` is about 56 GB, so check free disk space before you start several worktrees. Don't point `CARGO_TARGET_DIR` at a shared directory: Cargo locks it, and branches would keep recompiling each other's output.
 - Converted game assets are stored outside the repo, under the home directory (see `crates/convert/src/main.rs`), and are found through the `OAR_*` environment variables. They work the same in every worktree, so there is nothing to copy.
 
+## Models: spend tokens where they matter
+
+When starting a subagent, set its `model` to the cheapest one that does the job well:
+
+- `haiku`: searches, file lookups, summaries of docs or logs.
+- `sonnet`: implementing a written plan task by task, routine edits, fixing failing tests, mechanical refactors.
+- The session's own model (Opus): design, planning, hard debugging and the final review of a branch.
+
+Never pick a costlier model than the session's own, unless the user asks for it.
+
 ## Build and check
 
 ```sh
