@@ -313,6 +313,15 @@ mod tests {
     }
 
     #[test]
+    fn bit_order_is_first_tile_in_the_top_bit() {
+        let nine = [true, false, true, true, false, false, false, false, true];
+        assert_eq!(pack_bits(&[true]), "80");
+        assert_eq!(pack_bits(&nine), "b080");
+        assert_eq!(unpack_bits("80", 1).unwrap(), vec![true]);
+        assert_eq!(unpack_bits("b080", 9).unwrap(), nine.to_vec());
+    }
+
+    #[test]
     fn unpack_rejects_wrong_length_and_non_hex() {
         assert!(unpack_bits("ff", 9).is_err());
         assert!(unpack_bits("ffff", 8).is_err());
