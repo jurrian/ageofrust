@@ -127,12 +127,32 @@ fn main() -> AppExit {
         }
         None => info!("playing converted data from {:?}", content.origin),
     }
+    let content_data = content.data.clone();
     app.insert_resource(content)
         .insert_resource(MapChoice {
             name: options.map.clone(),
             seed: options.seed,
         })
-        .insert_resource(AiChoice(options.ai));
+        .insert_resource(AiChoice(options.ai))
+        .insert_resource(saves::SaveAtExit {
+            name: options.save.clone(),
+            dir: saves::saves_dir(),
+            failed: false,
+        })
+        .add_systems(
+            OnEnter(AppState::Playing),
+            saves::restore_camera.after(start_game),
+        );
+    if let Some(slot) = &options.load {
+        let dir = saves::saves_dir();
+        match saves::prepare_load(dir.as_deref(), slot, &content_data, options.exit_at) {
+            Ok(pending) => app.insert_resource(pending),
+            Err(message) => {
+                eprintln!("error: {message}");
+                return AppExit::error();
+            }
+        };
+    }
     if let Some(out) = options.bench.clone() {
         app.insert_resource(bench::BenchRun::new(out)).add_systems(
             Update,
@@ -257,7 +277,12 @@ fn start_game(
     ai: Res<AiChoice>,
     bench: Option<Res<bench::BenchRun>>,
     mut next: ResMut<NextState<AppState>>,
+    pending: Option<ResMut<saves::PendingLoad>>,
 ) {
+    if let Some(game) = pending.and_then(|mut p| p.take_game()) {
+        commands.insert_resource(game);
+        return;
+    }
     let data = content.data.clone();
     let seed = map_choice.seed.unwrap_or_else(|| {
         std::time::SystemTime::now()
@@ -378,11 +403,17 @@ struct Stopped(Option<Duration>);
 
 /// Logs the checksum at the `--exit-at` tick and takes the screenshot asked
 /// for, then quits after [`EXIT_LINGER`].
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes its parameters as system params"
+)]
 fn exit_at(
     time: Res<Time>,
     game: Res<Game>,
     mut stopped: ResMut<Stopped>,
     screenshot: Res<ScreenshotPath>,
+    mut save: ResMut<saves::SaveAtExit>,
+    camera: Single<(&Transform, &Projection), With<Camera2d>>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -396,6 +427,7 @@ fn exit_at(
             game.sim.tick(),
             game.sim.checksum().0
         );
+        save.write(&game, saves::camera_of(camera.0, camera.1));
         if let Some(path) = &screenshot.0 {
             commands
                 .spawn(bevy::render::view::screenshot::Screenshot::primary_window())
@@ -404,7 +436,11 @@ fn exit_at(
         now
     });
     if now - since >= EXIT_LINGER {
-        exit.write(AppExit::Success);
+        exit.write(if save.failed {
+            AppExit::error()
+        } else {
+            AppExit::Success
+        });
     }
 }
 
@@ -1660,5 +1696,93 @@ mod tests {
         assert_eq!(tiles(&mut app), 0, "the world went with the game");
         enter(&mut app, AppState::Playing);
         assert_eq!(tiles(&mut app), first, "a second game has one world");
+    }
+
+    /// A scratch saves folder, removed on drop.
+    struct Scratch(std::path::PathBuf);
+    impl Scratch {
+        fn new(tag: &str) -> Scratch {
+            let p = std::env::temp_dir().join(format!("oar-main-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&p);
+            Scratch(p.join("saves"))
+        }
+    }
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(self.0.parent().unwrap());
+        }
+    }
+
+    #[test]
+    fn a_loaded_game_is_paused_and_continues_the_save() {
+        let dir = Scratch::new("load");
+        let mut first = playing(Mode::Offline);
+        for _ in 0..30 {
+            first
+                .world_mut()
+                .resource_mut::<Game>()
+                .sim
+                .step(&[])
+                .unwrap();
+        }
+        let (tick, checksum, data) = {
+            let game = first.world().resource::<Game>();
+            let file = crate::saves::capture(game, [10.0, 20.0, 2.0], "t", 5).unwrap();
+            crate::saves::save_slot(&dir.0, &file).unwrap();
+            (game.sim.tick(), game.sim.checksum(), game.data.clone())
+        };
+
+        let mut app = app(Mode::Offline);
+        app.world_mut().spawn((Camera2d, Transform::default()));
+        app.add_systems(
+            Update,
+            super::advance_simulation.run_if(in_state(AppState::Playing)),
+        );
+        app.add_systems(
+            OnEnter(AppState::Playing),
+            crate::saves::restore_camera.after(super::start_game),
+        );
+        let pending = crate::saves::prepare_load(Some(&dir.0), "t", &data, None).unwrap();
+        app.insert_resource(pending);
+        enter(&mut app, AppState::Playing);
+        let game = app.world().resource::<Game>();
+        assert!(game.paused());
+        assert_eq!((game.sim.tick(), game.sim.checksum()), (tick, checksum));
+        let (transform, projection) = app
+            .world_mut()
+            .query_filtered::<(&Transform, &Projection), With<Camera2d>>()
+            .single(app.world())
+            .unwrap();
+        assert_eq!(
+            crate::saves::camera_of(transform, projection),
+            [10.0, 20.0, 2.0]
+        );
+        assert_eq!(tick_after_a_while(&mut app), tick, "paused");
+        app.world_mut().resource_mut::<Game>().menu_open = false;
+        tick_after_a_while(&mut app);
+        assert!(tick_after_a_while(&mut app) > tick, "continues");
+    }
+
+    #[test]
+    fn a_game_saved_at_the_exit_tick_loads() {
+        let dir = Scratch::new("exit");
+        let mut app = playing(Mode::Offline);
+        app.world_mut().spawn((Camera2d, Transform::default()));
+        app.insert_resource(super::ScreenshotPath(None))
+            .init_resource::<super::Stopped>()
+            .insert_resource(crate::saves::SaveAtExit {
+                name: Some("at exit".into()),
+                dir: Some(dir.0.clone()),
+                failed: false,
+            })
+            .add_systems(Update, super::exit_at);
+        let tick = app.world().resource::<Game>().sim.tick();
+        app.world_mut().resource_mut::<Game>().stop_at = Some(tick);
+        app.update();
+        assert!(!app.world().resource::<crate::saves::SaveAtExit>().failed);
+        let (file, _) =
+            crate::saves::load_slot(&dir.0, "at exit", &crate::version::full()).unwrap();
+        assert_eq!(file.tick, tick);
+        assert_eq!(file.name, "at exit");
     }
 }

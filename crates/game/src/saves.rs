@@ -1,14 +1,20 @@
 //! Named save slots: one `<name>.save.ron` file per slot in the saves folder.
-#![allow(dead_code)] // Tasks 6 and 7 use it; remove with them.
 
+use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
 
-use oar_sim::save::{self, ClientSave, Compat, Header, SAVE_FORMAT, SaveFile};
+use bevy::prelude::*;
+use oar_data::{GameData, UnitTypeId};
+use oar_sim::save::{self, ClientSave, Compat, Header, SAVE_FORMAT, SaveError, SaveFile};
+use oar_sim::{PlayerId, Sim, StartUnit, UnitId};
 
-use crate::Game;
+use crate::fog::Fog;
 use crate::net::Net;
+use crate::{FEEDBACK_TIME, Game};
 
 /// Captures `game` for a save slot. Network games and benchmark runs cannot
 /// be saved.
@@ -44,6 +50,176 @@ pub fn capture(
             selected: game.selected.iter().map(|id| id.0).collect(),
         },
     })
+}
+
+/// The message for a save that cannot be restored, with the version that made it.
+pub fn describe_load_error(error: &SaveError, saved_version: &str) -> String {
+    match error {
+        SaveError::UnknownName { kind, name } => format!(
+            "this save uses the {kind} `{name}`, which this version does not have (saved in version {saved_version})"
+        ),
+        other => format!("{other} (saved in version {saved_version})"),
+    }
+}
+
+/// Builds the game a save continues: paused (the in-game menu is open), on
+/// the same map, with the fog and selection as saved. Its `setup` is rebuilt
+/// from the save, with placeholder start units so that code counting them
+/// still works.
+pub fn loaded_game(
+    data: Arc<GameData>,
+    file: &SaveFile,
+    stop_at: Option<u64>,
+    feedback: Option<String>,
+) -> Result<Game, SaveError> {
+    let sim = Sim::from_save(data.clone(), &file.sim)?;
+    let client = &file.client;
+    let player = PlayerId(client.player);
+    let players = u8::try_from(file.sim.players.len())
+        .map_err(|_| SaveError::Invalid("too many players".to_string()))?;
+    if player.0 >= players {
+        return Err(SaveError::Invalid(format!(
+            "the local player {} is not one of the {players} players",
+            player.0
+        )));
+    }
+    let fog = Fog::from_save(&client.fog, sim.map().width(), sim.map().height())?;
+    let placeholder = StartUnit {
+        owner: None,
+        unit_type: UnitTypeId(0),
+        pos: oar_core::Phys2::default(),
+    };
+    let setup = oar_sim::GameSetup {
+        seed: 0,
+        players,
+        resources: [0; 4],
+        civs: (0..players).map(|i| sim.civ(PlayerId(i))).collect(),
+        map: sim.map().clone(),
+        units: vec![placeholder; client.start_units as usize],
+    };
+    let selected: BTreeSet<UnitId> = client
+        .selected
+        .iter()
+        .map(|&id| UnitId(id))
+        .filter(|id| sim.unit(*id).is_some())
+        .collect();
+    Ok(Game {
+        data,
+        setup,
+        player,
+        net: Net::Offline,
+        recenter: false,
+        stop_at,
+        fog,
+        fog_tick: None,
+        previous: crate::positions(&sim),
+        sim,
+        accumulator: Duration::ZERO,
+        pending: Vec::new(),
+        selected,
+        placing: None,
+        feedback: feedback.map(|m| (m, FEEDBACK_TIME)),
+        menu_open: true,
+        ai: client.ai.iter().map(|&p| PlayerId(p)).collect(),
+        script: false,
+    })
+}
+
+/// A game restored from `--load`, waiting for the game to start.
+#[derive(Resource)]
+pub struct PendingLoad {
+    game: Option<Game>,
+    camera: Option<[f32; 3]>,
+}
+
+impl PendingLoad {
+    /// The restored game, once.
+    pub fn take_game(&mut self) -> Option<Game> {
+        self.game.take()
+    }
+}
+
+/// Reads the slot `name` and restores its game. The error is the message to
+/// show the player.
+pub fn prepare_load(
+    dir: Option<&Path>,
+    name: &str,
+    data: &Arc<GameData>,
+    stop_at: Option<u64>,
+) -> Result<PendingLoad, String> {
+    let dir = dir.ok_or("There is no saves folder on this system.")?;
+    let (file, compat) = load_slot(dir, name, &crate::version::full())?;
+    let feedback = match compat {
+        Compat::Warn { saved, running } => {
+            let message = format!(
+                "This save was made by the newer version {saved}; version {running} may lose some of it."
+            );
+            warn!("{message}");
+            Some(message)
+        }
+        _ => None,
+    };
+    let game = loaded_game(data.clone(), &file, stop_at, feedback)
+        .map_err(|e| describe_load_error(&e, &file.version))?;
+    Ok(PendingLoad {
+        game: Some(game),
+        camera: Some(file.client.camera),
+    })
+}
+
+/// Moves the camera to the saved place when a loaded game starts.
+pub fn restore_camera(
+    pending: Option<ResMut<PendingLoad>>,
+    camera: Single<(&mut Transform, &mut Projection), With<Camera2d>>,
+) {
+    let Some(camera_saved) = pending.and_then(|mut p| p.camera.take()) else {
+        return;
+    };
+    let (mut transform, mut projection) = camera.into_inner();
+    transform.translation.x = camera_saved[0];
+    transform.translation.y = camera_saved[1];
+    if let Projection::Orthographic(ortho) = &mut *projection {
+        ortho.scale = camera_saved[2];
+    }
+}
+
+/// `--save`: the slot to write when the `--exit-at` tick is reached.
+#[derive(Resource)]
+pub struct SaveAtExit {
+    pub name: Option<String>,
+    pub dir: Option<PathBuf>,
+    /// Whether writing the save failed.
+    pub failed: bool,
+}
+
+/// The camera as a save keeps it: x, y and zoom.
+pub fn camera_of(transform: &Transform, projection: &Projection) -> [f32; 3] {
+    let zoom = match projection {
+        Projection::Orthographic(o) => o.scale,
+        _ => 1.0,
+    };
+    [transform.translation.x, transform.translation.y, zoom]
+}
+
+impl SaveAtExit {
+    /// Writes the save, if one was asked for; failures are logged.
+    pub fn write(&mut self, game: &Game, camera: [f32; 3]) {
+        let Some(name) = &self.name else { return };
+        let saved_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let result = capture(game, camera, name, saved_at).and_then(|file| {
+            let dir = self.dir.as_deref().ok_or("There is no saves folder.")?;
+            save_slot(dir, &file)
+        });
+        match result {
+            Ok(()) => info!("saved the game to slot {name:?}"),
+            Err(e) => {
+                error!("could not save the game to slot {name:?}: {e}");
+                self.failed = true;
+            }
+        }
+    }
 }
 
 const EXTENSION: &str = ".save.ron";
@@ -101,6 +277,10 @@ pub fn slot_file_name(name: &str) -> Result<String, String> {
 }
 
 /// One entry of the save list.
+#[allow(
+    dead_code,
+    reason = "the save menu of the interface branch lists and deletes slots"
+)]
 #[derive(Clone, Debug)]
 pub struct SlotInfo {
     pub file: String,
@@ -110,6 +290,10 @@ pub struct SlotInfo {
 
 /// Every `*.save.ron` in the folder, newest first. Broken files are listed
 /// with their error. A missing folder is an empty list.
+#[allow(
+    dead_code,
+    reason = "the save menu of the interface branch lists and deletes slots"
+)]
 pub fn list_slots(dir: &Path, running_version: &str) -> Vec<SlotInfo> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
@@ -196,6 +380,10 @@ pub fn load_slot(
 }
 
 /// Deletes one slot.
+#[allow(
+    dead_code,
+    reason = "the save menu of the interface branch lists and deletes slots"
+)]
 pub fn delete_slot(dir: &Path, name: &str) -> Result<(), String> {
     fs::remove_file(dir.join(slot_file_name(name)?))
         .map_err(|e| format!("Could not delete the save: {e}"))
@@ -485,5 +673,19 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].file, "b.save.ron");
         assert!(delete_slot(&d.0, "a").is_err());
+    }
+
+    #[test]
+    fn an_unknown_name_is_reported_with_its_name_and_the_saved_version() {
+        let e = SaveError::UnknownName {
+            kind: "unit type",
+            name: "x".into(),
+        };
+        assert_eq!(
+            describe_load_error(&e, "0.1.0"),
+            "this save uses the unit type `x`, which this version does not have (saved in version 0.1.0)"
+        );
+        let other = describe_load_error(&SaveError::Invalid("bad".into()), "0.2.1");
+        assert!(other.contains("bad") && other.ends_with("(saved in version 0.2.1)"));
     }
 }
