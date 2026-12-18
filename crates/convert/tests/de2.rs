@@ -212,3 +212,16 @@ fn terrain_textures_export() {
     assert_eq!((info.info().width, info.info().height), (512, 512));
     std::fs::remove_dir_all(&out).unwrap();
 }
+
+#[test]
+fn a_voice_line_converts_to_ogg_opus() {
+    let Some(game) = game() else { return };
+    let bytes = std::fs::read(game.join("wwise/en/Base.pck")).unwrap();
+    let package = oar_convert::wwise::akpk::Package::read(&bytes).unwrap();
+    let id = package.stream_ids().next().expect("streams");
+    let ogg = oar_convert::wwise::opus::wem_to_ogg(package.stream(id).unwrap()).unwrap();
+    assert_eq!(&ogg[..4], b"OggS");
+    if let Some(out) = std::env::var_os("OAR_OGG_OUT") {
+        std::fs::write(out, &ogg).unwrap();
+    }
+}
