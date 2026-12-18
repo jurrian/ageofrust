@@ -8,7 +8,7 @@ pub mod world;
 use crate::reader::{ErrorKind, Reader, Result};
 
 /// Everything in the file, in file order.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dat {
     pub version: String,
     pub terrain_restrictions: Vec<graphics::TerrainRestriction>,

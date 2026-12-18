@@ -73,7 +73,7 @@ record! {
 pub const TERRAIN_SLOTS: usize = 200;
 
 /// The terrain block between the graphics and the random maps.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TerrainBlock {
     pub tile_sizes: [TileSize; 19],
     pub terrains: Vec<Terrain>,
@@ -200,7 +200,7 @@ record! {
 }
 
 /// One of the built-in random maps.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct RandomMap {
     pub info: MapInfo,
     pub lands: Vec<MapLand>,
@@ -249,7 +249,7 @@ record! {
 }
 
 /// A named list of effects, applied by a technology or civilisation bonus.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct EffectBundle {
     pub name: String,
     pub effects: Vec<Effect>,

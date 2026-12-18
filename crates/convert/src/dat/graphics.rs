@@ -15,7 +15,7 @@ record! {
 }
 
 /// Which terrains one class of units may enter, per terrain.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TerrainRestriction {
     /// Per terrain: 0 if impassable, else a damage multiplier.
     pub accessible: Vec<f32>,
@@ -74,7 +74,7 @@ record! {
 }
 
 /// A sound: files to choose from.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sound {
     pub sound_id: i16,
     pub play_delay: i16,
@@ -159,7 +159,7 @@ record! {
 }
 
 /// A graphic: a sprite sheet with its animation, deltas and sounds.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Graphic {
     /// The internal name.
     pub name: String,

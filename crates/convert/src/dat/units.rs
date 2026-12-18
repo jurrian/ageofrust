@@ -166,7 +166,7 @@ record! {
 }
 
 /// What every unit has.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct UnitObject {
     pub head: ObjectHead,
     pub damage_graphics: Vec<DamageGraphic>,
@@ -217,7 +217,7 @@ record! {
 }
 
 /// What acting units add.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ActionPart {
     pub head: ActionHead,
     pub drop_sites: Vec<i16>,
@@ -264,7 +264,7 @@ record! {
 }
 
 /// What fighting units and projectiles add.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct CombatPart {
     pub default_armor: i16,
     pub attacks: Vec<HitType>,
@@ -356,7 +356,7 @@ record! {
 }
 
 /// What trainable units add.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct CreatablePart {
     pub head: CreatableHead,
     pub variants: Vec<UnitVariant>,
@@ -407,7 +407,7 @@ record! {
 /// A unit as one civilisation has it. The parts present depend on its type:
 /// 10 object, 20 animated, 25 doppelganger, 30 moving, 40 action,
 /// 60 projectile, 70 creatable, 80 building, 90 tree.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Unit {
     pub unit_type: i8,
     pub object: UnitObject,
@@ -518,7 +518,7 @@ fn read_unit(r: &mut Reader<'_>) -> Result<Unit> {
 }
 
 /// A civilisation: its starting resources and its copy of every unit.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Civ {
     pub player_type: i8,
     pub name: String,

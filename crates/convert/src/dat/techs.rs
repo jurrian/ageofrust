@@ -41,7 +41,7 @@ record! {
 }
 
 /// A technology.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tech {
     pub head: TechHead,
     pub name: String,
@@ -88,7 +88,7 @@ fn ids(r: &mut Reader<'_>, field: &str) -> Result<Vec<i32>> {
 }
 
 /// An age in the tech tree.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct AgeNode {
     pub id: i32,
     pub status: i8,
@@ -104,7 +104,7 @@ pub struct AgeNode {
 }
 
 /// A building in the tech tree.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct BuildingNode {
     pub id: i32,
     pub status: i8,
@@ -120,7 +120,7 @@ pub struct BuildingNode {
 }
 
 /// A unit in the tech tree.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct UnitNode {
     pub id: i32,
     pub status: i8,
@@ -135,7 +135,7 @@ pub struct UnitNode {
 }
 
 /// A technology in the tech tree.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ResearchNode {
     pub id: i32,
     pub status: i8,
@@ -150,7 +150,7 @@ pub struct ResearchNode {
 }
 
 /// The tech tree as the game's tech tree screen shows it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TechTree {
     pub total_unit_tech_groups: i32,
     pub ages: Vec<AgeNode>,

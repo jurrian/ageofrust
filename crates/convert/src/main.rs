@@ -6,7 +6,14 @@ use std::process::ExitCode;
 use oar_convert::dat::{self, Dat};
 use oar_convert::game;
 
-const USAGE: &str = "usage: oar-convert info [--game PATH]";
+/// The palette of minimap colours, relative to the game folder.
+const PALETTE_PATH: &str = "resources/_common/palettes/original.pal";
+
+/// The English strings, relative to the game folder.
+const STRINGS_PATH: &str = "resources/en/strings/key-value/key-value-strings-utf8.txt";
+
+const USAGE: &str =
+    "usage: oar-convert info [--game PATH]\n       oar-convert convert [--game PATH] [--out DIR]";
 
 fn main() -> ExitCode {
     match run(std::env::args().skip(1).collect()) {
@@ -22,13 +29,15 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let mut args = args.into_iter();
     let command = args.next().ok_or(USAGE)?;
     let mut game_path = None;
+    let mut out = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--game" => game_path = Some(PathBuf::from(args.next().ok_or("--game needs a path")?)),
+            "--out" => out = Some(PathBuf::from(args.next().ok_or("--out needs a folder")?)),
             _ => return Err(format!("unknown option {arg:?}\n{USAGE}")),
         }
     }
-    if command != "info" {
+    if command != "info" && command != "convert" {
         return Err(format!("unknown command {command:?}\n{USAGE}"));
     }
     let home = std::env::var_os("HOME")
@@ -42,6 +51,39 @@ fn run(args: Vec<String>) -> Result<(), String> {
         std::fs::read(&dat_path).map_err(|e| format!("cannot read {}: {e}", dat_path.display()))?;
     let bytes = dat::inflate(&packed)?;
     let dat = Dat::read(&bytes).map_err(|e| e.to_string())?;
+    if command == "convert" {
+        let os = std::env::consts::OS;
+        let out = out
+            .or_else(|| oar_convert::paths::data_dir(os, |k| std::env::var(k).ok()))
+            .ok_or("no data folder found; give one with --out DIR")?;
+        let strings_path = game_path.join(STRINGS_PATH);
+        let text = std::fs::read_to_string(&strings_path)
+            .map_err(|e| format!("cannot read {}: {e}", strings_path.display()))?;
+        let palette_path = game_path.join(PALETTE_PATH);
+        let palette = std::fs::read_to_string(&palette_path)
+            .map_err(|e| format!("cannot read {}: {e}", palette_path.display()))?;
+        let (data, report) = oar_convert::map::convert(
+            &dat,
+            &oar_convert::strings::Strings::parse(&text),
+            &oar_convert::map::parse_palette(&palette),
+        );
+        let ron = ron::ser::to_string_pretty(&data, ron::ser::PrettyConfig::default())
+            .map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&out)
+            .map_err(|e| format!("cannot create {}: {e}", out.display()))?;
+        std::fs::write(out.join("data.ron"), ron).map_err(|e| e.to_string())?;
+        std::fs::write(out.join("report.txt"), report.to_string()).map_err(|e| e.to_string())?;
+        println!(
+            "wrote {} terrains, {} unit types, {} technologies and {} civilisations to {}",
+            data.terrains.len(),
+            data.unit_types.len(),
+            data.techs.len(),
+            data.civs.len(),
+            out.display()
+        );
+        print!("left out or changed:\n{report}");
+        return Ok(());
+    }
     let units: usize = dat
         .civs
         .iter()

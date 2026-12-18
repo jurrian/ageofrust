@@ -3,4 +3,7 @@
 
 pub mod dat;
 pub mod game;
+pub mod map;
+pub mod paths;
 pub mod reader;
+pub mod strings;

@@ -1,0 +1,140 @@
+//! Maps the `.dat` records to the game's own data.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use oar_data::{GameData, Terrain};
+
+use crate::dat::Dat;
+use crate::strings::{Names, Strings};
+
+/// What converting left out or changed, counted by kind.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Report(BTreeMap<String, usize>);
+
+impl Report {
+    /// Counts one occurrence of `what`.
+    pub fn note(&mut self, what: impl Into<String>) {
+        *self.0.entry(what.into()).or_default() += 1;
+    }
+
+    /// How often `what` was noted.
+    pub fn count(&self, what: &str) -> usize {
+        self.0.get(what).copied().unwrap_or(0)
+    }
+}
+
+impl fmt::Display for Report {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (what, n) in &self.0 {
+            writeln!(f, "{n:>7}  {what}")?;
+        }
+        Ok(())
+    }
+}
+
+/// The colours of a JASC palette file; empty if it is not one.
+pub fn parse_palette(text: &str) -> Vec<[u8; 3]> {
+    let mut lines = text.lines();
+    if lines.next().map(str::trim) != Some("JASC-PAL") {
+        return Vec::new();
+    }
+    lines
+        .skip(2)
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace().map(|p| p.parse::<u8>());
+            match (parts.next(), parts.next(), parts.next()) {
+                (Some(Ok(r)), Some(Ok(g)), Some(Ok(b))) => Some([r, g, b]),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// The unit id of the villager, whose terrain restriction decides which
+/// terrains are passable.
+pub const VILLAGER: usize = 83;
+
+/// The colour of a terrain whose palette index is missing.
+const FALLBACK_COLOR: [u8; 3] = [128, 128, 128];
+
+/// The game data in `dat`, named from `strings`, and what was left out.
+pub fn convert(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> (GameData, Report) {
+    let mut report = Report::default();
+    let terrains = terrains(dat, strings, palette);
+    let data = GameData {
+        terrains,
+        unit_types: Vec::new(),
+        techs: Vec::new(),
+        civs: Vec::new(),
+    };
+    report.note("units not yet converted");
+    (data, report)
+}
+
+/// The enabled terrains; passable where villagers may walk.
+fn terrains(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> Vec<Terrain> {
+    let restriction = dat
+        .civs
+        .get(1)
+        .and_then(|c| c.units.get(VILLAGER))
+        .and_then(Option::as_ref)
+        .and_then(|v| usize::try_from(v.object.head.terrain_restriction).ok())
+        .and_then(|r| dat.terrain_restrictions.get(r));
+    let mut names = Names::new(strings);
+    dat.terrain_block
+        .terrains
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.enabled != 0)
+        .map(|(id, t)| {
+            let passable = restriction
+                .and_then(|r| r.accessible.get(id))
+                .is_some_and(|&a| a > 0.0);
+            Terrain {
+                name: names.name(u32::MAX, &t.internal_name, id),
+                cost: passable.then_some(1),
+                color: palette
+                    .get(usize::from(t.map_color_hi))
+                    .copied()
+                    .unwrap_or(FALLBACK_COLOR),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+pub(crate) mod sample;
+
+#[cfg(test)]
+mod tests {
+    use super::{convert, parse_palette};
+    use crate::map::sample;
+
+    #[test]
+    fn terrains_are_passable_where_villagers_walk() {
+        let (data, _) = convert(&sample::dat(), &sample::strings(), &sample::palette());
+        let names: Vec<_> = data
+            .terrains
+            .iter()
+            .map(|t| (t.name.as_str(), t.cost))
+            .collect();
+        assert_eq!(names, vec![("grass", Some(1)), ("water", None)]);
+    }
+
+    #[test]
+    fn terrains_take_their_minimap_colour_from_the_palette() {
+        let (data, _) = convert(&sample::dat(), &sample::strings(), &sample::palette());
+        assert_eq!(data.terrains[0].color, [0, 169, 0]);
+        assert_eq!(data.terrains[1].color, [48, 93, 182]);
+    }
+
+    #[test]
+    fn palettes_are_jasc_files() {
+        assert_eq!(
+            parse_palette("JASC-PAL\n0100\n2\n1 2 3\n4 5 6\n"),
+            vec![[1, 2, 3], [4, 5, 6]]
+        );
+        assert_eq!(parse_palette("not a palette"), Vec::<[u8; 3]>::new());
+    }
+}

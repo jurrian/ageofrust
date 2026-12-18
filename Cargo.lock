@@ -3363,6 +3363,11 @@ name = "oar-convert"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide 0.8.9",
+ "oar-core",
+ "oar-data",
+ "oar-sim",
+ "ron",
+ "serde",
 ]
 
 [[package]]
