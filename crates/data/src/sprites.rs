@@ -66,4 +66,17 @@ pub struct UnitGraphics {
     /// offset, in drawing order.
     #[serde(default)]
     pub annexes: Vec<SpriteDelta>,
+    /// The villager's graphics per job: `food`, `wood`, `gold`, `stone`, `build`.
+    #[serde(default)]
+    pub jobs: BTreeMap<String, JobGraphics>,
+}
+
+/// A villager's graphics while doing one job.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobGraphics {
+    pub idle: Option<String>,
+    pub walk: Option<String>,
+    pub work: Option<String>,
+    /// Walking with a load.
+    pub carry: Option<String>,
 }

@@ -823,6 +823,16 @@ struct Sprited {
     parts: Vec<Entity>,
 }
 
+/// The villager job that gathers `kind`.
+fn job_name(kind: ResourceKind) -> &'static str {
+    match kind {
+        ResourceKind::Food => "food",
+        ResourceKind::Wood => "wood",
+        ResourceKind::Gold => "gold",
+        ResourceKind::Stone => "stone",
+    }
+}
+
 /// Picks each sprited unit's animation, angle and frame, and draws its parts.
 #[allow(
     clippy::too_many_arguments,
@@ -870,7 +880,18 @@ fn animate_sprites(
             }
         }
         let role = sprites::role(moving, working);
-        let layers = sprites::parts(&sheets.manifest, graphics, role);
+        let carrying = unit
+            .carrying
+            .is_some_and(|(_, amount)| amount > oar_core::Fixed::ZERO);
+        let job = match unit.task() {
+            Task::Build { .. } => Some("build"),
+            Task::Gather { site } => sim
+                .unit(site)
+                .and_then(|s| sim.type_of(s).supply)
+                .map(|s| job_name(s.kind)),
+            _ => unit.carrying.map(|(kind, _)| job_name(kind)),
+        };
+        let layers = sprites::parts(&sheets.manifest, graphics, role, job, carrying);
         let player = unit.owner.map_or(0, |p| usize::from(p.0));
         // Each unit's animation starts at its own phase.
         let elapsed = time.elapsed_secs() + (unit.id.0 % 97) as f32 * 0.37;

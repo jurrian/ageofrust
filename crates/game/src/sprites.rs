@@ -39,14 +39,26 @@ pub fn role(moving: bool, working: bool) -> Role {
     }
 }
 
-/// The graphic a unit shows in `role`, falling back to idle.
-pub fn graphic_for(unit: &UnitGraphics, role: Role) -> Option<&String> {
-    let wanted = match role {
+/// The graphic a unit shows in `role` while doing `job`, carrying a load or
+/// not; missing job graphics fall back to the unit's own, and those to idle.
+pub fn graphic_for<'a>(
+    unit: &'a UnitGraphics,
+    role: Role,
+    job: Option<&str>,
+    carrying: bool,
+) -> Option<&'a String> {
+    let own = match role {
         Role::Idle => &unit.idle,
         Role::Walk => &unit.walk,
         Role::Work => &unit.attack,
     };
-    wanted.as_ref().or(unit.idle.as_ref())
+    let job = job.and_then(|j| unit.jobs.get(j)).and_then(|j| match role {
+        Role::Idle => j.idle.as_ref(),
+        Role::Walk if carrying => j.carry.as_ref().or(j.walk.as_ref()),
+        Role::Walk => j.walk.as_ref(),
+        Role::Work => j.work.as_ref(),
+    });
+    job.or(own.as_ref()).or(unit.idle.as_ref())
 }
 
 /// The angle index facing screen direction (`dx`, `dy`), y up: angles run
@@ -96,8 +108,10 @@ pub fn parts(
     manifest: &SpriteManifest,
     unit: &UnitGraphics,
     role: Role,
+    job: Option<&str>,
+    carrying: bool,
 ) -> Vec<(String, i32, i32)> {
-    let Some(main) = graphic_for(unit, role) else {
+    let Some(main) = graphic_for(unit, role, job, carrying) else {
         return Vec::new();
     };
     let mut bases = vec![(main.clone(), 0, 0)];
@@ -214,9 +228,11 @@ pub fn frame_offset(frame: &oar_data::SpriteFrame, dx: i32, dy: i32) -> Vec2 {
 #[cfg(test)]
 mod tests {
     use oar_core::Fixed;
-    use oar_data::{SpriteDelta, SpriteFrame, SpriteGraphic, SpriteManifest, UnitGraphics};
+    use oar_data::{
+        JobGraphics, SpriteDelta, SpriteFrame, SpriteGraphic, SpriteManifest, UnitGraphics,
+    };
 
-    use super::{Role, facing, frame_index, parts, role, tint};
+    use super::{Role, facing, frame_index, graphic_for, parts, role, tint};
 
     fn graphic(
         angles: u16,
@@ -271,6 +287,63 @@ mod tests {
     }
 
     #[test]
+    fn villagers_show_their_job() {
+        let job = |name: &str| JobGraphics {
+            idle: Some(format!("{name}_idle")),
+            walk: Some(format!("{name}_walk")),
+            work: Some(format!("{name}_work")),
+            carry: Some(format!("{name}_carry")),
+        };
+        let mut unit = UnitGraphics {
+            idle: Some("idle".into()),
+            walk: Some("walk".into()),
+            ..Default::default()
+        };
+        unit.jobs.insert("wood".into(), job("wood"));
+        unit.jobs.insert(
+            "build".into(),
+            JobGraphics {
+                idle: None,
+                walk: None,
+                work: Some("hammer".into()),
+                carry: None,
+            },
+        );
+        let shown = |role, job, carrying| graphic_for(&unit, role, job, carrying).cloned();
+        assert_eq!(
+            shown(Role::Work, Some("wood"), false).as_deref(),
+            Some("wood_work")
+        );
+        assert_eq!(
+            shown(Role::Walk, Some("wood"), true).as_deref(),
+            Some("wood_carry")
+        );
+        assert_eq!(
+            shown(Role::Walk, Some("wood"), false).as_deref(),
+            Some("wood_walk")
+        );
+        assert_eq!(
+            shown(Role::Idle, Some("wood"), false).as_deref(),
+            Some("wood_idle")
+        );
+        assert_eq!(
+            shown(Role::Walk, Some("build"), false).as_deref(),
+            Some("walk"),
+            "missing job graphics fall back"
+        );
+        assert_eq!(
+            shown(Role::Work, Some("build"), false).as_deref(),
+            Some("hammer")
+        );
+        assert_eq!(
+            shown(Role::Walk, Some("gold"), false).as_deref(),
+            Some("walk"),
+            "unknown jobs fall back"
+        );
+        assert_eq!(shown(Role::Idle, None, false).as_deref(), Some("idle"));
+    }
+
+    #[test]
     fn tinting_changes_only_masked_pixels() {
         let rgba = [200, 200, 200, 255, 200, 200, 200, 255];
         let out = tint(&rgba, &[0, 255], [255, 0, 0]);
@@ -308,7 +381,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            parts(&manifest, &unit, Role::Idle),
+            parts(&manifest, &unit, Role::Idle, None, false),
             vec![
                 ("back".to_string(), 0, 0),
                 ("front".to_string(), 0, 0),
@@ -316,7 +389,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            parts(&manifest, &unit, Role::Walk),
+            parts(&manifest, &unit, Role::Walk, None, false),
             vec![("back".to_string(), 0, 0)],
             "annexes only when idle"
         );

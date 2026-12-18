@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use oar_data::{SpriteDelta, SpriteGraphic, SpriteManifest, UnitGraphics};
+use oar_data::{JobGraphics, SpriteDelta, SpriteGraphic, SpriteManifest, UnitGraphics};
 
 use crate::dat::Dat;
 use crate::map::Report;
@@ -41,6 +41,63 @@ fn roles(dat: &Dat, id: usize) -> [Option<usize>; 4] {
             .and_then(|c| graphic(c.tail.attack_sprite_id)),
         graphic(unit.object.head.dying_graphic),
     ]
+}
+
+/// The villager's job variants: forager, lumberjack, gold miner, stone
+/// miner and builder.
+const JOBS: [(&str, usize); 5] = [
+    ("food", 120),
+    ("wood", 123),
+    ("gold", 579),
+    ("stone", 124),
+    ("build", 118),
+];
+
+/// Per job, the graphic ids of its idle, walk, work and carry-walk: from
+/// the variant, its gather command's sprites, and its attack graphic when
+/// the command has no work sprite.
+pub fn villager_jobs(dat: &Dat) -> BTreeMap<String, [Option<usize>; 4]> {
+    let graphic = |g: i16| {
+        usize::try_from(g)
+            .ok()
+            .filter(|&g| dat.graphics.get(g).is_some_and(Option::is_some))
+    };
+    JOBS.iter()
+        .filter_map(|&(job, id)| {
+            let unit = dat.civs.get(1)?.units.get(id)?.as_ref()?;
+            let commands = dat
+                .unit_tasks
+                .get(id)
+                .and_then(Option::as_ref)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            // DE names a job's work animation like its idle one: `…_taskA_…`.
+            let named_task = graphic(unit.object.head.idle_graphic0)
+                .and_then(|idle| dat.graphics[idle].as_ref())
+                .filter(|idle| idle.filename.contains("_idleA_"))
+                .map(|idle| idle.filename.replace("_idleA_", "_taskA_"))
+                .and_then(|name| {
+                    dat.graphics
+                        .iter()
+                        .position(|g| g.as_ref().is_some_and(|g| g.filename == name))
+                });
+            let work = named_task
+                .or_else(|| commands.iter().find_map(|c| graphic(c.work_sprite_id)))
+                .or_else(|| {
+                    unit.combat
+                        .as_ref()
+                        .and_then(|c| graphic(c.tail.attack_sprite_id))
+                });
+            let carry = commands.iter().find_map(|c| graphic(c.carry_sprite_id));
+            let ids = [
+                graphic(unit.object.head.idle_graphic0),
+                unit.moving.as_ref().and_then(|m| graphic(m.move_graphics)),
+                work,
+                carry,
+            ];
+            Some((job.to_string(), ids))
+        })
+        .collect()
 }
 
 /// A building's annex units with their offsets in tiles.
@@ -76,6 +133,9 @@ pub fn graphics_of(dat: &Dat, units: &BTreeMap<usize, String>) -> Vec<usize> {
         .flat_map(|id| roles(dat, id))
         .flatten()
         .collect();
+    if units.contains_key(&crate::map::VILLAGER) {
+        todo.extend(villager_jobs(dat).values().flatten().flatten());
+    }
     let mut seen = BTreeSet::new();
     while let Some(g) = todo.pop() {
         if !seen.insert(g) {
@@ -272,6 +332,22 @@ pub fn export(
                 attack: name_of(attack),
                 death: name_of(death),
                 annexes,
+                jobs: if id == crate::map::VILLAGER {
+                    villager_jobs(dat)
+                        .into_iter()
+                        .map(|(job, [idle, walk, work, carry])| {
+                            let graphics = JobGraphics {
+                                idle: name_of(idle),
+                                walk: name_of(walk),
+                                work: name_of(work),
+                                carry: name_of(carry),
+                            };
+                            (job, graphics)
+                        })
+                        .collect()
+                } else {
+                    BTreeMap::new()
+                },
             },
         );
     }
@@ -325,4 +401,76 @@ pub fn export_terrains(
         }
     }
     Ok(done.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::dat::graphics::{Graphic, GraphicHead};
+    use crate::dat::units::{CombatPart, CombatTail, UnitCommand};
+    use crate::map::sample;
+
+    use super::villager_jobs;
+
+    #[test]
+    fn villager_jobs_come_from_the_variants() {
+        let mut dat = sample::dat();
+        dat.graphics = (0..20)
+            .map(|i| {
+                Some(Graphic {
+                    name: format!("g{i}"),
+                    filename: format!("g{i}"),
+                    head: GraphicHead::default(),
+                    deltas: Vec::new(),
+                    attack_sounds: Vec::new(),
+                })
+            })
+            .collect();
+        let lumberjack = dat.civs[1].units[sample::LUMBERJACK].as_mut().unwrap();
+        lumberjack.object.head.idle_graphic0 = 1;
+        lumberjack.moving.get_or_insert_default().move_graphics = 2;
+        let forager = dat.civs[1].units[120].as_mut().unwrap();
+        forager.object.head.idle_graphic0 = 5;
+        forager.combat = Some(CombatPart {
+            tail: CombatTail {
+                attack_sprite_id: 6,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        dat.unit_tasks = vec![None; 900];
+        dat.unit_tasks[sample::LUMBERJACK] = Some(vec![UnitCommand {
+            work_sprite_id: 3,
+            carry_sprite_id: 4,
+            ..Default::default()
+        }]);
+        dat.unit_tasks[120] = Some(vec![UnitCommand {
+            work_sprite_id: -1,
+            carry_sprite_id: 7,
+            ..Default::default()
+        }]);
+        let jobs = villager_jobs(&dat);
+        assert_eq!(jobs["wood"], [Some(1), Some(2), Some(3), Some(4)]);
+        assert_eq!(
+            jobs["food"],
+            [Some(5), None, Some(6), Some(7)],
+            "work falls back to the attack graphic"
+        );
+        assert!(
+            !jobs.contains_key("build"),
+            "the builder is not in the sample"
+        );
+        // A task graphic named like the idle one wins.
+        let named = |name: &str| {
+            Some(Graphic {
+                name: name.into(),
+                filename: name.into(),
+                head: GraphicHead::default(),
+                deltas: Vec::new(),
+                attack_sounds: Vec::new(),
+            })
+        };
+        dat.graphics[5] = named("u_vil_forager_idleA_x1");
+        dat.graphics[8] = named("u_vil_forager_taskA_x1");
+        assert_eq!(villager_jobs(&dat)["food"][2], Some(8));
+    }
 }
