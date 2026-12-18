@@ -38,6 +38,8 @@ pub const MAA_UPGRADE: i16 = 222;
 pub const ARCHER_AVAILABLE: i16 = 151;
 pub const MAN_AT_ARMS: usize = 75;
 pub const ARCHER: usize = 4;
+/// A free British technology, applied at the start as a bonus.
+pub const BRITISH_BONUS: i16 = 140;
 
 fn tech(
     name_id: u32,
@@ -93,6 +95,9 @@ fn techs() -> Vec<Tech> {
     techs[COINAGE as usize] = tech(7023, TOWN_CENTER, 2, &[(0, 1)], &[], 0);
     techs[MAA_UPGRADE as usize] = tech(7222, BARRACKS, -1, &[(0, 100), (3, 40)], &[FEUDAL], 1);
     techs[ARCHER_AVAILABLE as usize] = tech(0, 9999, -1, &[], &[FEUDAL], 1);
+    let mut bonus = tech(0, 9999, 5, &[], &[], 0);
+    bonus.head.civilization_id = 1;
+    techs[BRITISH_BONUS as usize] = bonus;
     techs
 }
 
@@ -126,6 +131,21 @@ fn effects() -> Vec<EffectBundle> {
                 effect(1, 3, 0, -1, 10.0),
                 effect(5, LUMBERJACK as i16, -1, 13, 1.1),
             ],
+        },
+        EffectBundle {
+            name: "British tech tree".into(),
+            effects: vec![
+                effect(102, -1, -1, -1, FORGING as f32),
+                effect(2, ARCHER as i16, 0, -1, 0.0),
+            ],
+        },
+        EffectBundle {
+            name: "British team bonus".into(),
+            effects: vec![effect(4, ARCHER as i16, -1, 12, 1.0)],
+        },
+        EffectBundle {
+            name: "British bonus".into(),
+            effects: vec![effect(5, VILLAGER as i16, -1, 0, 1.2)],
         },
     ]
 }
@@ -286,6 +306,8 @@ pub fn dat() -> Dat {
             },
             Civ {
                 name: "British".into(),
+                tech_tree_id: 3,
+                team_bonus_id: 4,
                 units,
                 ..Default::default()
             },

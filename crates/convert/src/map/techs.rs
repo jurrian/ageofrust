@@ -178,7 +178,7 @@ fn class_and_amount(value: f32) -> (i32, i32) {
     ((v - amount) >> 8, amount)
 }
 
-fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Option<Effect> {
+pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Option<Effect> {
     if e.type_id == UPGRADE {
         return None;
     }
@@ -337,8 +337,9 @@ mod tests {
         let dat = sample::dat();
         let strings = sample::strings();
         let mut report = Report::default();
-        let mut units = convert_units(&dat, &mut Names::new(&strings), &mut report);
-        let techs = convert_techs(&dat, &mut Names::new(&strings), &mut units, &mut report);
+        let mut names = Names::new(&strings);
+        let mut units = convert_units(&dat, &mut names, &mut report);
+        let techs = convert_techs(&dat, &mut names, &mut units, &mut report);
         (techs.techs, units.types, report)
     }
 
@@ -362,7 +363,7 @@ mod tests {
                 "feudal_age",
                 "forging",
                 "loom",
-                "man_at_arms"
+                "man_at_arms_222"
             ]
         );
         let loom = get(&techs, "loom");
@@ -444,9 +445,16 @@ mod tests {
     #[test]
     fn upgrades_come_from_the_units_tech_tree_entry() {
         let (techs, types, _) = convert();
-        assert_eq!(get(&techs, "man_at_arms").researched_at, vec!["barracks"]);
+        assert_eq!(
+            get(&techs, "man_at_arms_222").researched_at,
+            vec!["barracks"]
+        );
         let maa = types.iter().find(|t| t.name == "man_at_arms").unwrap();
-        assert_eq!(maa.requires, vec!["man_at_arms"]);
+        assert_eq!(
+            maa.requires,
+            vec!["man_at_arms_222"],
+            "names are shared with units"
+        );
     }
 
     #[test]

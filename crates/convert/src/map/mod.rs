@@ -62,13 +62,16 @@ const FALLBACK_COLOR: [u8; 3] = [128, 128, 128];
 pub fn convert(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> (GameData, Report) {
     let mut report = Report::default();
     let terrains = terrains(dat, strings, palette);
-    let mut units = units::convert_units(dat, &mut Names::new(strings), &mut report);
-    let techs = techs::convert_techs(dat, &mut Names::new(strings), &mut units, &mut report);
+    // Units and technologies share names: a civilisation disables both by name.
+    let mut names = Names::new(strings);
+    let mut units = units::convert_units(dat, &mut names, &mut report);
+    let techs = techs::convert_techs(dat, &mut names, &mut units, &mut report);
+    let civs = civs::convert_civs(dat, &units, &techs, &mut report);
     let data = GameData {
         terrains,
         unit_types: units.types,
         techs: techs.techs,
-        civs: Vec::new(),
+        civs,
     };
     (data, report)
 }
@@ -104,6 +107,7 @@ fn terrains(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> Vec<Terrain> {
         .collect()
 }
 
+pub mod civs;
 #[cfg(test)]
 pub(crate) mod sample;
 pub mod techs;

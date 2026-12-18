@@ -1,0 +1,138 @@
+//! Converts the installed game when `OAR_DE2_PATH` names its folder, and
+//! plays the result.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use oar_convert::dat::{Dat, inflate};
+use oar_convert::game::DAT_PATH;
+use oar_convert::map::{convert, parse_palette};
+use oar_convert::strings::Strings;
+use oar_core::Tile;
+use oar_data::{CivId, GameData};
+use oar_sim::{Command, CommandPayload, GameSetup, Map, PlayerId, Sim, StartUnit};
+
+fn game() -> Option<PathBuf> {
+    let path = std::env::var_os("OAR_DE2_PATH").map(PathBuf::from);
+    if path.is_none() {
+        eprintln!("skipped: set OAR_DE2_PATH to the AoE2 DE folder");
+    }
+    path
+}
+
+fn converted(game: &Path) -> GameData {
+    let dat = Dat::read(&inflate(&std::fs::read(game.join(DAT_PATH)).unwrap()).unwrap()).unwrap();
+    let strings = std::fs::read_to_string(
+        game.join("resources/en/strings/key-value/key-value-strings-utf8.txt"),
+    )
+    .unwrap();
+    let palette =
+        std::fs::read_to_string(game.join("resources/_common/palettes/original.pal")).unwrap();
+    let (data, _) = convert(&dat, &Strings::parse(&strings), &parse_palette(&palette));
+    let ron = ron::ser::to_string(&data).unwrap();
+    GameData::from_ron(&ron).unwrap_or_else(|e| panic!("converted data does not load: {e:?}"))
+}
+
+#[test]
+fn the_installed_game_converts_to_data_that_loads() {
+    let Some(game) = game() else { return };
+    let data = converted(&game);
+    let villager = data.unit_type_id("villager").expect("villager");
+    assert_eq!(data.unit_type(villager).hp, 25);
+    assert!(data.unit_type_id("archer").is_some());
+    assert!(data.tech_id("loom").is_some());
+    assert!(data.civ_id("british").is_some());
+    let with_bonuses = data.civs.iter().filter(|c| !c.bonuses.is_empty()).count();
+    assert!(
+        with_bonuses > 30,
+        "only {with_bonuses} civilisations have bonuses"
+    );
+}
+
+#[test]
+fn the_converted_data_plays() {
+    let Some(game) = game() else { return };
+    let data = Arc::new(converted(&game));
+    let unit = |name| {
+        data.unit_type_id(name)
+            .unwrap_or_else(|| panic!("no {name}"))
+    };
+    let grass = data.terrain_id("grass").expect("grass");
+    let civ = |name| data.civ_id(name).unwrap_or_else(|| panic!("no {name}"));
+    let mut units = Vec::new();
+    for (player, x) in [(0u8, 8), (1, 40)] {
+        let owner = Some(PlayerId(player));
+        units.push(StartUnit {
+            owner,
+            unit_type: unit("town_center"),
+            pos: Tile::new(x, 8).center(),
+        });
+        for dx in 0..3 {
+            units.push(StartUnit {
+                owner,
+                unit_type: unit("villager"),
+                pos: Tile::new(x - 2 + dx, 12).center(),
+            });
+        }
+    }
+    units.push(StartUnit {
+        owner: None,
+        unit_type: unit("tree"),
+        pos: Tile::new(8, 16).center(),
+    });
+    let setup = GameSetup {
+        seed: 7,
+        players: 2,
+        resources: [200, 200, 100, 200],
+        civs: vec![civ("british"), civ("french")],
+        map: Map::new(48, 48, grass),
+        units,
+    };
+    let _: CivId = setup.civs[0];
+    let mut sim = Sim::new(data.clone(), &setup).expect("the setup is valid");
+    let center = sim
+        .units()
+        .iter()
+        .find(|u| u.owner == Some(PlayerId(0)) && u.unit_type == unit("town_center"))
+        .unwrap()
+        .id;
+    let tree = sim.units().iter().find(|u| u.owner.is_none()).unwrap().id;
+    let villagers: Vec<_> = sim
+        .units()
+        .iter()
+        .filter(|u| u.owner == Some(PlayerId(0)) && u.unit_type == unit("villager"))
+        .map(|u| u.id)
+        .collect();
+    let orders = vec![
+        Command {
+            tick: 0,
+            player: PlayerId(0),
+            payload: CommandPayload::Train {
+                building: center,
+                unit_type: unit("villager"),
+            },
+        },
+        Command {
+            tick: 0,
+            player: PlayerId(0),
+            payload: CommandPayload::Gather {
+                units: villagers,
+                target: tree,
+            },
+        },
+    ];
+    sim.step(&orders).expect("orders are well formed");
+    // 90 seconds: walk to the tree, fill up with 10 wood, walk back.
+    for _ in 0..1800 {
+        sim.step(&[]).unwrap();
+    }
+    let [food, wood, ..] = sim.stockpile(PlayerId(0));
+    assert!(food < 200, "a villager was paid for");
+    assert!(wood > 200, "wood was gathered");
+    let villagers = sim
+        .units()
+        .iter()
+        .filter(|u| u.owner == Some(PlayerId(0)) && u.unit_type == unit("villager"))
+        .count();
+    assert_eq!(villagers, 4, "a villager was trained");
+}
