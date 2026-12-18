@@ -582,6 +582,10 @@ fn convert_attack(
             range: fixed(combat.tail.weapon_range_max).max(Fixed::ZERO),
             reload,
             swing,
+            accuracy: Fixed::from_int(100),
+            dispersion: Fixed::ZERO,
+            launch: Fixed::ZERO,
+            projectile: None,
         }
     })
 }

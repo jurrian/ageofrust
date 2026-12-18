@@ -1030,6 +1030,10 @@ mod tests {
             range: oar_core::Fixed::from_int(range),
             reload: oar_core::Fixed::from_int(2),
             swing: oar_core::Fixed::ZERO,
+            accuracy: oar_core::Fixed::from_int(100),
+            dispersion: oar_core::Fixed::ZERO,
+            launch: oar_core::Fixed::ZERO,
+            projectile: None,
         }
     }
 

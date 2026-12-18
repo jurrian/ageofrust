@@ -236,9 +236,49 @@ pub struct Attack {
     /// chases a target that moved out of reach. 0 means it does not wait.
     #[serde(default)]
     pub swing: Fixed,
+    /// Percent chance that a shot is aimed true, 0 to 100. Only shots with a
+    /// [`Attack::projectile`] use it.
+    #[serde(default = "full_accuracy")]
+    pub accuracy: Fixed,
+    /// How far, in tiles, a shot that was not aimed true may land from its aim.
+    #[serde(default)]
+    pub dispersion: Fixed,
+    /// Seconds from the start of an attack to the moment the projectile leaves
+    /// (the `.dat`'s `frame_delay` frames of the attack animation).
+    #[serde(default)]
+    pub launch: Fixed,
+    /// The projectile it shoots; without one, a hit lands at once.
+    #[serde(default)]
+    pub projectile: Option<Projectile>,
+}
+
+/// What a shot flies like.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Projectile {
+    /// Tiles per second.
+    pub speed: Fixed,
+    /// The `.dat`'s arc of the flight; only for drawing.
+    #[serde(default)]
+    pub arc: Fixed,
+}
+
+fn full_accuracy() -> Fixed {
+    Fixed::from_int(100)
 }
 
 impl Attack {
+    /// Adds what the shot needs to a hash; nothing without a projectile, so
+    /// older data hashes as before.
+    fn hash_shot(&self, h: &mut Hasher) {
+        if let Some(p) = &self.projectile {
+            self.accuracy.hash_state(h);
+            self.dispersion.hash_state(h);
+            self.launch.hash_state(h);
+            p.speed.hash_state(h);
+            p.arc.hash_state(h);
+        }
+    }
+
     /// The damage against a class; `None` if it does not hit it.
     pub fn amount(&self, class: ArmorClassId) -> Option<i32> {
         self.hits
@@ -677,6 +717,18 @@ impl GameData {
                 if a.range < Fixed::ZERO {
                     return Err(invalid(&u.name, "attack range must not be negative"));
                 }
+                if a.accuracy < Fixed::ZERO || a.accuracy > Fixed::from_int(100) {
+                    return Err(invalid(&u.name, "attack accuracy must be 0 to 100"));
+                }
+                if a.dispersion < Fixed::ZERO || a.launch < Fixed::ZERO {
+                    return Err(invalid(
+                        &u.name,
+                        "attack dispersion and launch must not be negative",
+                    ));
+                }
+                if a.projectile.is_some_and(|p| p.speed <= Fixed::ZERO) {
+                    return Err(invalid(&u.name, "projectile speed must be positive"));
+                }
             }
             if u.line_of_sight < Fixed::ZERO {
                 return Err(invalid(&u.name, "line of sight must not be negative"));
@@ -804,6 +856,7 @@ impl GameData {
                                 a.range.hash_state(&mut h);
                                 a.reload.hash_state(&mut h);
                                 a.swing.hash_state(&mut h);
+                                a.hash_shot(&mut h);
                             }
                         }
                         g.hunt_rate.hash_state(&mut h);
@@ -824,6 +877,7 @@ impl GameData {
                     if a.swing != Fixed::ZERO {
                         a.swing.hash_state(&mut h);
                     }
+                    a.hash_shot(&mut h);
                 }
             }
             hash_hits(&u.armor, &mut h);
@@ -1399,6 +1453,65 @@ mod tests {
             assert_ne!(text, SANDBOX);
             assert_eq!(invalid_name(&text), "archer", "{to}");
         }
+    }
+
+    /// The sandbox with the archer's attack extended by `extra`.
+    fn with_shot(extra: &str) -> String {
+        let from = "ranged: true, range: 4, reload: 2";
+        let text = SANDBOX.replace(from, &format!("{from}, {extra}"));
+        assert_ne!(text, SANDBOX);
+        text
+    }
+
+    const SHOT: &str =
+        "accuracy: 80, dispersion: 0.33, launch: 0.75, projectile: (speed: 7, arc: -0.06)";
+
+    #[test]
+    fn a_shot_loads_with_its_accuracy_and_projectile() {
+        let data = GameData::from_ron(&with_shot(SHOT)).unwrap();
+        let archer = data.unit_type(data.unit_type_id("archer").unwrap());
+        let a = archer.attack.as_ref().unwrap();
+        assert_eq!(a.accuracy, Fixed::from_int(80));
+        assert!(a.dispersion > Fixed::ZERO && a.launch > Fixed::ZERO);
+        assert_eq!(a.projectile.unwrap().speed, Fixed::from_int(7));
+        // Without them an attack is as before: sure, instant.
+        let plain = sandbox();
+        let a = plain
+            .unit_type(plain.unit_type_id("archer").unwrap())
+            .attack
+            .as_ref()
+            .unwrap();
+        assert_eq!(a.accuracy, Fixed::from_int(100));
+        assert!(a.projectile.is_none() && a.launch == Fixed::ZERO);
+    }
+
+    #[test]
+    fn a_bad_shot_is_rejected() {
+        for extra in [
+            "accuracy: 101",
+            "accuracy: -1",
+            "dispersion: -0.1",
+            "launch: -1",
+            "projectile: (speed: 0)",
+            "projectile: (speed: -3)",
+        ] {
+            assert_eq!(invalid_name(&with_shot(extra)), "archer", "{extra}");
+        }
+    }
+
+    #[test]
+    fn the_checksum_covers_the_shot_only_when_there_is_one() {
+        let plain = sandbox();
+        let shot = GameData::from_ron(&with_shot(SHOT)).unwrap();
+        assert_ne!(plain.checksum(), shot.checksum());
+        let mut surer = shot.clone();
+        let i = surer.unit_type_id("archer").unwrap().0 as usize;
+        surer.unit_types[i].attack.as_mut().unwrap().accuracy = Fixed::from_int(81);
+        assert_ne!(surer.checksum(), shot.checksum());
+        // An attack without a projectile ignores accuracy: it hits at once.
+        let mut loose = plain.clone();
+        loose.unit_types[i].attack.as_mut().unwrap().accuracy = Fixed::from_int(10);
+        assert_eq!(loose.checksum(), plain.checksum());
     }
 
     #[test]
