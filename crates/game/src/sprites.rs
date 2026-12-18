@@ -225,7 +225,7 @@ impl SheetCache {
                 .and_then(|m| m.data)
                 .map(|m| {
                     if m.len() == len {
-                        m.chunks_exact(4).map(|p| p[0]).collect()
+                        m.as_chunks::<4>().0.iter().map(|p| p[0]).collect()
                     } else {
                         m
                     }
