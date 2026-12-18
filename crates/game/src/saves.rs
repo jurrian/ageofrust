@@ -62,6 +62,9 @@ pub fn describe_load_error(error: &SaveError, saved_version: &str) -> String {
     }
 }
 
+/// Most starting units a save may claim, checked before anything is allocated.
+const MAX_START_UNITS: u32 = 100_000;
+
 /// Builds the game a save continues: paused (the in-game menu is open), on
 /// the same map, with the fog and selection as saved. Its `setup` is rebuilt
 /// from the save, with placeholder start units so that code counting them
@@ -74,6 +77,12 @@ pub fn loaded_game(
 ) -> Result<Game, SaveError> {
     let sim = Sim::from_save(data.clone(), &file.sim)?;
     let client = &file.client;
+    if client.start_units > MAX_START_UNITS {
+        return Err(SaveError::Invalid(format!(
+            "{} starting units are more than the limit of {MAX_START_UNITS}",
+            client.start_units
+        )));
+    }
     let player = PlayerId(client.player);
     let players = u8::try_from(file.sim.players.len())
         .map_err(|_| SaveError::Invalid("too many players".to_string()))?;
@@ -148,7 +157,8 @@ pub fn prepare_load(
     stop_at: Option<u64>,
 ) -> Result<PendingLoad, String> {
     let dir = dir.ok_or("There is no saves folder on this system.")?;
-    let (file, compat) = load_slot(dir, name, &crate::version::full())?;
+    let (file, compat) = load_slot(dir, name, &crate::version::full())
+        .map_err(|e| format!("could not load the save \"{name}\": {e}"))?;
     let feedback = match compat {
         Compat::Warn { saved, running } => {
             let message = format!(
@@ -159,8 +169,12 @@ pub fn prepare_load(
         }
         _ => None,
     };
-    let game = loaded_game(data.clone(), &file, stop_at, feedback)
-        .map_err(|e| describe_load_error(&e, &file.version))?;
+    let game = loaded_game(data.clone(), &file, stop_at, feedback).map_err(|e| {
+        format!(
+            "could not load the save \"{name}\": {}",
+            describe_load_error(&e, &file.version)
+        )
+    })?;
     Ok(PendingLoad {
         game: Some(game),
         camera: Some(file.client.camera),
@@ -362,8 +376,13 @@ pub fn load_slot(
     running_version: &str,
 ) -> Result<(SaveFile, Compat), String> {
     let path = dir.join(slot_file_name(name)?);
-    let text =
-        fs::read_to_string(&path).map_err(|e| format!("The save file could not be read: {e}"))?;
+    let text = fs::read_to_string(&path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            "there is no such save".to_string()
+        } else {
+            format!("The save file could not be read: {e}")
+        }
+    })?;
     let header = save::peek(&text).map_err(|e| e.to_string())?;
     let compat = save::check(header.format, &header.version, running_version);
     match &compat {
@@ -373,7 +392,8 @@ pub fn load_slot(
         )),
         Compat::TooNew { format } => Err(format!(
             "This save uses format {format}, which is newer than this game understands. \
-             Please update the game."
+             Please update the game. (saved in version {})",
+            header.version
         )),
         _ => Ok((save::from_text(&text).map_err(|e| e.to_string())?, compat)),
     }
@@ -687,5 +707,52 @@ mod tests {
         );
         let other = describe_load_error(&SaveError::Invalid("bad".into()), "0.2.1");
         assert!(other.contains("bad") && other.ends_with("(saved in version 0.2.1)"));
+    }
+
+    #[test]
+    fn a_huge_start_unit_count_is_refused_before_allocating() {
+        let g = game();
+        let mut file = capture(&g, [0.0; 3], "x", 1).unwrap();
+        file.client.start_units = 4_000_000_000;
+        assert!(matches!(
+            loaded_game(g.data.clone(), &file, None, None),
+            Err(SaveError::Invalid(_))
+        ));
+        file.client.start_units = MAX_START_UNITS;
+        assert!(loaded_game(g.data.clone(), &file, None, None).is_ok());
+    }
+
+    #[test]
+    fn load_failures_name_the_slot() {
+        let d = Dir::new();
+        let data = game().data;
+        let missing = prepare_load(Some(&d.0), "Nope", &data, None).err().unwrap();
+        assert_eq!(
+            missing,
+            "could not load the save \"Nope\": there is no such save"
+        );
+        fs::create_dir_all(&d.0).unwrap();
+        fs::write(d.0.join(slot_file_name("Bad").unwrap()), "garbage").unwrap();
+        let bad = prepare_load(Some(&d.0), "Bad", &data, None).err().unwrap();
+        assert!(
+            bad.starts_with("could not load the save \"Bad\": "),
+            "{bad}"
+        );
+        assert!(!bad.contains("os error"));
+    }
+
+    #[test]
+    fn a_too_new_format_names_the_saved_version() {
+        let d = Dir::new();
+        let mut f = save_file("One", "0.1.0", 1);
+        f.format = SAVE_FORMAT + 1;
+        save_slot(&d.0, &f).unwrap();
+        assert_eq!(
+            load_slot(&d.0, "One", "0.1.0").unwrap_err(),
+            format!(
+                "This save uses format {}, which is newer than this game understands. Please update the game. (saved in version 0.1.0)",
+                SAVE_FORMAT + 1
+            )
+        );
     }
 }
