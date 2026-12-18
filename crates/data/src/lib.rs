@@ -5,6 +5,8 @@
 
 #![deny(clippy::float_arithmetic)]
 
+pub mod hotkeys;
+
 use std::fmt;
 
 mod civ;

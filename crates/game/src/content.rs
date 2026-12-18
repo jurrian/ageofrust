@@ -42,6 +42,8 @@ pub struct Content {
     pub data: Arc<GameData>,
     pub sprites: Option<Arc<Sprites>>,
     pub sounds: Option<Arc<Sounds>>,
+    /// DE's default hotkeys, when the converted data has them.
+    pub hotkeys: Option<Arc<oar_data::hotkeys::Hotkeys>>,
     pub origin: Origin,
 }
 
@@ -132,6 +134,7 @@ pub fn sandbox(reason: Option<String>) -> Content {
         data: Arc::new(data),
         sprites: None,
         sounds: None,
+        hotkeys: None,
         origin: Origin::Sandbox(reason),
     }
 }
@@ -347,10 +350,15 @@ pub fn load_from(dir: Option<PathBuf>) -> Content {
                 manifest,
             })
         });
+    let hotkeys = std::fs::read_to_string(dir.join("hotkeys.ron"))
+        .ok()
+        .and_then(|text| ron::from_str::<oar_data::hotkeys::Hotkeys>(&text).ok())
+        .map(Arc::new);
     Content {
         data: Arc::new(data),
         sprites,
         sounds,
+        hotkeys,
         origin: Origin::Converted(dir),
     }
 }

@@ -4,6 +4,7 @@
 pub mod dat;
 pub mod dds;
 pub mod game;
+pub mod hotkeys;
 pub mod icons;
 pub mod map;
 pub mod maps;

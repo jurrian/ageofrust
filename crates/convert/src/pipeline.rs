@@ -134,6 +134,25 @@ pub fn convert(
         say,
         "copied the tech tree buttons of {crests} civilisations"
     );
+    // DE's own hotkeys, where the game has them.
+    match std::fs::read_to_string(game_path.join(crate::hotkeys::PATH)) {
+        Ok(json) => {
+            let panels: std::collections::BTreeSet<String> = crate::map::unit_names(&dat, &strings)
+                .into_values()
+                .collect();
+            let targets = crate::map::hotkey_targets(&dat, &strings);
+            let hotkeys = crate::hotkeys::parse(&json, &targets, &panels)?;
+            let text = ron::ser::to_string(&hotkeys).map_err(|e| e.to_string())?;
+            std::fs::write(out.join("hotkeys.ron"), text).map_err(|e| e.to_string())?;
+            say!(
+                say,
+                "wrote the hotkeys of {} panels and {} commands",
+                hotkeys.groups.len(),
+                hotkeys.commands.len()
+            );
+        }
+        Err(_) => report.note("hotkeys missing"),
+    }
     let wanted = crate::map::icon_sources(&dat, &strings);
     let icons = crate::icons::export(game_path, &out.join("ui/icons"), &wanted, &mut report)?;
     say!(say, "wrote {icons} unit, building and technology icons");

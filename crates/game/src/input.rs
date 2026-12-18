@@ -117,6 +117,7 @@ pub fn select(
     };
     game.selected = picked.into_iter().collect();
     game.action_page = 0;
+    game.build_menu = None;
 }
 
 /// Queues `unit`'s sound for `occasion`, in its owner's voice.
@@ -358,12 +359,41 @@ pub fn key_name(key: KeyCode) -> String {
 
 /// Build keys enter placement for the selected builders; train keys queue a unit
 /// in every selected building that trains it.
-pub fn hotkeys(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
+pub fn hotkeys(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut game: ResMut<Game>,
+    content: Res<crate::content::Content>,
+) {
     // Nothing to do on most frames.
     if keys.get_just_pressed().next().is_none() {
         return;
     }
     let game = &mut *game;
+    if let Some(table) = content.hotkeys.as_deref() {
+        // DE's keys: the buttons on show, with their own keys.
+        let held = Modifiers {
+            shift: keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight),
+            ctrl: keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight),
+            alt: keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight),
+        };
+        let pressed = crate::action_ui::visible_buttons(game, Some(table))
+            .into_iter()
+            .find(|b| {
+                key_code(&b.key)
+                    .is_some_and(|(code, needs)| keys.just_pressed(code) && needs == held)
+            });
+        if let Some(button) = pressed {
+            perform(game, button.kind);
+        }
+        if keys.just_pressed(KeyCode::Escape) && game.placing.take().is_none() {
+            game.build_menu = None;
+            game.action_page = 0;
+        }
+        if keys.just_pressed(KeyCode::Period) {
+            focus_idle_villager(game);
+        }
+        return;
+    }
     let data = game.sim.data().clone();
     for (key, name) in BUILD_KEYS {
         let unit_type = data.unit_type_id(name).expect("sandbox data has the type");
@@ -383,8 +413,9 @@ pub fn hotkeys(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
             perform(game, ActionKind::Research(building, tech));
         }
     }
-    if keys.just_pressed(KeyCode::Escape) {
-        game.placing = None;
+    if keys.just_pressed(KeyCode::Escape) && game.placing.take().is_none() {
+        game.build_menu = None;
+        game.action_page = 0;
     }
     if keys.just_pressed(KeyCode::Period) {
         focus_idle_villager(game);
@@ -504,6 +535,112 @@ pub enum ActionKind {
     Reseed(UnitId),
     /// Let everything inside this building out.
     Unload(UnitId),
+    /// Open one of a builder's menus of buildings.
+    OpenMenu(BuildMenu),
+    /// Leave the menu of buildings.
+    CloseMenu,
+}
+
+/// A builder's menu of buildings, as DE splits them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildMenu {
+    Economic,
+    Military,
+}
+
+impl BuildMenu {
+    /// DE's word for it, as in its hotkey data.
+    pub fn word(self) -> &'static str {
+        match self {
+            BuildMenu::Economic => "economic",
+            BuildMenu::Military => "military",
+        }
+    }
+}
+
+/// The modifier keys a hotkey needs held.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+}
+
+/// A DE key name as a key and the modifiers it needs, such as `Q`,
+/// `Ctrl+A`, `VK_SPACE` or `F5`.
+pub fn key_code(name: &str) -> Option<(KeyCode, Modifiers)> {
+    let mut modifiers = Modifiers::default();
+    let mut key = name;
+    // `Ctrl+Shift+A`: every part but the last is a modifier.
+    while let Some((head, rest)) = key.split_once('+') {
+        match head.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => modifiers.ctrl = true,
+            "shift" => modifiers.shift = true,
+            "alt" => modifiers.alt = true,
+            _ => return None,
+        }
+        key = rest;
+    }
+    let upper = key.to_ascii_uppercase();
+    let code = match upper.as_str() {
+        "A" => KeyCode::KeyA,
+        "B" => KeyCode::KeyB,
+        "C" => KeyCode::KeyC,
+        "D" => KeyCode::KeyD,
+        "E" => KeyCode::KeyE,
+        "F" => KeyCode::KeyF,
+        "G" => KeyCode::KeyG,
+        "H" => KeyCode::KeyH,
+        "I" => KeyCode::KeyI,
+        "J" => KeyCode::KeyJ,
+        "K" => KeyCode::KeyK,
+        "L" => KeyCode::KeyL,
+        "M" => KeyCode::KeyM,
+        "N" => KeyCode::KeyN,
+        "O" => KeyCode::KeyO,
+        "P" => KeyCode::KeyP,
+        "Q" => KeyCode::KeyQ,
+        "R" => KeyCode::KeyR,
+        "S" => KeyCode::KeyS,
+        "T" => KeyCode::KeyT,
+        "U" => KeyCode::KeyU,
+        "V" => KeyCode::KeyV,
+        "W" => KeyCode::KeyW,
+        "X" => KeyCode::KeyX,
+        "Y" => KeyCode::KeyY,
+        "Z" => KeyCode::KeyZ,
+        "0" => KeyCode::Digit0,
+        "1" => KeyCode::Digit1,
+        "2" => KeyCode::Digit2,
+        "3" => KeyCode::Digit3,
+        "4" => KeyCode::Digit4,
+        "5" => KeyCode::Digit5,
+        "6" => KeyCode::Digit6,
+        "7" => KeyCode::Digit7,
+        "8" => KeyCode::Digit8,
+        "9" => KeyCode::Digit9,
+        "F1" => KeyCode::F1,
+        "F2" => KeyCode::F2,
+        "F3" => KeyCode::F3,
+        "F4" => KeyCode::F4,
+        "F5" => KeyCode::F5,
+        "F6" => KeyCode::F6,
+        "F7" => KeyCode::F7,
+        "F8" => KeyCode::F8,
+        "F9" => KeyCode::F9,
+        "F10" => KeyCode::F10,
+        "F11" => KeyCode::F11,
+        "F12" => KeyCode::F12,
+        "VK_SPACE" | "SPACE" => KeyCode::Space,
+        "VK_DELETE" | "DELETE" => KeyCode::Delete,
+        "VK_ESCAPE" | "ESC" | "ESCAPE" => KeyCode::Escape,
+        "VK_TAB" | "TAB" => KeyCode::Tab,
+        "VK_RETURN" | "ENTER" => KeyCode::Enter,
+        "VK_HOME" | "HOME" => KeyCode::Home,
+        "VK_PERIOD" | "." => KeyCode::Period,
+        _ => return None,
+    };
+    Some((code, modifiers))
 }
 
 /// What carrying out an action does.
@@ -517,6 +654,8 @@ pub enum Outcome {
     Nothing,
     /// Show the next page of the buttons.
     NextPage,
+    /// Show this menu of buildings, or none.
+    Menu(Option<BuildMenu>),
 }
 
 /// What doing `kind` with `selected` comes to.
@@ -548,6 +687,8 @@ pub fn outcome(sim: &Sim, selected: &BTreeSet<UnitId>, kind: ActionKind) -> Outc
         }
         ActionKind::NextPage => Outcome::NextPage,
         ActionKind::Reseed(farm) => Outcome::Send(vec![CommandPayload::Reseed { farm }]),
+        ActionKind::OpenMenu(menu) => Outcome::Menu(Some(menu)),
+        ActionKind::CloseMenu => Outcome::Menu(None),
         ActionKind::Unload(building) => {
             Outcome::Send(vec![CommandPayload::Ungarrison { building }])
         }
@@ -570,9 +711,17 @@ pub fn focus_idle_villager(game: &mut Game) {
 /// Carries out an action for the player: starts placing, or queues commands.
 pub fn perform(game: &mut Game, kind: ActionKind) {
     match outcome(&game.sim, &game.selected, kind) {
-        Outcome::Place(unit_type) => game.placing = Some(unit_type),
+        Outcome::Place(unit_type) => {
+            game.placing = Some(unit_type);
+            // DE goes back to the command panel once a building is chosen.
+            game.build_menu = None;
+        }
         Outcome::Send(commands) => game.pending.extend(commands),
         Outcome::NextPage => game.action_page += 1,
+        Outcome::Menu(menu) => {
+            game.build_menu = menu;
+            game.action_page = 0;
+        }
         Outcome::Nothing => {}
     }
 }
@@ -706,6 +855,65 @@ mod tests {
 
     fn one(sim: &Sim, name: &str) -> BTreeSet<UnitId> {
         [own(sim, name)].into()
+    }
+
+    #[test]
+    fn de_key_names_become_keys_with_their_modifiers() {
+        use super::{Modifiers, key_code};
+        use bevy::input::keyboard::KeyCode;
+        let plain = Modifiers::default();
+        assert_eq!(key_code("Q"), Some((KeyCode::KeyQ, plain)));
+        assert_eq!(
+            key_code("z"),
+            Some((KeyCode::KeyZ, plain)),
+            "case does not matter"
+        );
+        assert_eq!(key_code("5"), Some((KeyCode::Digit5, plain)));
+        assert_eq!(key_code("F5"), Some((KeyCode::F5, plain)));
+        assert_eq!(key_code("VK_SPACE"), Some((KeyCode::Space, plain)));
+        assert_eq!(key_code("VK_DELETE"), Some((KeyCode::Delete, plain)));
+        assert_eq!(
+            key_code("Ctrl+A"),
+            Some((
+                KeyCode::KeyA,
+                Modifiers {
+                    ctrl: true,
+                    ..plain
+                }
+            ))
+        );
+        assert_eq!(
+            key_code("Ctrl+Shift+VK_SPACE"),
+            Some((
+                KeyCode::Space,
+                Modifiers {
+                    ctrl: true,
+                    shift: true,
+                    alt: false
+                }
+            ))
+        );
+        assert_eq!(key_code(""), None);
+        assert_eq!(key_code("Esc"), Some((KeyCode::Escape, plain)));
+        assert_eq!(key_code("VK_NOT_A_KEY"), None);
+    }
+
+    #[test]
+    fn menu_actions_open_and_close_a_menu_without_commands() {
+        use super::BuildMenu;
+        let sim = sim();
+        assert_eq!(
+            outcome(
+                &sim,
+                &BTreeSet::new(),
+                ActionKind::OpenMenu(BuildMenu::Military)
+            ),
+            Outcome::Menu(Some(BuildMenu::Military))
+        );
+        assert_eq!(
+            outcome(&sim, &BTreeSet::new(), ActionKind::CloseMenu),
+            Outcome::Menu(None)
+        );
     }
 
     #[test]

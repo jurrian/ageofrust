@@ -319,7 +319,10 @@ fn hover(
 /// F10 opens and closes the in-game menu, and so does Esc when it is not
 /// cancelling a placement.
 pub fn toggle(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
-    let escape = keys.just_pressed(KeyCode::Escape) && game.placing.is_none();
+    // Esc first cancels a placement, then leaves a build menu, and only then
+    // opens the menu.
+    let escape =
+        keys.just_pressed(KeyCode::Escape) && game.placing.is_none() && game.build_menu.is_none();
     if keys.just_pressed(KeyCode::F10) || escape {
         game.menu_open = !game.menu_open;
     }
