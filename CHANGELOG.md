@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-18
+
+### Fixed
+
+- **Random maps:** objects keep their distance from the map's edge, as DE's scripts ask.
+
 ## [0.3.1] - 2026-12-18
 
 ### Fixed

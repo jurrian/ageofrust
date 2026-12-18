@@ -48,7 +48,7 @@ const DIRECTIONS: [(i64, i64); 16] = [
 ];
 
 /// Attributes of `create_object` that generation reads.
-const OBJECT_ATTRIBUTES: [&str; 16] = [
+const OBJECT_ATTRIBUTES: [&str; 17] = [
     "number_of_objects",
     "number_of_groups",
     "group_placement_radius",
@@ -65,6 +65,7 @@ const OBJECT_ATTRIBUTES: [&str; 16] = [
     "second_object",
     "set_tight_grouping",
     "find_closest",
+    "min_distance_to_map_edge",
 ];
 
 /// Attributes of `create_terrain` that generation reads.
@@ -442,6 +443,11 @@ impl Generator<'_> {
         }
     }
 
+    /// Whether the tile `t` is at least `edge` tiles from the map's edge.
+    fn inside_edge(&self, t: Tile, edge: i32) -> bool {
+        t.ne >= edge && t.se >= edge && t.ne < self.size - edge && t.se < self.size - edge
+    }
+
     /// Whether `unit_type` fits with its centre at `t`.
     fn fits(&self, unit_type: UnitTypeId, t: Tile, on: Option<u32>) -> bool {
         let size = i32::from(self.data.unit_type(unit_type).footprint.unwrap_or(1));
@@ -532,6 +538,7 @@ impl Generator<'_> {
                 .attribute("terrain_to_place_on")
                 .and_then(|a| a.args.first())
                 .and_then(|v| self.terrain(v));
+            let edge = arg("min_distance_to_map_edge").map_or(0, |v| v as i32);
             for player in players {
                 if primary.is_none() {
                     self.skip("objects not converted");
@@ -568,7 +575,8 @@ impl Generator<'_> {
                                 i64::from(t.ne - c.ne).pow(2) + i64::from(t.se - c.se).pow(2)
                                     >= spacing * spacing
                             });
-                            (spaced && self.fits(first, t, on)).then_some(t)
+                            (spaced && self.inside_edge(t, edge) && self.fits(first, t, on))
+                                .then_some(t)
                         })
                     });
                     let centre = nearest.unwrap_or_else(|| {
@@ -599,7 +607,11 @@ impl Generator<'_> {
                                 None => self.starts.iter().all(|&s| d2(s) >= min * min),
                             };
                             let spaced = centres.iter().all(|&c| d2(c) >= spacing * spacing);
-                            (distance_ok && spaced && self.fits(first, t, on)).then_some(t)
+                            (distance_ok
+                                && spaced
+                                && self.inside_edge(t, edge)
+                                && self.fits(first, t, on))
+                            .then_some(t)
                         })
                     });
                     let Some(centre) = centre else {
@@ -616,12 +628,12 @@ impl Generator<'_> {
                                     centre.ne + self.below(2 * radius + 1) as i32 - radius as i32,
                                     centre.se + self.below(2 * radius + 1) as i32 - radius as i32,
                                 );
-                                self.fits(first, t, on).then_some(t)
+                                (self.inside_edge(t, edge) && self.fits(first, t, on)).then_some(t)
                             })
                         };
                         let Some(spot) = spot else { continue };
                         for &unit_type in &placed {
-                            if self.fits(unit_type, spot, on) {
+                            if self.inside_edge(spot, edge) && self.fits(unit_type, spot, on) {
                                 self.put(unit_type, owner, spot);
                             }
                         }
@@ -864,6 +876,46 @@ mod tests {
     fn find_closest_is_not_counted_as_unsupported() {
         let g = closest_villagers(3);
         assert_eq!(g.skipped.get("create_object.find_closest"), None);
+    }
+
+    #[test]
+    fn objects_keep_their_distance_from_the_map_edge() {
+        let data = data();
+        let script = Script::parse(
+            "
+            override_map_size 60
+            <PLAYER_SETUP> random_placement
+            <LAND_GENERATION>
+            base_terrain 0
+            create_player_lands { terrain_type 6 base_size 3 }
+            <OBJECTS_GENERATION>
+            create_object 999 { second_object 109 set_place_for_every_player max_distance_to_players 0 }
+            create_object 411 { number_of_objects 300 set_gaia_object_only min_distance_to_map_edge 7 }
+            ",
+            &Context::standard(2),
+            &mut Rng::new(2),
+            &|_: &str| None,
+        )
+        .unwrap();
+        let g = generate(&script, &ids(), &data, 2, &mut Rng::new(2)).unwrap();
+        let tree = data.unit_type_id("tree").unwrap();
+        let trees: Vec<Tile> = g
+            .units
+            .iter()
+            .filter(|u| u.unit_type == tree)
+            .map(|u| u.pos.tile())
+            .collect();
+        assert!(trees.len() > 50, "trees were placed: {}", trees.len());
+        for t in trees {
+            assert!(
+                (7..60 - 7).contains(&t.ne) && (7..60 - 7).contains(&t.se),
+                "a tree at {t:?} within 7 tiles of the edge"
+            );
+        }
+        assert_eq!(
+            g.skipped.get("create_object.min_distance_to_map_edge"),
+            None
+        );
     }
 
     #[test]
