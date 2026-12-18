@@ -5,6 +5,7 @@ pub mod dat;
 pub mod dds;
 pub mod game;
 pub mod map;
+pub mod maps;
 pub mod paths;
 pub mod reader;
 pub mod sld;

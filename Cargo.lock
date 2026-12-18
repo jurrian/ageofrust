@@ -3365,6 +3365,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "oar-core",
  "oar-data",
+ "oar-maps",
  "oar-sim",
  "png",
  "ron",

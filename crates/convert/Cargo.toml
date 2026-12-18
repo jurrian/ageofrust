@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 miniz_oxide = "0.8"
 png = "0.18"
+oar-maps.workspace = true
 oar-core.workspace = true
 oar-data.workspace = true
 ron.workspace = true

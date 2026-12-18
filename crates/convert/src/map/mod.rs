@@ -81,6 +81,44 @@ pub fn unit_names(dat: &Dat, strings: &Strings) -> BTreeMap<usize, String> {
     units::convert_units(dat, &mut Names::new(strings), &mut Report::default()).names
 }
 
+/// The names the enabled terrains get, by terrain id.
+pub fn terrain_names(dat: &Dat, strings: &Strings) -> BTreeMap<usize, String> {
+    let mut names = Names::new(strings);
+    dat.terrain_block
+        .terrains
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.enabled != 0)
+        .map(|(id, t)| (id, names.name(u32::MAX, &t.internal_name, id)))
+        .collect()
+}
+
+/// Which converted names the `.dat` ids random map scripts use became:
+/// units, terrains, and the tree each terrain grows.
+pub fn map_ids(dat: &Dat, strings: &Strings) -> oar_maps::MapIds {
+    let units = unit_names(dat, strings);
+    let terrains = terrain_names(dat, strings);
+    let terrain_trees = terrains
+        .keys()
+        .filter_map(|&id| {
+            let t = &dat.terrain_block.terrains[id];
+            let tree = t
+                .terrain_unit_id
+                .iter()
+                .zip(&t.terrain_unit_density)
+                .find(|(_, d)| **d > 0)
+                .map(|(u, _)| *u)?;
+            let name = units.get(&usize::try_from(tree).ok()?)?;
+            Some((id as u32, name.clone()))
+        })
+        .collect();
+    oar_maps::MapIds {
+        units: units.into_iter().map(|(id, n)| (id as u32, n)).collect(),
+        terrains: terrains.into_iter().map(|(id, n)| (id as u32, n)).collect(),
+        terrain_trees,
+    }
+}
+
 /// The enabled terrains; passable where villagers may walk.
 fn terrains(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> Vec<Terrain> {
     let restriction = dat
@@ -90,7 +128,7 @@ fn terrains(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> Vec<Terrain> {
         .and_then(Option::as_ref)
         .and_then(|v| usize::try_from(v.object.head.terrain_restriction).ok())
         .and_then(|r| dat.terrain_restrictions.get(r));
-    let mut names = Names::new(strings);
+    let names = terrain_names(dat, strings);
     dat.terrain_block
         .terrains
         .iter()
@@ -101,7 +139,7 @@ fn terrains(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> Vec<Terrain> {
                 .and_then(|r| r.accessible.get(id))
                 .is_some_and(|&a| a > 0.0);
             Terrain {
-                name: names.name(u32::MAX, &t.internal_name, id),
+                name: names[&id].clone(),
                 cost: passable.then_some(1),
                 texture: (!t.filename.is_empty()).then(|| t.filename.clone()),
                 color: palette
@@ -121,7 +159,7 @@ pub mod units;
 
 #[cfg(test)]
 mod tests {
-    use super::{convert, parse_palette};
+    use super::{convert, map_ids, parse_palette};
     use crate::map::sample;
 
     #[test]
@@ -140,6 +178,18 @@ mod tests {
         let (data, _) = convert(&sample::dat(), &sample::strings(), &sample::palette());
         assert_eq!(data.terrains[0].color, [0, 169, 0]);
         assert_eq!(data.terrains[1].color, [48, 93, 182]);
+    }
+
+    #[test]
+    fn map_ids_name_units_terrains_and_their_trees() {
+        let mut dat = sample::dat();
+        dat.terrain_block.terrains[0].terrain_unit_id[1] = sample::TREE as i16;
+        dat.terrain_block.terrains[0].terrain_unit_density[1] = 5;
+        let ids = map_ids(&dat, &sample::strings());
+        assert_eq!(ids.units[&83], "villager");
+        assert_eq!(ids.terrains[&0], "grass");
+        assert_eq!(ids.terrain_trees[&0], "tree");
+        assert!(!ids.terrain_trees.contains_key(&1), "water grows no trees");
     }
 
     #[test]

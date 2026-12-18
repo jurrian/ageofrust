@@ -3,4 +3,7 @@
 
 #![deny(clippy::float_arithmetic)]
 
+pub mod ids;
 pub mod script;
+
+pub use ids::MapIds;
