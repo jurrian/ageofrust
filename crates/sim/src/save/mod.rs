@@ -9,6 +9,11 @@
 //!    a `v<N>` arm in `from_text`.
 //! 4. Add a fixture save of the old format that must keep loading.
 //! 5. Add a changelog line.
+//!
+//! The fixture test writes the current-format fixture back and compares it
+//! byte for byte, so it catches a change of shape (a field added, removed or
+//! renamed). It cannot catch a change of meaning with the same shape, such as
+//! a value that now counts in other units: review must catch that.
 
 pub mod compat;
 pub mod schema;

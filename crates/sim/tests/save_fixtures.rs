@@ -117,6 +117,17 @@ fn every_fixture_loads_and_plays() {
         let text = std::fs::read_to_string(fixture_path(n)).unwrap();
         assert_eq!(peek(&text).unwrap().format, n, "format-{n}");
         let file = from_text(&text).unwrap();
+        if n == SAVE_FORMAT {
+            // The current schema must write its own fixture byte for byte.
+            // Serde reads a missing optional field as None and ignores unknown
+            // fields, so without this a changed schema could pass unnoticed.
+            // `trim_end` only forgives a trailing newline an editor may add.
+            assert_eq!(
+                to_text(&file).unwrap().trim_end(),
+                text.trim_end(),
+                "the current schema no longer writes fixture format-{n} byte for byte, so the save format changed: follow CLAUDE.md, Savegames"
+            );
+        }
         let f = facts(n);
         assert_eq!(file.tick, f.tick, "format-{n} tick");
         assert_eq!(file.sim.units.len(), f.units, "format-{n} units");
