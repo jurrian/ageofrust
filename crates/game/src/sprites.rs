@@ -143,6 +143,18 @@ fn load_png(path: &Path) -> Option<Image> {
 /// A sheet as loaded, with its player colour mask.
 type BaseSheet = (Image, Option<Vec<u8>>);
 
+/// A ground texture that repeats across tiles.
+pub fn load_texture(path: &Path) -> Option<Image> {
+    use bevy::image::{ImageAddressMode, ImageSamplerDescriptor};
+    let mut image = load_png(path)?;
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        ..ImageSamplerDescriptor::linear()
+    });
+    Some(image)
+}
+
 /// Sheets loaded from disk once and tinted once per player.
 #[derive(Resource, Default)]
 pub struct SheetCache {

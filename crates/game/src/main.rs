@@ -524,39 +524,98 @@ pub(crate) fn unit_color(sim: &Sim, unit: &Unit) -> Color {
     }
 }
 
+/// Tiles a ground texture repeats over, in each direction.
+const TEXTURE_TILES: i32 = 8;
+
+/// A tile's diamond with texture coordinates from its map position, so that
+/// textures repeat seamlessly across tiles.
+fn tile_mesh(ne: i32, se: i32) -> Mesh {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::mesh::{Indices, PrimitiveTopology};
+    let corners = [(0, 0), (1, 0), (1, 1), (0, 1)];
+    let positions: Vec<[f32; 3]> = corners
+        .iter()
+        .map(|&(dn, ds)| {
+            let p = view::phys_to_screen(dn as f32 - 0.5, ds as f32 - 0.5);
+            [p.x, p.y, 0.0]
+        })
+        .collect();
+    let t = TEXTURE_TILES as f32;
+    let uvs: Vec<[f32; 2]> = corners
+        .iter()
+        .map(|&(dn, ds)| [(ne + dn) as f32 / t, (se + ds) as f32 / t])
+        .collect();
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; 4])
+    .with_inserted_indices(Indices::U32(vec![0, 2, 1, 0, 3, 2]))
+}
+
 fn spawn_world(
     mut commands: Commands,
     game: Res<Game>,
+    content: Res<content::Content>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
+    mut images: ResMut<Assets<Image>>,
 ) {
     let sim = &game.sim;
     let map = sim.map();
-
-    let diamond = meshes.add(Rhombus::new(view::TILE_W, view::TILE_H));
+    let terrain_dir = match &content.origin {
+        content::Origin::Converted(dir) => Some(dir.join("terrain")),
+        content::Origin::Sandbox(_) => None,
+    };
     let unexplored = materials.add(Color::srgb(0.02, 0.02, 0.03));
     let terrain_materials: Vec<[Handle<ColorMaterial>; 3]> = sim
         .data()
         .terrains
         .iter()
         .map(|t| {
-            let color = Color::srgb_u8(t.color[0], t.color[1], t.color[2]);
-            let dimmed = color.to_srgba() * 0.45;
+            let texture = terrain_dir
+                .as_ref()
+                .zip(t.texture.as_ref())
+                .and_then(|(dir, name)| sprites::load_texture(&dir.join(format!("{name}.png"))))
+                .map(|image| images.add(image));
+            let (color, dimmed) = match &texture {
+                Some(_) => (Color::WHITE, Color::srgb(0.45, 0.45, 0.45)),
+                None => {
+                    let color = Color::srgb_u8(t.color[0], t.color[1], t.color[2]);
+                    (
+                        color,
+                        Color::Srgba((color.to_srgba() * 0.45).with_alpha(1.0)),
+                    )
+                }
+            };
+            let material = |color| ColorMaterial {
+                color,
+                texture: texture.clone(),
+                ..default()
+            };
             [
-                materials.add(color),
-                materials.add(Color::Srgba(dimmed.with_alpha(1.0))),
+                materials.add(material(color)),
+                materials.add(material(dimmed)),
                 unexplored.clone(),
             ]
         })
         .collect();
+    let mut tile_meshes = BTreeMap::new();
     for se in 0..i32::from(map.height()) {
         for ne in 0..i32::from(map.width()) {
             let tile = oar_core::Tile::new(ne, se);
             let terrain = map.get(tile).expect("tile on map");
+            let key = (ne.rem_euclid(TEXTURE_TILES), se.rem_euclid(TEXTURE_TILES));
+            let mesh = tile_meshes
+                .entry(key)
+                .or_insert_with(|| meshes.add(tile_mesh(key.0, key.1)))
+                .clone();
             commands.spawn((
                 TileView(tile, usize::from(terrain.0)),
                 DespawnOnExit(AppState::Playing),
-                Mesh2d(diamond.clone()),
+                Mesh2d(mesh),
                 MeshMaterial2d(terrain_materials[usize::from(terrain.0)][2].clone()),
                 Transform::from_translation(view::screen_of(tile.center()).extend(0.0)),
             ));
