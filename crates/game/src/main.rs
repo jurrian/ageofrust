@@ -133,25 +133,10 @@ fn main() -> AppExit {
             name: options.map.clone(),
             seed: options.seed,
         })
-        .insert_resource(AiChoice(options.ai))
-        .insert_resource(saves::SaveAtExit {
-            name: options.save.clone(),
-            dir: saves::saves_dir(),
-            failed: false,
-        })
-        .add_systems(
-            OnEnter(AppState::Playing),
-            saves::restore_camera.after(start_game),
-        );
-    if let Some(slot) = &options.load {
-        let dir = saves::saves_dir();
-        match saves::prepare_load(dir.as_deref(), slot, &content_data, options.exit_at) {
-            Ok(pending) => app.insert_resource(pending),
-            Err(message) => {
-                eprintln!("error: {message}");
-                return AppExit::error();
-            }
-        };
+        .insert_resource(AiChoice(options.ai));
+    if let Err(message) = saves::add(&mut app, &options, &content_data) {
+        eprintln!("error: {message}");
+        return AppExit::error();
     }
     if let Some(out) = options.bench.clone() {
         app.insert_resource(bench::BenchRun::new(out)).add_systems(
@@ -413,7 +398,7 @@ fn exit_at(
     mut stopped: ResMut<Stopped>,
     screenshot: Res<ScreenshotPath>,
     mut save: ResMut<saves::SaveAtExit>,
-    camera: Single<(&Transform, &Projection), With<Camera2d>>,
+    cameras: Query<(&Transform, &Projection), With<Camera2d>>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -427,7 +412,11 @@ fn exit_at(
             game.sim.tick(),
             game.sim.checksum().0
         );
-        save.write(&game, saves::camera_of(camera.0, camera.1));
+        let camera = cameras
+            .iter()
+            .next()
+            .map_or([0.0, 0.0, 1.0], |(t, p)| saves::camera_of(t, p));
+        save.write(&game, camera);
         if let Some(path) = &screenshot.0 {
             commands
                 .spawn(bevy::render::view::screenshot::Screenshot::primary_window())
@@ -1784,5 +1773,33 @@ mod tests {
             crate::saves::load_slot(&dir.0, "at exit", &crate::version::full()).unwrap();
         assert_eq!(file.tick, tick);
         assert_eq!(file.name, "at exit");
+    }
+
+    #[test]
+    fn exit_at_works_with_no_camera_or_two() {
+        for cameras in [0, 2] {
+            let dir = Scratch::new(&format!("cams{cameras}"));
+            let mut app = playing(Mode::Offline);
+            for _ in 0..cameras {
+                app.world_mut().spawn((Camera2d, Transform::default()));
+            }
+            app.insert_resource(super::ScreenshotPath(None))
+                .init_resource::<super::Stopped>()
+                .insert_resource(crate::saves::SaveAtExit {
+                    name: Some("cams".into()),
+                    dir: Some(dir.0.clone()),
+                    failed: false,
+                })
+                .add_systems(Update, super::exit_at);
+            let tick = app.world().resource::<Game>().sim.tick();
+            app.world_mut().resource_mut::<Game>().stop_at = Some(tick);
+            app.update();
+            let (file, _) =
+                crate::saves::load_slot(&dir.0, "cams", &crate::version::full()).unwrap();
+            assert_eq!(file.tick, tick, "{cameras} cameras");
+            if cameras == 0 {
+                assert_eq!(file.client.camera, [0.0, 0.0, 1.0]);
+            }
+        }
     }
 }

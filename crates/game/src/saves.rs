@@ -65,10 +65,14 @@ pub fn describe_load_error(error: &SaveError, saved_version: &str) -> String {
 /// Most starting units a save may claim, checked before anything is allocated.
 const MAX_START_UNITS: u32 = 100_000;
 
-/// Builds the game a save continues: paused (the in-game menu is open), on
-/// the same map, with the fog and selection as saved. Its `setup` is rebuilt
-/// from the save, with placeholder start units so that code counting them
-/// still works.
+/// Builds the game a save continues: on the same map, with the fog and
+/// selection as saved. It starts paused (the in-game menu is open), unless
+/// `stop_at` is given (`--exit-at`): then it runs unpaused until that tick, so
+/// scripted continue-and-save runs work. Its `setup` is rebuilt from the save,
+/// with placeholder start units so that code counting them still works.
+///
+/// Not saved: orders waiting in `Game.pending` and the building being placed
+/// (`placing`); a loaded game starts without them.
 pub fn loaded_game(
     data: Arc<GameData>,
     file: &SaveFile,
@@ -91,6 +95,24 @@ pub fn loaded_game(
             "the local player {} is not one of the {players} players",
             player.0
         )));
+    }
+    let mut seen_ai = BTreeSet::new();
+    for &id in &client.ai {
+        if id >= players {
+            return Err(SaveError::Invalid(format!(
+                "the computer player {id} is not one of the {players} players"
+            )));
+        }
+        if id == client.player {
+            return Err(SaveError::Invalid(format!(
+                "the computer would play for the local player {id}"
+            )));
+        }
+        if !seen_ai.insert(id) {
+            return Err(SaveError::Invalid(format!(
+                "the computer player {id} is listed twice"
+            )));
+        }
     }
     let fog = Fog::from_save(&client.fog, sim.map().width(), sim.map().height())?;
     let placeholder = StartUnit {
@@ -128,10 +150,34 @@ pub fn loaded_game(
         selected,
         placing: None,
         feedback: feedback.map(|m| (m, FEEDBACK_TIME)),
-        menu_open: true,
+        menu_open: stop_at.is_none(),
         ai: client.ai.iter().map(|&p| PlayerId(p)).collect(),
         script: false,
     })
+}
+
+/// Registers everything the save options need: the `--save` writer, the
+/// camera restore and the `--load` game. Fails with the message to print.
+pub fn add(
+    app: &mut App,
+    options: &crate::net::Options,
+    data: &Arc<GameData>,
+) -> Result<(), String> {
+    app.insert_resource(SaveAtExit {
+        name: options.save.clone(),
+        dir: saves_dir(),
+        failed: false,
+    })
+    .add_systems(
+        OnEnter(crate::AppState::Playing),
+        restore_camera.after(crate::start_game),
+    );
+    if let Some(slot) = &options.load {
+        let dir = saves_dir();
+        let pending = prepare_load(dir.as_deref(), slot, data, options.exit_at)?;
+        app.insert_resource(pending);
+    }
+    Ok(())
 }
 
 /// A game restored from `--load`, waiting for the game to start.
@@ -169,6 +215,14 @@ pub fn prepare_load(
         }
         _ => None,
     };
+    if let Some(stop) = stop_at
+        && stop <= file.tick
+    {
+        return Err(format!(
+            "--exit-at {stop} is not after tick {} of the save \"{name}\"",
+            file.tick
+        ));
+    }
     let game = loaded_game(data.clone(), &file, stop_at, feedback).map_err(|e| {
         format!(
             "could not load the save \"{name}\": {}",
@@ -184,12 +238,14 @@ pub fn prepare_load(
 /// Moves the camera to the saved place when a loaded game starts.
 pub fn restore_camera(
     pending: Option<ResMut<PendingLoad>>,
-    camera: Single<(&mut Transform, &mut Projection), With<Camera2d>>,
+    mut cameras: Query<(&mut Transform, &mut Projection), With<Camera2d>>,
 ) {
     let Some(camera_saved) = pending.and_then(|mut p| p.camera.take()) else {
         return;
     };
-    let (mut transform, mut projection) = camera.into_inner();
+    let Some((mut transform, mut projection)) = cameras.iter_mut().next() else {
+        return;
+    };
     transform.translation.x = camera_saved[0];
     transform.translation.y = camera_saved[1];
     if let Projection::Orthographic(ortho) = &mut *projection {
@@ -234,6 +290,20 @@ impl SaveAtExit {
             }
         }
     }
+}
+
+/// Largest save file that is read, so a huge file cannot exhaust memory.
+const MAX_SAVE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Reads a save file, refusing one larger than `cap` bytes.
+fn read_capped(path: &Path, cap: u64) -> Result<String, std::io::Error> {
+    let len = fs::metadata(path)?.len();
+    if len > cap {
+        return Err(std::io::Error::other(format!(
+            "the file is {len} bytes, more than the limit of {cap}"
+        )));
+    }
+    fs::read_to_string(path)
 }
 
 const EXTENSION: &str = ".save.ron";
@@ -309,6 +379,10 @@ pub struct SlotInfo {
     reason = "the save menu of the interface branch lists and deletes slots"
 )]
 pub fn list_slots(dir: &Path, running_version: &str) -> Vec<SlotInfo> {
+    list_slots_capped(dir, running_version, MAX_SAVE_BYTES)
+}
+
+fn list_slots_capped(dir: &Path, running_version: &str, cap: u64) -> Vec<SlotInfo> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -319,7 +393,7 @@ pub fn list_slots(dir: &Path, running_version: &str) -> Vec<SlotInfo> {
             if !file.ends_with(EXTENSION) || !e.path().is_file() {
                 return None;
             }
-            let header = fs::read_to_string(e.path())
+            let header = read_capped(&e.path(), cap)
                 .map_err(|err| format!("The save file could not be read: {err}"))
                 .and_then(|text| save::peek(&text).map_err(|err| err.to_string()));
             let compat = header
@@ -375,8 +449,17 @@ pub fn load_slot(
     name: &str,
     running_version: &str,
 ) -> Result<(SaveFile, Compat), String> {
+    load_slot_capped(dir, name, running_version, MAX_SAVE_BYTES)
+}
+
+fn load_slot_capped(
+    dir: &Path,
+    name: &str,
+    running_version: &str,
+    cap: u64,
+) -> Result<(SaveFile, Compat), String> {
     let path = dir.join(slot_file_name(name)?);
-    let text = fs::read_to_string(&path).map_err(|e| {
+    let text = read_capped(&path, cap).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             "there is no such save".to_string()
         } else {
@@ -754,5 +837,65 @@ mod tests {
                 SAVE_FORMAT + 1
             )
         );
+    }
+
+    fn invalid_ai(ai: Vec<u8>) -> bool {
+        let g = game();
+        let mut file = capture(&g, [0.0; 3], "x", 1).unwrap();
+        file.client.ai = ai;
+        matches!(
+            loaded_game(g.data.clone(), &file, None, None),
+            Err(SaveError::Invalid(_))
+        )
+    }
+
+    #[test]
+    fn the_ai_players_of_a_save_are_checked() {
+        assert!(invalid_ai(vec![9]), "out of range");
+        assert!(invalid_ai(vec![2]), "one past the last player");
+        assert!(invalid_ai(vec![0]), "the local player");
+        assert!(invalid_ai(vec![1, 1]), "duplicate");
+        assert!(!invalid_ai(vec![1]));
+        assert!(!invalid_ai(vec![]));
+    }
+
+    #[test]
+    fn a_loaded_game_is_paused_unless_it_runs_to_an_exit_tick() {
+        let g = game();
+        let file = capture(&g, [0.0; 3], "x", 1).unwrap();
+        let paused = loaded_game(g.data.clone(), &file, None, None).unwrap();
+        assert!(paused.menu_open);
+        let running = loaded_game(g.data.clone(), &file, Some(50), None).unwrap();
+        assert!(!running.menu_open);
+    }
+
+    #[test]
+    fn an_exit_tick_not_after_the_save_is_refused() {
+        let d = Dir::new();
+        let g = game();
+        let mut file = capture(&g, [0.0; 3], "t", 1).unwrap();
+        file.tick = 10;
+        save_slot(&d.0, &file).unwrap();
+        for stop in [0, 10] {
+            let e = prepare_load(Some(&d.0), "t", &g.data, Some(stop))
+                .err()
+                .unwrap();
+            assert!(e.contains(&stop.to_string()) && e.contains("10"), "{e}");
+        }
+        assert!(prepare_load(Some(&d.0), "t", &g.data, Some(11)).is_ok());
+        assert!(prepare_load(Some(&d.0), "t", &g.data, None).is_ok());
+    }
+
+    #[test]
+    fn a_file_over_the_size_cap_is_refused_and_listed_as_broken() {
+        let d = Dir::new();
+        save_slot(&d.0, &save_file("One", "0.1.0", 1)).unwrap();
+        let size = fs::metadata(d.0.join("one.save.ron")).unwrap().len();
+        assert!(load_slot_capped(&d.0, "One", "0.1.0", size).is_ok());
+        let e = load_slot_capped(&d.0, "One", "0.1.0", size - 1).unwrap_err();
+        assert!(e.contains("limit"), "{e}");
+        let list = list_slots_capped(&d.0, "0.1.0", size - 1);
+        assert!(list[0].header.as_ref().unwrap_err().contains("limit"));
+        assert!(list_slots_capped(&d.0, "0.1.0", size)[0].header.is_ok());
     }
 }

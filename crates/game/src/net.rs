@@ -58,7 +58,7 @@ pub enum Content {
 }
 
 /// How to use the options.
-pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--map NAME] [--seed N] [--no-ai] [--mute] [--name NAME] [--load SLOT] [--save SLOT] [--exit-at TICK] [--screenshot PATH.png] [--bench FILE] | --version\n--load SLOT excludes --play, --host, --join, --map, --seed, --no-ai and --bench; --save SLOT needs --exit-at and a single player game";
+pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--map NAME] [--seed N] [--no-ai] [--mute] [--name NAME] [--load SLOT] [--save SLOT] [--exit-at TICK] [--screenshot PATH.png] [--bench FILE] | --version\n--load SLOT excludes --play, --host, --join, --map, --seed, --no-ai and --bench; --save SLOT needs --exit-at and a single player game; a loaded game starts paused, unless --exit-at is given: then it runs until that tick, which must be after the save's";
 
 /// Parses the command-line arguments, without the program name.
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
