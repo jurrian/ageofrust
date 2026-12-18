@@ -110,6 +110,26 @@ pub fn top_bar_counts(sim: &Sim, player: PlayerId) -> TopBarCounts {
     counts
 }
 
+/// The player's next idle villager after `after`, going round by unit
+/// number; the first one when `after` is none or was the last.
+pub fn next_idle_villager(sim: &Sim, player: PlayerId, after: Option<UnitId>) -> Option<UnitId> {
+    let mut idle: Vec<UnitId> = sim
+        .units()
+        .iter()
+        .filter(|u| {
+            u.owner == Some(player)
+                && sim.type_of(u).gatherer.is_some()
+                && u.task() == oar_sim::Task::Idle
+                && !u.is_moving()
+        })
+        .map(|u| u.id)
+        .collect();
+    idle.sort();
+    after
+        .and_then(|a| idle.iter().find(|&&id| id > a).copied())
+        .or_else(|| idle.first().copied())
+}
+
 /// What the top bar shows: each resource, the population, civilization and age.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TopBarValues {
@@ -823,7 +843,8 @@ mod tests {
 
     use super::{
         ActionButton, GRID_SLOTS, PAGE_SIZE, action_buttons, actions, attack_line, build_rank,
-        page_of, selection, selection_info, top_bar, top_bar_counts, top_bar_values,
+        next_idle_villager, page_of, selection, selection_info, top_bar, top_bar_counts,
+        top_bar_values,
     };
     use crate::input::ActionKind;
     use crate::sandbox;
@@ -1029,6 +1050,42 @@ mod tests {
             info.members,
             vec![("town_center".to_string(), 1), ("villager".to_string(), 1)]
         );
+    }
+
+    #[test]
+    fn idle_villagers_are_visited_one_after_the_other_and_round() {
+        let sim = sim();
+        let me = sandbox::LOCAL_PLAYER;
+        let idle = top_bar_counts(&sim, me).idle_villagers;
+        assert!(idle >= 2, "the sandbox starts with several idle villagers");
+        let first = next_idle_villager(&sim, me, None).expect("an idle villager");
+        let mut seen = vec![first];
+        let mut at = first;
+        for _ in 1..idle {
+            at = next_idle_villager(&sim, me, Some(at)).unwrap();
+            seen.push(at);
+        }
+        let mut distinct = seen.clone();
+        distinct.sort();
+        distinct.dedup();
+        assert_eq!(distinct.len(), idle as usize, "each once: {seen:?}");
+        assert_eq!(
+            next_idle_villager(&sim, me, Some(at)),
+            Some(first),
+            "and round"
+        );
+        for id in &seen {
+            let u = sim.unit(*id).unwrap();
+            assert_eq!(u.owner, Some(me));
+            assert!(sim.type_of(u).gatherer.is_some());
+        }
+    }
+
+    #[test]
+    fn nobody_idle_means_nothing_to_visit() {
+        let sim = sim();
+        // The other player has no villagers in the sandbox.
+        assert_eq!(next_idle_villager(&sim, oar_sim::PlayerId(1), None), None);
     }
 
     #[test]

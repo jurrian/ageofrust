@@ -342,6 +342,9 @@ pub fn hotkeys(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
     if keys.just_pressed(KeyCode::Escape) {
         game.placing = None;
     }
+    if keys.just_pressed(KeyCode::Period) {
+        focus_idle_villager(game);
+    }
 }
 
 /// Keys for the research options, in [`research_options`] order.
@@ -499,6 +502,19 @@ pub fn outcome(sim: &Sim, selected: &BTreeSet<UnitId>, kind: ActionKind) -> Outc
         }
         ActionKind::NextPage => Outcome::NextPage,
         ActionKind::Reseed(farm) => Outcome::Send(vec![CommandPayload::Reseed { farm }]),
+    }
+}
+
+/// Selects the next idle villager and brings it into view.
+pub fn focus_idle_villager(game: &mut Game) {
+    let after = (game.selected.len() == 1)
+        .then(|| game.selected.first().copied())
+        .flatten();
+    if let Some(id) = crate::hud::next_idle_villager(&game.sim, game.player, after) {
+        game.selected = [id].into();
+        game.inspected = None;
+        game.action_page = 0;
+        game.focus = Some(id);
     }
 }
 

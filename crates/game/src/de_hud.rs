@@ -280,12 +280,10 @@ pub fn spawn_top_bar(commands: &mut Commands, skin: &Skin, art: &StyleArt) {
             );
             // Idle villagers: a button for later, with a count now.
             bar.spawn((
+                PanelAction::Idle,
                 skin_art_button(skin.idle.clone()),
                 place(1080.0, 57.0, 70.0, 70.0, Align::CentreCentre),
-                Tooltip(format!(
-                    "Idle villagers: {}",
-                    NOT_IMPLEMENTED.to_lowercase()
-                )),
+                Tooltip("Select the next idle villager (.)".to_string()),
             ));
             bar.spawn((
                 Node {
@@ -671,6 +669,8 @@ pub fn spawn_bottom_right(
 pub enum PanelAction {
     /// Opens or closes the game menu.
     Menu,
+    /// Selects the next idle villager.
+    Idle,
     /// Nothing yet.
     Later,
 }
@@ -735,10 +735,14 @@ pub fn on_panel_button(
     buttons: Query<&PanelAction>,
     game: Option<ResMut<Game>>,
 ) {
-    let (Ok(PanelAction::Menu), Some(mut game)) = (buttons.get(event.entity), game) else {
+    let (Ok(action), Some(mut game)) = (buttons.get(event.entity), game) else {
         return;
     };
-    game.menu_open = !game.menu_open;
+    match action {
+        PanelAction::Menu => game.menu_open = !game.menu_open,
+        PanelAction::Idle => crate::input::focus_idle_villager(&mut game),
+        PanelAction::Later => {}
+    }
 }
 
 /// Rebuilds the queue's icons when what is queued changes, and keeps the

@@ -370,6 +370,7 @@ fn start_game(
         inspected: None,
         placing: None,
         action_page: 0,
+        focus: None,
         feedback: None,
         menu_open: false,
         script,
@@ -506,6 +507,11 @@ fn screenshot_menu(
 
 /// Centres the camera on the local player's units when the game starts.
 fn center_camera(mut game: ResMut<Game>, mut camera: Single<&mut Transform, With<Camera2d>>) {
+    if let Some(id) = game.focus.take()
+        && let Some(unit) = game.sim.unit(id)
+    {
+        camera.translation = view::screen_of(unit.pos).extend(camera.translation.z);
+    }
     if !game.recenter {
         return;
     }
@@ -556,6 +562,8 @@ pub struct Game {
     pub placing: Option<UnitTypeId>,
     /// Which page of the action buttons is shown, when there are several.
     pub action_page: usize,
+    /// A unit the camera should move to, once.
+    pub focus: Option<UnitId>,
     /// The latest refusal of a local order, and the real time it is still shown.
     pub(crate) feedback: Option<(String, Duration)>,
     /// Whether the in-game menu is open.
