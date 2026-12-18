@@ -103,6 +103,7 @@ fn terrains(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> Vec<Terrain> {
             Terrain {
                 name: names.name(u32::MAX, &t.internal_name, id),
                 cost: passable.then_some(1),
+                texture: (!t.filename.is_empty()).then(|| t.filename.clone()),
                 color: palette
                     .get(usize::from(t.map_color_hi))
                     .copied()

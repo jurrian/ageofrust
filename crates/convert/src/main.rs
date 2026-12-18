@@ -99,6 +99,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
             )?;
             let ron = ron::ser::to_string(&manifest).map_err(|e| e.to_string())?;
             std::fs::write(out.join("sprites.ron"), ron).map_err(|e| e.to_string())?;
+            oar_convert::sprites::export_terrains(
+                &dat,
+                &game_path,
+                &out.join("terrain"),
+                &mut report,
+            )?;
             println!(
                 "wrote {} sprite sheets ({} MB) in {:.0?}",
                 manifest.graphics.len(),

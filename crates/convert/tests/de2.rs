@@ -194,3 +194,21 @@ fn the_villagers_sprites_export_to_sheets_matching_the_manifest() {
     assert!(out.join(format!("{idle}_mask.png")).exists());
     std::fs::remove_dir_all(&out).unwrap();
 }
+
+#[test]
+fn terrain_textures_export() {
+    let Some(game) = game() else { return };
+    let dat = Dat::read(&inflate(&std::fs::read(game.join(DAT_PATH)).unwrap()).unwrap()).unwrap();
+    let out = std::env::temp_dir().join(format!("oar-terrain-{}", std::process::id()));
+    let mut report = oar_convert::map::Report::default();
+    let count = oar_convert::sprites::export_terrains(&dat, &game, &out, &mut report).unwrap();
+    assert!(count > 50, "{count} terrains");
+    let grass = out.join("g_grs.png");
+    let info = png::Decoder::new(std::io::BufReader::new(
+        std::fs::File::open(&grass).unwrap(),
+    ))
+    .read_info()
+    .unwrap();
+    assert_eq!((info.info().width, info.info().height), (512, 512));
+    std::fs::remove_dir_all(&out).unwrap();
+}

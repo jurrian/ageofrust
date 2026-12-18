@@ -35,6 +35,10 @@ pub struct Terrain {
     pub cost: Option<u8>,
     /// Placeholder colour, for presentation only.
     pub color: [u8; 3],
+    /// Name of the texture `terrain/<texture>.png` beside converted data,
+    /// for presentation only.
+    #[serde(default)]
+    pub texture: Option<String>,
 }
 
 /// A kind of unit.

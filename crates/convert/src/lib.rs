@@ -2,6 +2,7 @@
 //! the game's own data and assets.
 
 pub mod dat;
+pub mod dds;
 pub mod game;
 pub mod map;
 pub mod paths;

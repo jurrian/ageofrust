@@ -277,3 +277,52 @@ pub fn export(
     }
     Ok((manifest, bytes))
 }
+
+/// The terrain textures, relative to the game folder.
+pub const TERRAIN_DIR: &str = "resources/_common/terrain/textures/2x";
+
+/// How much terrain textures are shrunk: 2048 to 512 pixels.
+const TERRAIN_SHRINK: u32 = 4;
+
+/// Writes `terrain/<filename>.png` for each enabled terrain with a texture
+/// in a supported format; returns how many were written.
+pub fn export_terrains(
+    dat: &Dat,
+    game: &Path,
+    out: &Path,
+    report: &mut Report,
+) -> Result<usize, String> {
+    std::fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
+    let mut done = BTreeSet::new();
+    for terrain in dat
+        .terrain_block
+        .terrains
+        .iter()
+        .filter(|t| t.enabled != 0 && !t.filename.is_empty())
+    {
+        if !done.insert(terrain.filename.clone()) {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(
+            game.join(TERRAIN_DIR)
+                .join(format!("{}.dds", terrain.filename)),
+        ) else {
+            report.note("terrain textures missing");
+            continue;
+        };
+        match crate::dds::read(&bytes) {
+            Ok((w, h, rgba)) => {
+                let (w, h, rgba) = crate::dds::downscale(&rgba, w, h, TERRAIN_SHRINK);
+                write_png(
+                    &out.join(format!("{}.png", terrain.filename)),
+                    w,
+                    h,
+                    png::ColorType::Rgba,
+                    &rgba,
+                )?;
+            }
+            Err(_) => report.note("terrain textures in unsupported formats"),
+        }
+    }
+    Ok(done.len())
+}
