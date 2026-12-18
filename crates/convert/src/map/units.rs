@@ -233,22 +233,33 @@ fn amount(v: f32) -> u32 {
     }
 }
 
-/// The hits of `.dat` records, in file order, named by DE's class table.
+/// The hits of `.dat` records, in file order, named by DE's class table. A
+/// class listed more than once keeps its largest amount, at its first place.
 fn hits(records: &[HitType], report: &mut Report) -> Vec<Hit> {
-    records
-        .iter()
-        .filter_map(|r| {
-            let Ok(class) = u16::try_from(r.class) else {
-                report.note("attack and armour values of a negative class left out");
-                return None;
-            };
-            Some(Hit {
-                class: class_name(class),
-                amount: i32::from(r.amount),
+    let mut out: Vec<Hit> = Vec::new();
+    let mut merged = false;
+    for r in records {
+        let Ok(class) = u16::try_from(r.class) else {
+            report.note("attack and armour values of a negative class left out");
+            continue;
+        };
+        let class = class_name(class);
+        let amount = i32::from(r.amount);
+        if let Some(h) = out.iter_mut().find(|h| h.class == class) {
+            h.amount = h.amount.max(amount);
+            merged = true;
+        } else {
+            out.push(Hit {
+                class,
+                amount,
                 class_id: ArmorClassId::default(),
-            })
-        })
-        .collect()
+            });
+        }
+    }
+    if merged {
+        report.note("repeated attack class: kept the largest (unconfirmed in DE)");
+    }
+    out
 }
 
 fn unit_type(unit: &Unit, name: String, report: &mut Report) -> UnitType {
@@ -459,6 +470,40 @@ mod tests {
         assert_eq!(
             get(&types, "barracks").trains,
             vec!["archer", "militia", "man_at_arms"]
+        );
+    }
+
+    #[test]
+    fn a_repeated_class_keeps_the_largest_amount() {
+        use super::hits;
+        use crate::dat::units::HitType;
+        let archer = 15;
+        let records = [
+            HitType {
+                class: archer,
+                amount: 6,
+            },
+            HitType {
+                class: 4,
+                amount: 10,
+            },
+            HitType {
+                class: archer,
+                amount: 0,
+            },
+        ];
+        let mut report = Report::default();
+        let merged: Vec<_> = hits(&records, &mut report)
+            .iter()
+            .map(|h| (h.class.clone(), h.amount))
+            .collect();
+        assert_eq!(
+            merged,
+            vec![("archer".to_owned(), 6), ("melee".to_owned(), 10)]
+        );
+        assert_eq!(
+            report.count("repeated attack class: kept the largest (unconfirmed in DE)"),
+            1
         );
     }
 
