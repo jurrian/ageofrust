@@ -132,6 +132,25 @@ fn main() -> AppExit {
         }
         None => info!("playing converted data from {:?}", content.origin),
     }
+    if let Some(civ) = &options.civ
+        && let Err(e) = content::choose_civ(
+            &mut oar_sim::GameSetup {
+                seed: 0,
+                players: 1,
+                resources: [0; 4],
+                civs: vec![oar_data::CivId(0)],
+                map: oar_sim::Map::new(1, 1, oar_data::TerrainId(0)),
+                units: Vec::new(),
+            },
+            &content.data,
+            civ,
+            sandbox::LOCAL_PLAYER,
+        )
+    {
+        eprintln!("{e}");
+        return AppExit::error();
+    }
+    app.insert_resource(CivChoice(options.civ.clone()));
     let skin = skin::for_content(
         &content,
         &mut app.world_mut().resource_mut::<Assets<Image>>(),
@@ -238,6 +257,10 @@ struct MapChoice {
     seed: Option<u64>,
 }
 
+/// The civilisation the local player plays, from `--civ`.
+#[derive(Resource, Clone, Debug, Default)]
+struct CivChoice(Option<String>);
+
 /// The tick games stop at, from `--exit-at`.
 #[derive(Resource)]
 struct StopAt(Option<u64>);
@@ -249,6 +272,7 @@ fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
         .init_resource::<MapChoice>()
         .init_resource::<view::Viewport>()
         .init_resource::<AiChoice>()
+        .init_resource::<CivChoice>()
         .insert_resource(StopAt(stop_at))
         .insert_state(initial)
         .add_systems(
@@ -277,6 +301,7 @@ fn start_game(
     map_choice: Res<MapChoice>,
     ai: Res<AiChoice>,
     bench: Option<Res<bench::BenchRun>>,
+    civ: Res<CivChoice>,
     mut next: ResMut<NextState<AppState>>,
 ) {
     let data = content.data.clone();
@@ -286,11 +311,16 @@ fn start_game(
             .map_or(1, |d| d.as_nanos() as u64)
     });
     let script = bench.is_some();
-    let setup = if script {
+    let mut setup = if script {
         oar_bench::battle(&data, oar_bench::Size::FULL)
     } else {
         content.setup(&map_choice.name, seed)
     };
+    // `--civ` picks the local player's civilisation in a single player game.
+    if let (Some(civ), Mode::Offline) = (&civ.0, &launch.mode) {
+        content::choose_civ(&mut setup, &data, civ, sandbox::LOCAL_PLAYER)
+            .expect("checked at startup");
+    }
     let players = setup.players;
     let sim = Sim::new(data.clone(), &setup).expect("sandbox setup is valid");
     let net = connect(&launch, &data, &setup);
