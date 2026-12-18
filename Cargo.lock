@@ -3401,6 +3401,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oar-maps"
+version = "0.1.0"
+dependencies = [
+ "oar-core",
+ "oar-data",
+ "oar-sim",
+ "serde",
+]
+
+[[package]]
 name = "oar-net"
 version = "0.1.0"
 dependencies = [

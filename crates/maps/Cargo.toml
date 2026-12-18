@@ -1,0 +1,11 @@
+[package]
+name = "oar-maps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+oar-core.workspace = true
+oar-data.workspace = true
+oar-sim.workspace = true
+serde.workspace = true

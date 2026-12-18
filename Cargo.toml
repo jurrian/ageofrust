@@ -12,6 +12,7 @@ oar-core = { path = "crates/core" }
 oar-sim = { path = "crates/sim" }
 oar-data = { path = "crates/data" }
 oar-net = { path = "crates/net" }
+oar-maps = { path = "crates/maps" }
 serde = { version = "1", features = ["derive"] }
 ron = "0.12"
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
