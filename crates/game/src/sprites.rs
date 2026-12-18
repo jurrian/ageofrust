@@ -82,6 +82,35 @@ pub fn frame_index(graphic: &SpriteGraphic, angle: u16, elapsed: f32) -> usize {
     usize::from(angle % graphic.angles.max(1)) * per_angle + frame
 }
 
+/// Seconds a corpse takes to fade after its death animation.
+pub const CORPSE_FADE: f32 = 2.0;
+
+/// The frame of a death `graphic` at `angle` after `elapsed` seconds: played
+/// once, then held on the last frame.
+pub fn death_frame(graphic: &SpriteGraphic, angle: u16, elapsed: f32) -> usize {
+    let per_angle = usize::from(graphic.frames_per_angle.max(1));
+    let frame_time = graphic.frame_time.to_f32();
+    let frame = if frame_time > 0.0 {
+        ((elapsed / frame_time) as usize).min(per_angle - 1)
+    } else {
+        per_angle - 1
+    };
+    usize::from(angle % graphic.angles.max(1)) * per_angle + frame
+}
+
+/// A corpse's opacity `elapsed` seconds after death, for an animation of
+/// `length` seconds; `None` once it has faded away.
+pub fn corpse_alpha(elapsed: f32, length: f32) -> Option<f32> {
+    let fading = elapsed - length;
+    if fading <= 0.0 {
+        Some(1.0)
+    } else if fading < CORPSE_FADE {
+        Some(1.0 - fading / CORPSE_FADE)
+    } else {
+        None
+    }
+}
+
 /// Colours the masked pixels of `rgba` in `color`, keeping their shading.
 pub fn tint(rgba: &[u8], mask: &[u8], color: [u8; 3]) -> Vec<u8> {
     let mut out = rgba.to_vec();
@@ -232,7 +261,9 @@ mod tests {
         JobGraphics, SpriteDelta, SpriteFrame, SpriteGraphic, SpriteManifest, UnitGraphics,
     };
 
-    use super::{Role, facing, frame_index, graphic_for, parts, role, tint};
+    use super::{
+        Role, corpse_alpha, death_frame, facing, frame_index, graphic_for, parts, role, tint,
+    };
 
     fn graphic(
         angles: u16,
@@ -341,6 +372,18 @@ mod tests {
             "unknown jobs fall back"
         );
         assert_eq!(shown(Role::Idle, None, false).as_deref(), Some("idle"));
+    }
+
+    #[test]
+    fn deaths_play_once_then_fade() {
+        let g = graphic(16, 10, Fixed::from_ratio(1, 10), Vec::new());
+        assert_eq!(death_frame(&g, 2, 0.0), 20);
+        assert_eq!(death_frame(&g, 2, 0.55), 25);
+        assert_eq!(death_frame(&g, 2, 5.0), 29, "stays on the last frame");
+        // One second of animation, then two of fading.
+        assert_eq!(corpse_alpha(0.5, 1.0), Some(1.0));
+        assert_eq!(corpse_alpha(2.0, 1.0), Some(0.5));
+        assert_eq!(corpse_alpha(3.5, 1.0), None, "gone");
     }
 
     #[test]

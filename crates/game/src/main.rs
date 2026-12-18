@@ -110,6 +110,7 @@ fn add_game_systems(app: &mut App) {
             sync_views,
             draw_units,
             animate_sprites,
+            animate_corpses,
             draw_selection,
             draw_health,
             minimap::draw,
@@ -755,10 +756,14 @@ fn sync_views(
             .sprites
             .as_ref()
             .and_then(|s| s.manifest.units.get(&unit_type.name));
-        if graphics.is_some_and(|g| g.idle.is_some()) {
+        if let Some(graphics) = graphics.filter(|g| g.idle.is_some()) {
             commands.spawn((
                 UnitView(unit.id, unit.is_complete()),
-                Sprited::default(),
+                Sprited {
+                    death: graphics.death.clone(),
+                    owner: unit.owner.map(|p| usize::from(p.0)),
+                    ..default()
+                },
                 DespawnOnExit(AppState::Playing),
                 Transform::from_translation(Vec3::new(0.0, 0.0, -10.0)),
                 Visibility::default(),
@@ -793,13 +798,42 @@ fn sync_views(
 fn draw_units(
     mut commands: Commands,
     game: Res<Game>,
-    mut views: Query<(Entity, &UnitView, &mut Transform, &mut Visibility)>,
+    time: Res<Time>,
+    mut views: Query<(
+        Entity,
+        &UnitView,
+        &mut Transform,
+        &mut Visibility,
+        Option<&mut Sprited>,
+    )>,
 ) {
     let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
     let alpha = (game.accumulator.as_secs_f32() / tick.as_secs_f32()).min(1.0);
-    for (entity, view, mut transform, mut visibility) in &mut views {
+    for (entity, view, mut transform, mut visibility, sprited) in &mut views {
         let Some(unit) = game.sim.unit(view.0) else {
-            commands.entity(entity).despawn();
+            // A player's unit that disappears has died: leave its corpse.
+            match sprited.and_then(|mut s| {
+                Some((
+                    s.death.clone()?,
+                    s.owner?,
+                    s.facing,
+                    std::mem::take(&mut s.parts),
+                ))
+            }) {
+                Some((graphic, owner, facing, parts)) => {
+                    commands
+                        .entity(entity)
+                        .remove::<(UnitView, Sprited)>()
+                        .insert(Corpse {
+                            graphic,
+                            owner,
+                            facing,
+                            parts,
+                            started: time.elapsed_secs(),
+                        });
+                }
+                None => commands.entity(entity).despawn(),
+            }
             continue;
         };
         let shown = if game.fog.shows(&game.sim, game.player, unit) {
@@ -821,6 +855,19 @@ fn draw_units(
 struct Sprited {
     facing: Option<f32>,
     parts: Vec<Entity>,
+    /// The death graphic, played when a player's unit disappears.
+    death: Option<String>,
+    owner: Option<usize>,
+}
+
+/// What is left of a dead unit: its death graphic playing once, then fading.
+#[derive(Component)]
+struct Corpse {
+    graphic: String,
+    owner: usize,
+    facing: Option<f32>,
+    parts: Vec<Entity>,
+    started: f32,
 }
 
 /// The villager job that gathers `kind`.
@@ -942,6 +989,64 @@ fn animate_sprites(
                     commands.entity(part).insert(Visibility::Inherited);
                 }
                 None => {
+                    commands.entity(part).insert(Visibility::Hidden);
+                }
+            }
+        }
+    }
+}
+
+/// Plays each corpse's death graphic once, fades it, then removes it.
+fn animate_corpses(
+    mut commands: Commands,
+    content: Res<content::Content>,
+    time: Res<Time>,
+    mut cache: ResMut<sprites::SheetCache>,
+    mut images: ResMut<Assets<Image>>,
+    corpses: Query<(Entity, &Corpse)>,
+    mut part_sprites: Query<(&mut Sprite, &mut Transform), Without<UnitView>>,
+) {
+    let Some(sheets) = &content.sprites else {
+        return;
+    };
+    for (entity, corpse) in &corpses {
+        let elapsed = time.elapsed_secs() - corpse.started;
+        let Some(graphic) = sheets.manifest.graphics.get(&corpse.graphic) else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        let length = graphic.frame_time.to_f32() * f32::from(graphic.frames_per_angle);
+        let Some(alpha) = sprites::corpse_alpha(elapsed, length) else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        let angle = corpse.facing.map_or(graphic.angles / 4, |a| {
+            let v = Vec2::from_angle(a);
+            sprites::facing(v.x, v.y, graphic.angles)
+        });
+        let frame = graphic
+            .frames
+            .get(sprites::death_frame(graphic, angle, elapsed))
+            .copied();
+        let image = cache.get(&sheets.dir, &corpse.graphic, corpse.owner, &mut images);
+        for (i, &part) in corpse.parts.iter().enumerate() {
+            let Ok((mut sprite, mut transform)) = part_sprites.get_mut(part) else {
+                continue;
+            };
+            match (i, frame, &image) {
+                (0, Some(frame), Some(image)) if frame.w > 0 && frame.h > 0 => {
+                    sprite.image = image.clone();
+                    sprite.rect = Some(Rect::new(
+                        frame.x as f32,
+                        frame.y as f32,
+                        (frame.x + frame.w) as f32,
+                        (frame.y + frame.h) as f32,
+                    ));
+                    sprite.color = Color::WHITE.with_alpha(alpha);
+                    transform.translation = sprites::frame_offset(&frame, 0, 0).extend(0.0);
+                    commands.entity(part).insert(Visibility::Inherited);
+                }
+                _ => {
                     commands.entity(part).insert(Visibility::Hidden);
                 }
             }
