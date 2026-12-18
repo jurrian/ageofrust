@@ -280,6 +280,11 @@ impl Sim {
         self.units.len() - 1
     }
 
+    /// Notes that a command of `player` was not allowed.
+    pub(crate) fn reject(&mut self, player: PlayerId, reason: Rejection) {
+        self.rejections.push(Rejected { player, reason });
+    }
+
     /// Takes `cost` from a player's stockpile if it suffices.
     pub(crate) fn pay(&mut self, player: PlayerId, cost: [u32; 4]) -> bool {
         let stock = &mut self.stockpiles[usize::from(player.0)];
@@ -418,6 +423,7 @@ impl Sim {
                 unit_type,
                 at,
             } => self.place(player, units, *unit_type, *at),
+            CommandPayload::Reseed { farm } => self.reseed(player, *farm),
             CommandPayload::Gather { units, target } => {
                 let Some(site) = self.unit(*target) else {
                     let reason = Rejection::UnknownUnit(*target);

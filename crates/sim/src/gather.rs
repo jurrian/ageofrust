@@ -8,7 +8,7 @@
 use oar_core::{Fixed, Phys2};
 use oar_data::ResourceKind;
 
-use crate::command::TICKS_PER_SECOND;
+use crate::command::{PlayerId, Rejection, TICKS_PER_SECOND};
 use crate::pathfinding::find_path_next_to;
 use crate::sim::Sim;
 use crate::unit::{Task, UnitId};
@@ -31,7 +31,33 @@ impl Sim {
         }
     }
 
-    /// Removes sites without resources left; their gatherers move on.
+    /// Fills the emptied supplier `farm` again for `player`, who pays its price.
+    pub(crate) fn reseed(&mut self, player: PlayerId, farm: UnitId) {
+        let Some(i) = self.index_of(farm) else {
+            self.reject(player, Rejection::UnknownUnit(farm));
+            return;
+        };
+        let unit = &self.units[i];
+        if unit.owner != Some(player) {
+            self.reject(player, Rejection::NotOwner(farm));
+            return;
+        }
+        let supply = self.type_of(unit).supply;
+        if !unit.is_complete() || unit.supply_left != Some(0) || supply.is_none() {
+            self.reject(player, Rejection::CannotReseed);
+            return;
+        }
+        let cost = self.unit_type(Some(player), unit.unit_type).cost.as_array();
+        if !self.pay(player, cost) {
+            self.reject(player, Rejection::CannotAfford);
+            return;
+        }
+        self.units[i].supply_left = supply.map(|s| s.amount);
+    }
+
+    /// Removes the sites of gaia without resources left, and moves their
+    /// gatherers on. A player's emptied site, such as a farm, stays so that it
+    /// can be reseeded; its gatherers move on too.
     pub(crate) fn remove_exhausted_sites(&mut self) {
         let exhausted: Vec<(UnitId, ResourceKind)> = self
             .units
@@ -42,8 +68,15 @@ impl Sim {
         if exhausted.is_empty() {
             return;
         }
-        self.units.retain(|u| u.supply_left != Some(0));
-        self.rebuild_blocked();
+        let gaia_goes = self
+            .units
+            .iter()
+            .any(|u| u.supply_left == Some(0) && u.owner.is_none());
+        self.units
+            .retain(|u| u.supply_left != Some(0) || u.owner.is_some());
+        if gaia_goes {
+            self.rebuild_blocked();
+        }
         for i in 0..self.units.len() {
             if let Task::Gather { site } = self.units[i].task
                 && let Some(&(_, kind)) = exhausted.iter().find(|(id, _)| *id == site)
@@ -130,7 +163,11 @@ impl Sim {
         let whole = u32::try_from(amount.raw() >> Fixed::FRAC_BITS).expect("load fits u32");
         self.stockpiles[usize::from(owner.0)][kind.index()] += whole;
 
-        if self.index_of(site).is_some() {
+        // Back to the site unless it is gone or has run dry.
+        if self
+            .unit(site)
+            .is_some_and(|s| s.supply_left.is_none_or(|n| n > 0))
+        {
             self.start_gather(i, site);
         } else {
             self.retarget(i, kind);
@@ -140,11 +177,14 @@ impl Sim {
     /// Sends unit `i` to the nearest reachable site of `kind` within range; idles it if there is none.
     fn retarget(&mut self, i: usize, kind: ResourceKind) {
         let from = self.units[i].pos;
+        let owner = self.units[i].owner;
         let range = Fixed::from_int(RETARGET_RANGE * RETARGET_RANGE);
         let mut sites: Vec<(Fixed, UnitId)> = self
             .units
             .iter()
             .filter(|u| u.supply_left.is_some_and(|n| n > 0))
+            // Only gaia's sites and one's own finished ones, as for a command.
+            .filter(|u| u.owner.is_none() || (u.owner == owner && u.is_complete()))
             .filter(|u| self.type_of(u).supply.is_some_and(|s| s.kind == kind))
             .map(|u| (distance_squared(from, u.pos), u.id))
             .filter(|&(d, _)| d <= range)
@@ -525,5 +565,124 @@ mod tests {
         run(&mut a, 5);
         run(&mut b, 5);
         assert_ne!(a.checksum(), b.checksum());
+    }
+
+    /// Two players: P0's villager (unit 0) and town centre (unit 1), a tree
+    /// of gaia (unit 2) and a farm of each player (units 3 and 4), which are
+    /// trees that cost 60 wood.
+    fn farm_world(farm_wood: u32, wood: u32) -> Sim {
+        let mut data = GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap();
+        let tree = &mut data.unit_types[usize::from(TREE.0)];
+        tree.supply.as_mut().unwrap().amount = farm_wood;
+        tree.cost = oar_data::Cost {
+            food: 0,
+            wood: 60,
+            gold: 0,
+            stone: 0,
+        };
+        let setup = GameSetup {
+            seed: 3,
+            players: 2,
+            resources: [0, wood, 0, 0],
+            civs: vec![CivId(0); 2],
+            map: Map::new(24, 16, TerrainId(0)),
+            units: vec![
+                unit(Some(P0), VILLAGER, 3, 3),
+                unit(Some(P0), TOWN_CENTER, 8, 2),
+                unit(None, TREE, 12, 12),
+                unit(Some(P0), TREE, 4, 3),
+                unit(Some(PlayerId(1)), TREE, 4, 8),
+            ],
+        };
+        Sim::new(Arc::new(data), &setup).unwrap()
+    }
+
+    fn reseed(farm: u32, tick: u64) -> Vec<Command> {
+        vec![Command {
+            tick,
+            player: P0,
+            payload: CommandPayload::Reseed { farm: UnitId(farm) },
+        }]
+    }
+
+    /// Steps until the farm (unit 3) is empty.
+    fn empty_the_farm(sim: &mut Sim) {
+        let mut order = gather(&[0], 3);
+        order[0].tick = sim.tick();
+        sim.step(&order).unwrap();
+        for _ in 0..2000 {
+            if sim.unit(UnitId(3)).and_then(|f| f.supply_left) == Some(0) {
+                return;
+            }
+            sim.step(&[]).unwrap();
+        }
+        panic!("the farm never ran out");
+    }
+
+    #[test]
+    fn a_players_emptied_site_stays_where_gaia_s_is_removed() {
+        let mut sim = farm_world(3, 0);
+        empty_the_farm(&mut sim);
+        run(&mut sim, 20);
+        let farm = sim.unit(UnitId(3)).expect("an emptied farm stays");
+        assert_eq!(farm.supply_left, Some(0));
+        // Gaia's tree of the same amount is gone once it is empty.
+        let mut sim = farm_world(3, 0);
+        sim.step(&gather(&[0], 2)).unwrap();
+        for _ in 0..3000 {
+            sim.step(&[]).unwrap();
+            if sim.unit(UnitId(2)).is_none() {
+                return;
+            }
+        }
+        panic!("gaia's tree should be removed when empty");
+    }
+
+    #[test]
+    fn gatherers_never_move_on_to_a_site_of_the_enemy() {
+        let mut sim = farm_world(3, 0);
+        // Gaia's tree is far; the enemy's farm (unit 4) is near the villager.
+        sim.step(&gather(&[0], 3)).unwrap();
+        for _ in 0..3000 {
+            sim.step(&[]).unwrap();
+            if let Some(Task::Gather { site }) = sim.unit(UnitId(0)).map(|u| u.task()) {
+                assert_ne!(site, UnitId(4), "went to the enemy's farm");
+            }
+        }
+    }
+
+    #[test]
+    fn reseeding_pays_the_price_and_fills_the_farm_again() {
+        let mut sim = farm_world(3, 100);
+        empty_the_farm(&mut sim);
+        run(&mut sim, 60);
+        let wood = sim.stockpile(P0)[WOOD];
+        assert!(wood >= 60, "the load is delivered: {wood}");
+        sim.step(&reseed(3, sim.tick())).unwrap();
+        assert!(sim.rejections().is_empty(), "{:?}", sim.rejections());
+        assert_eq!(sim.unit(UnitId(3)).unwrap().supply_left, Some(3));
+        assert_eq!(sim.stockpile(P0)[WOOD], wood - 60);
+    }
+
+    #[test]
+    fn only_an_own_finished_empty_farm_can_be_reseeded_and_paid_for() {
+        let mut sim = farm_world(3, 0);
+        let refused = |sim: &Sim, reason| {
+            assert_eq!(sim.rejections(), [Rejected { player: P0, reason }]);
+        };
+        sim.step(&reseed(3, sim.tick())).unwrap();
+        refused(&sim, Rejection::CannotReseed); // not empty
+        sim.step(&reseed(4, sim.tick())).unwrap();
+        refused(&sim, Rejection::NotOwner(UnitId(4))); // the enemy's
+        sim.step(&reseed(99, sim.tick())).unwrap();
+        refused(&sim, Rejection::UnknownUnit(UnitId(99)));
+        empty_the_farm(&mut sim);
+        run(&mut sim, 60);
+        // Nothing to pay with: the villager's load is all the wood there is.
+        let wood = sim.stockpile(P0)[WOOD];
+        assert!(wood < 60, "too little wood to reseed: {wood}");
+        sim.step(&reseed(3, sim.tick())).unwrap();
+        refused(&sim, Rejection::CannotAfford);
+        assert_eq!(sim.unit(UnitId(3)).unwrap().supply_left, Some(0));
     }
 }

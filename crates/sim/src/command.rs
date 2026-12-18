@@ -79,6 +79,12 @@ pub enum CommandPayload {
         /// Where to go.
         target: Phys2,
     },
+    /// The player pays a supplier's price to fill it again, such as a farm
+    /// that ran out of food.
+    Reseed {
+        /// The emptied supplier.
+        farm: UnitId,
+    },
 }
 
 /// Why the simulation refused a malformed set of commands; nothing of it applies.
@@ -134,6 +140,8 @@ pub enum Rejection {
     NotResearched,
     /// The player's civilization cannot have that unit type.
     NotAvailable,
+    /// The unit is not an own, finished, emptied supplier such as a farm.
+    CannotReseed,
 }
 
 impl fmt::Display for Rejection {
@@ -150,6 +158,7 @@ impl fmt::Display for Rejection {
             Rejection::CannotResearch => write!(f, "cannot research that now"),
             Rejection::NotResearched => write!(f, "requires research first"),
             Rejection::NotAvailable => write!(f, "not available to your civilization"),
+            Rejection::CannotReseed => write!(f, "cannot reseed that"),
         }
     }
 }

@@ -607,6 +607,7 @@ mod tests {
                 }
                 CommandPayload::Train { building, .. }
                 | CommandPayload::Research { building, .. } => assert!(own(building)),
+                CommandPayload::Reseed { farm } => assert!(own(farm)),
                 CommandPayload::Resign => panic!("the AI never resigns"),
             }
         }
