@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-18
+
+### Fixed
+
+- **Your own sheep:** right-clicking a sheep that belongs to you (the ones each player starts with) did nothing: the villager walked onto it and stood there. Villagers now slaughter it and gather the meat; soldiers walk to it.
+
 ## [0.12.0] - 2026-12-18
 
 ### Added
