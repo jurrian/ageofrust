@@ -418,6 +418,23 @@ pub enum SelPart {
     Details,
 }
 
+/// The grid the queue's icons were built in and what they showed.
+type QueueShown = (Option<Entity>, Vec<(String, bool)>);
+
+/// The row of icons of a building's queue.
+#[derive(Component)]
+pub struct QueueGrid;
+
+/// The progress bar on the front item of the queue.
+#[derive(Component)]
+pub struct QueueProgress;
+
+/// Side of a queue icon and the gap between two, in design pixels.
+const QUEUE_ICON: f32 = 64.0;
+const QUEUE_GAP: f32 = 8.0;
+/// Icons in a row of the queue; the queue holds fifteen.
+const QUEUE_COLUMNS: f32 = 8.0;
+
 /// The command panel with the grid for the action buttons, and the
 /// selection panel, in the bottom left corner.
 pub fn spawn_bottom_left(commands: &mut Commands, skin: &Skin, art: &StyleArt) {
@@ -565,11 +582,28 @@ pub fn spawn_bottom_left(commands: &mut Commands, skin: &Skin, art: &StyleArt) {
                                 .with_child(text(value, 15.0));
                             });
                     }
+                    content.spawn((
+                        QueueGrid,
+                        Node {
+                            flex_direction: FlexDirection::Row,
+                            flex_wrap: FlexWrap::Wrap,
+                            column_gap: d(QUEUE_GAP),
+                            row_gap: d(QUEUE_GAP),
+                            align_content: AlignContent::FlexStart,
+                            ..place(
+                                580.0,
+                                150.0,
+                                QUEUE_COLUMNS * (QUEUE_ICON + QUEUE_GAP),
+                                2.0 * (QUEUE_ICON + QUEUE_GAP),
+                                Align::TopLeft,
+                            )
+                        },
+                    ));
                     content
                         .spawn((
                             Node {
                                 align_items: AlignItems::Start,
-                                ..place(580.0, 150.0, 600.0, 220.0, Align::TopLeft)
+                                ..place(580.0, 300.0, 600.0, 90.0, Align::TopLeft)
                             },
                             Pickable::IGNORE,
                         ))
@@ -705,6 +739,100 @@ pub fn on_panel_button(
         return;
     };
     game.menu_open = !game.menu_open;
+}
+
+/// Rebuilds the queue's icons when what is queued changes, and keeps the
+/// progress bar of the front one.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes its parameters as system params"
+)]
+pub fn update_queue(
+    mut commands: Commands,
+    game: Res<Game>,
+    skin: Option<Res<Skin>>,
+    mut icons: ResMut<crate::skin::Icons>,
+    mut images: ResMut<Assets<Image>>,
+    grid: Query<Entity, With<QueueGrid>>,
+    mut bars: Query<&mut Node, With<QueueProgress>>,
+    mut shown: Local<QueueShown>,
+) {
+    let (Some(skin), Ok(grid)) = (skin, grid.single()) else {
+        return;
+    };
+    let queue = crate::hud::selection_info(&game.sim, &game.selected)
+        .map(|i| i.queue)
+        .unwrap_or_default();
+    let wanted: Vec<(String, bool)> = queue.iter().map(|q| (q.name.clone(), q.tech)).collect();
+    if shown.0 != Some(grid) || shown.1 != wanted {
+        *shown = (Some(grid), wanted);
+        commands.entity(grid).despawn_children();
+        commands.entity(grid).with_children(|grid| {
+            for (place, item) in queue.iter().enumerate() {
+                let verb = if item.tech { "Researching" } else { "Training" };
+                grid.spawn((
+                    ImageNode::new(skin.icon_button.image(ButtonState::Normal)),
+                    Hovered::default(),
+                    Tooltip(format!("{verb} {}", item.name.replace('_', " "))),
+                    Node {
+                        width: d(QUEUE_ICON),
+                        height: d(QUEUE_ICON),
+                        ..default()
+                    },
+                ))
+                .with_children(|slot| {
+                    if let Some(icon) = icons.get(&skin, item.tech, &item.name, &mut images) {
+                        slot.spawn((
+                            ImageNode::new(icon),
+                            place_in(QUEUE_ICON, 6.0),
+                            Pickable::IGNORE,
+                        ));
+                    }
+                    if place == 0 {
+                        // The front item shows how far it is.
+                        slot.spawn((
+                            BackgroundColor(Color::srgb(0.05, 0.05, 0.05)),
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: d(6.0),
+                                right: d(6.0),
+                                bottom: d(3.0),
+                                height: d(8.0),
+                                ..default()
+                            },
+                            Pickable::IGNORE,
+                        ))
+                        .with_child((
+                            QueueProgress,
+                            BackgroundColor(Color::srgb(0.25, 0.7, 0.3)),
+                            Node {
+                                width: percent(0.0),
+                                height: percent(100.0),
+                                ..default()
+                            },
+                        ));
+                    }
+                });
+            }
+        });
+    }
+    if let (Some(front), Ok(mut bar)) = (queue.first(), bars.single_mut()) {
+        let wanted = percent(front.percent.unwrap_or(0).clamp(0, 100) as f32);
+        if bar.width != wanted {
+            bar.width = wanted;
+        }
+    }
+}
+
+/// An icon filling a square slot of `side` design pixels, inset by `inset`.
+fn place_in(side: f32, inset: f32) -> Node {
+    place(
+        inset,
+        inset,
+        side - 2.0 * inset,
+        side - 2.0 * inset,
+        Align::TopLeft,
+    )
 }
 
 /// What [`update_selection`] changes of the selection panel.

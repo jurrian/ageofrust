@@ -195,6 +195,44 @@ pub struct SelectionInfo {
     pub details: Vec<String>,
     /// For several units: how many of each type, by converted type name.
     pub members: Vec<(String, usize)>,
+    /// What a building is training or researching, front first.
+    pub queue: Vec<QueueItem>,
+}
+
+/// One place in a building's queue.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueueItem {
+    /// The converted name of the unit or technology.
+    pub name: String,
+    /// Whether it is a technology, which has its own icons.
+    pub tech: bool,
+    /// How far along it is in whole percent; only the front item is.
+    pub percent: Option<i64>,
+}
+
+/// The queue of a building, front first.
+fn queue_items(sim: &Sim, unit: &oar_sim::Unit) -> Vec<QueueItem> {
+    unit.queue()
+        .iter()
+        .enumerate()
+        .map(|(place, production)| {
+            let (name, tech, time) = match *production {
+                Production::Unit(u) => {
+                    let t = sim.data().unit_type(u);
+                    (t.name.clone(), false, t.create_time.unwrap_or(Fixed::ZERO))
+                }
+                Production::Tech(tech) => {
+                    let t = sim.data().tech(tech);
+                    (t.name.clone(), true, t.research_time)
+                }
+            };
+            QueueItem {
+                name,
+                tech,
+                percent: (place == 0).then(|| percent(unit.progress(), time)),
+            }
+        })
+        .collect()
 }
 
 /// The figures of the selection, `None` when nothing is selected.
@@ -219,8 +257,9 @@ pub fn selection_info(sim: &Sim, selected: &BTreeSet<UnitId>) -> Option<Selectio
                     .and_then(|a| attack_figures(data, a))
                     .map(|(_, amount, range)| (amount, range)),
                 armour: Some((armour(MELEE), armour(PIERCE))),
-                details: detail_lines(sim, unit),
+                details: detail_lines(sim, unit, false),
                 members: Vec::new(),
+                queue: queue_items(sim, unit),
             })
         }
         many => {
@@ -241,7 +280,7 @@ pub fn selection_info(sim: &Sim, selected: &BTreeSet<UnitId>) -> Option<Selectio
 }
 
 /// What a unit carries, has left, is under construction as, or has queued.
-fn detail_lines(sim: &Sim, unit: &oar_sim::Unit) -> Vec<String> {
+fn detail_lines(sim: &Sim, unit: &oar_sim::Unit, with_queue: bool) -> Vec<String> {
     let t = sim.type_of(unit);
     let mut lines = Vec::new();
     if let Some((kind, amount)) = unit.carrying {
@@ -261,7 +300,7 @@ fn detail_lines(sim: &Sim, unit: &oar_sim::Unit) -> Vec<String> {
         let percent = percent(done, t.create_time.unwrap_or(Fixed::ZERO));
         lines.push(format!("Under construction: {percent}%"));
     }
-    if let Some(front) = unit.queue().first() {
+    if let Some(front) = unit.queue().first().filter(|_| with_queue) {
         let (verb, name, time) = match *front {
             Production::Unit(u) => (
                 "Training",
@@ -299,7 +338,7 @@ pub fn selection(sim: &Sim, selected: &BTreeSet<UnitId>) -> String {
             }
             let armour = |number| class(number).map_or(0, |c| t.armor_against(c));
             lines.push(format!("Armour {}/{}", armour(MELEE), armour(PIERCE)));
-            lines.extend(detail_lines(sim, unit));
+            lines.extend(detail_lines(sim, unit, true));
             lines.join("\n")
         }
         many => {
@@ -762,6 +801,73 @@ mod tests {
         assert_eq!(villager.hp, Some((25, 25)));
         assert_eq!(villager.attack.map(|a| a.1), Some(0), "melee has no range");
         assert_eq!(selection_info(&sim, &BTreeSet::new()), None);
+    }
+
+    fn queue_up(sim: &mut Sim, command: oar_sim::CommandPayload) {
+        sim.step(&[oar_sim::Command {
+            tick: sim.tick(),
+            player: sandbox::LOCAL_PLAYER,
+            payload: command,
+        }])
+        .unwrap();
+    }
+
+    #[test]
+    fn a_queue_is_a_list_of_icons_with_only_the_front_in_progress() {
+        use oar_sim::CommandPayload;
+        let mut sim = sim();
+        let building = *one(&sim, "town_center").iter().next().unwrap();
+        let villager = sim.data().unit_type_id("villager").unwrap();
+        let loom = sim.data().tech_id("loom").unwrap();
+        queue_up(
+            &mut sim,
+            CommandPayload::Train {
+                building,
+                unit_type: villager,
+            },
+        );
+        queue_up(
+            &mut sim,
+            CommandPayload::Train {
+                building,
+                unit_type: villager,
+            },
+        );
+        queue_up(
+            &mut sim,
+            CommandPayload::Research {
+                building,
+                tech: loom,
+            },
+        );
+        let info = selection_info(&sim, &one(&sim, "town_center")).unwrap();
+        let names: Vec<(&str, bool)> = info
+            .queue
+            .iter()
+            .map(|q| (q.name.as_str(), q.tech))
+            .collect();
+        assert_eq!(
+            names,
+            [("villager", false), ("villager", false), ("loom", true)]
+        );
+        assert!(
+            info.queue[0].percent.is_some(),
+            "the front one is in progress"
+        );
+        assert!(info.queue[1..].iter().all(|q| q.percent.is_none()));
+        assert!(
+            !info
+                .details
+                .iter()
+                .any(|l| l.starts_with("Training") || l.starts_with("Researching")),
+            "the queue is no longer text: {:?}",
+            info.details
+        );
+        let text = selection(&sim, &one(&sim, "town_center"));
+        assert!(
+            text.contains("Training"),
+            "the plain text still says it: {text:?}"
+        );
     }
 
     #[test]

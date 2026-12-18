@@ -191,6 +191,7 @@ fn add_game_systems(app: &mut App) {
             (
                 de_hud::update_top_bar,
                 de_hud::update_selection,
+                de_hud::update_queue,
                 de_hud::show_tooltip,
             )
                 .chain(),
