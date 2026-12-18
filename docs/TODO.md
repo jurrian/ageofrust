@@ -12,7 +12,6 @@ Things the user asked for that are not done yet. Remove an item when it is done.
 - Verify the civ to panel style mapping against DE (see the m1k design: `icon_set` 4, 7 and 11, and how the newer civs get their own folders).
 - The start screen could offer a civ too (`--civ NAME` exists for single player).
 - Check on DE how a building shows its attack: we draw only the standing graphic while it shoots (its attack graphic in the data is a single overlay layer), so the arrow and fire overlay is not shown yet.
-- Starts on the converted DE random maps: each player's units are scattered across the map (seen with `--seed 1`: the town centre at (41,17), the first villager at (32,101), the scout at (18,84), and the other player's units among them). In DE a player starts with the town centre, villagers and scout together. Find out whether the random map script's start placement is applied wrongly, or the units are placed one by one.
 - Economy rules to measure on DE (the game has a simple version of each; the DE rule is only a lead from memory, so nothing is changed until it is measured):
   - Builders: DE gives several builders diminishing returns (lead: n builders work as n to the power 0.7); the sim adds them up linearly.
   - Farms: how many villagers work one farm (lead: one), and what a reseed costs and does to the farmer.

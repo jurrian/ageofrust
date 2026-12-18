@@ -48,7 +48,7 @@ const DIRECTIONS: [(i64, i64); 16] = [
 ];
 
 /// Attributes of `create_object` that generation reads.
-const OBJECT_ATTRIBUTES: [&str; 15] = [
+const OBJECT_ATTRIBUTES: [&str; 16] = [
     "number_of_objects",
     "number_of_groups",
     "group_placement_radius",
@@ -64,6 +64,7 @@ const OBJECT_ATTRIBUTES: [&str; 15] = [
     "temp_min_distance_group_placement",
     "second_object",
     "set_tight_grouping",
+    "find_closest",
 ];
 
 /// Attributes of `create_terrain` that generation reads.
@@ -493,6 +494,7 @@ impl Generator<'_> {
                 .and_then(|a| a.args.first())
                 .and_then(|v| self.unit(v));
             let every = command.attribute("set_place_for_every_player").is_some();
+            let closest = command.attribute("find_closest").is_some();
             let gaia = command.attribute("set_gaia_object_only").is_some();
             let players: Vec<Option<usize>> = if every {
                 (0..self.starts.len()).map(Some).collect()
@@ -541,31 +543,64 @@ impl Generator<'_> {
                 let owner = player.filter(|_| !gaia).map(|p| PlayerId(p as u8));
                 let mut centres: Vec<Tile> = Vec::new();
                 for _ in 0..groups.clamp(0, 500) {
-                    let centre = (0..300).find_map(|_| {
-                        let t = match player.map(|p| self.starts[p]) {
-                            Some(start) => {
-                                let reach = max.unwrap_or(i64::from(self.size)) as i32;
-                                Tile::new(
-                                    start.ne + self.below(i64::from(2 * reach + 1)) as i32 - reach,
-                                    start.se + self.below(i64::from(2 * reach + 1)) as i32 - reach,
+                    // `find_closest` takes the nearest valid spot to the
+                    // player's start, searching outwards from the minimum.
+                    let nearest = player.filter(|_| closest).map(|p| {
+                        let start = self.starts[p];
+                        let reach = max
+                            .unwrap_or(i64::from(self.size))
+                            .min(i64::from(self.size)) as i32;
+                        let mut spots: Vec<(i64, i32, i32)> = (-reach..=reach)
+                            .flat_map(|dn| (-reach..=reach).map(move |ds| (dn, ds)))
+                            .map(|(dn, ds)| {
+                                (
+                                    i64::from(dn).pow(2) + i64::from(ds).pow(2),
+                                    start.ne + dn,
+                                    start.se + ds,
                                 )
-                            }
-                            None => Tile::new(
-                                self.below(i64::from(self.size)) as i32,
-                                self.below(i64::from(self.size)) as i32,
-                            ),
-                        };
-                        let d2 =
-                            |s: Tile| i64::from(t.ne - s.ne).pow(2) + i64::from(t.se - s.se).pow(2);
-                        let distance_ok = match player {
-                            Some(p) => {
-                                let d = d2(self.starts[p]);
-                                d >= min * min && max.is_none_or(|m| d <= m * m)
-                            }
-                            None => self.starts.iter().all(|&s| d2(s) >= min * min),
-                        };
-                        let spaced = centres.iter().all(|&c| d2(c) >= spacing * spacing);
-                        (distance_ok && spaced && self.fits(first, t, on)).then_some(t)
+                            })
+                            .filter(|&(d, ..)| d >= min * min && max.is_none_or(|m| d <= m * m))
+                            .collect();
+                        spots.sort_unstable();
+                        spots.into_iter().find_map(|(_, ne, se)| {
+                            let t = Tile::new(ne, se);
+                            let spaced = centres.iter().all(|&c| {
+                                i64::from(t.ne - c.ne).pow(2) + i64::from(t.se - c.se).pow(2)
+                                    >= spacing * spacing
+                            });
+                            (spaced && self.fits(first, t, on)).then_some(t)
+                        })
+                    });
+                    let centre = nearest.unwrap_or_else(|| {
+                        (0..300).find_map(|_| {
+                            let t = match player.map(|p| self.starts[p]) {
+                                Some(start) => {
+                                    let reach = max.unwrap_or(i64::from(self.size)) as i32;
+                                    Tile::new(
+                                        start.ne + self.below(i64::from(2 * reach + 1)) as i32
+                                            - reach,
+                                        start.se + self.below(i64::from(2 * reach + 1)) as i32
+                                            - reach,
+                                    )
+                                }
+                                None => Tile::new(
+                                    self.below(i64::from(self.size)) as i32,
+                                    self.below(i64::from(self.size)) as i32,
+                                ),
+                            };
+                            let d2 = |s: Tile| {
+                                i64::from(t.ne - s.ne).pow(2) + i64::from(t.se - s.se).pow(2)
+                            };
+                            let distance_ok = match player {
+                                Some(p) => {
+                                    let d = d2(self.starts[p]);
+                                    d >= min * min && max.is_none_or(|m| d <= m * m)
+                                }
+                                None => self.starts.iter().all(|&s| d2(s) >= min * min),
+                            };
+                            let spaced = centres.iter().all(|&c| d2(c) >= spacing * spacing);
+                            (distance_ok && spaced && self.fits(first, t, on)).then_some(t)
+                        })
                     });
                     let Some(centre) = centre else {
                         self.skip("object groups without room");
@@ -781,6 +816,54 @@ mod tests {
             data.terrain_id("dirt"),
             "player land around the start"
         );
+    }
+
+    /// Villagers placed for every player with `find_closest` and no maximum
+    /// distance, as DE's start scripts do.
+    fn closest_villagers(seed: u64) -> Generated {
+        let script = Script::parse(
+            "
+            override_map_size 60
+            <PLAYER_SETUP> random_placement
+            <LAND_GENERATION>
+            base_terrain 0
+            create_player_lands { terrain_type 6 base_size 3 }
+            <OBJECTS_GENERATION>
+            create_object 999 { second_object 109 set_place_for_every_player max_distance_to_players 0 }
+            create_object 83 { set_place_for_every_player number_of_objects 3 min_distance_to_players 5 find_closest }
+            ",
+            &Context::standard(2),
+            &mut Rng::new(seed),
+            &|_: &str| None,
+        )
+        .unwrap();
+        generate(&script, &ids(), &data(), 2, &mut Rng::new(seed)).unwrap()
+    }
+
+    #[test]
+    fn find_closest_puts_start_units_just_outside_the_minimum_distance() {
+        let data = data();
+        for seed in 1..=6 {
+            let g = closest_villagers(seed);
+            let villager = data.unit_type_id("villager").unwrap();
+            let mine: Vec<_> = g.units.iter().filter(|u| u.unit_type == villager).collect();
+            assert_eq!(mine.len(), 6, "three for each of two players, seed {seed}");
+            for u in mine {
+                let start = g.starts[usize::from(u.owner.unwrap().0)];
+                let t = u.pos.tile();
+                let d2 = (t.ne - start.ne).pow(2) + (t.se - start.se).pow(2);
+                assert!(
+                    (25..=64).contains(&d2),
+                    "seed {seed}: a villager at distance² {d2} from its start"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn find_closest_is_not_counted_as_unsupported() {
+        let g = closest_villagers(3);
+        assert_eq!(g.skipped.get("create_object.find_closest"), None);
     }
 
     #[test]
