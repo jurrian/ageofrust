@@ -226,6 +226,51 @@ pub fn draw(
     }
 }
 
+/// The order for right-clicking the minimap at `pos` (from -0.5, -0.5 at its
+/// top left to 0.5, 0.5): the selected units move there.
+pub fn move_order(
+    selected: &std::collections::BTreeSet<oar_sim::UnitId>,
+    pos: Vec2,
+    width: u16,
+    height: u16,
+) -> Option<oar_sim::CommandPayload> {
+    if selected.is_empty() {
+        return None;
+    }
+    let (ne, se) = minimap_to_tile(pos, width, height)?;
+    Some(oar_sim::CommandPayload::Move {
+        units: selected.iter().copied().collect(),
+        target: view::phys_at(ne, se),
+    })
+}
+
+/// Right-clicking on the minimap sends the selected units to that spot.
+pub fn order(
+    buttons: Res<ButtonInput<MouseButton>>,
+    mut game: ResMut<Game>,
+    mut cues: ResMut<crate::audio::Cues>,
+    minimap: Single<&RelativeCursorPosition, With<Minimap>>,
+) {
+    if !buttons.just_pressed(MouseButton::Right)
+        || !minimap.cursor_over()
+        || game.menu_open
+        || game.placing.is_some()
+    {
+        return;
+    }
+    let Some(pos) = minimap.normalized else {
+        return;
+    };
+    let map = game.sim.map();
+    let Some(order) = move_order(&game.selected, pos, map.width(), map.height()) else {
+        return;
+    };
+    game.pending.push(order);
+    if let Some(&first) = game.selected.first() {
+        crate::input::voice(&mut cues, &game, first, crate::audio::Occasion::Command);
+    }
+}
+
 /// Clicking or dragging on the minimap moves the camera there.
 pub fn click(
     buttons: Res<ButtonInput<MouseButton>>,
@@ -249,10 +294,43 @@ pub fn click(
 mod tests {
     use bevy::math::{Rect, Vec2};
 
-    use super::{IMAGE, camera_frame, minimap_to_tile, pixel_tiles, redraw_due, tile_to_minimap};
+    use std::collections::BTreeSet;
+
+    use oar_sim::{CommandPayload, UnitId};
+
+    use super::{
+        IMAGE, camera_frame, minimap_to_tile, move_order, pixel_tiles, redraw_due, tile_to_minimap,
+    };
 
     fn close(a: Vec2, b: Vec2) -> bool {
         (a - b).length() < 1e-4
+    }
+
+    #[test]
+    fn right_clicking_the_minimap_sends_the_selected_units_there() {
+        let selected: BTreeSet<UnitId> = [UnitId(3), UnitId(5)].into();
+        let Some(CommandPayload::Move { units, target }) =
+            move_order(&selected, Vec2::new(0.0, 0.0), 48, 32)
+        else {
+            panic!("a move order");
+        };
+        assert_eq!(units, vec![UnitId(3), UnitId(5)]);
+        // The middle of the minimap is the middle of the map.
+        assert!((target.ne.to_f32() - 24.0).abs() < 0.01, "{target:?}");
+        assert!((target.se.to_f32() - 16.0).abs() < 0.01, "{target:?}");
+    }
+
+    #[test]
+    fn no_order_off_the_map_or_without_a_selection() {
+        let selected: BTreeSet<UnitId> = [UnitId(3)].into();
+        assert!(
+            move_order(&selected, Vec2::new(-0.45, -0.45), 48, 32).is_none(),
+            "outside the diamond"
+        );
+        assert!(
+            move_order(&BTreeSet::new(), Vec2::ZERO, 48, 32).is_none(),
+            "nothing selected"
+        );
     }
 
     #[test]

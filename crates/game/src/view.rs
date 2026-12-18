@@ -28,6 +28,11 @@ pub fn screen_of(p: Phys2) -> Vec2 {
 /// Simulation position of a screen position, rounded down to the fixed-point grid.
 pub fn phys_of(screen: Vec2) -> Phys2 {
     let (ne, se) = screen_to_phys(screen);
+    phys_at(ne, se)
+}
+
+/// The simulation position at `ne`, `se` tiles, rounded down to the fixed-point grid.
+pub fn phys_at(ne: f32, se: f32) -> Phys2 {
     let fixed = |v: f32| {
         Fixed::from_raw((f64::from(v) * f64::from(1u32 << Fixed::FRAC_BITS)).floor() as i64)
     };

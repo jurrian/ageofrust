@@ -149,6 +149,7 @@ fn add_game_systems(app: &mut App) {
             view::track_viewport,
             pointer_over_ui,
             minimap::click,
+            minimap::order,
             (
                 input::camera,
                 input::hotkeys,
