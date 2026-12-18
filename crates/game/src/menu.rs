@@ -127,6 +127,17 @@ fn spawn(
                             Text::new("ageofrust"),
                             TextFont::from_font_size(40.0),
                             Node {
+                                align_self: AlignSelf::Center,
+                                ..default()
+                            },
+                        ));
+                        // The version, so a player knows what they run and what
+                        // an opponent has to match.
+                        panel.spawn((
+                            Text::new(crate::version::full()),
+                            TextFont::from_font_size(14.0),
+                            TextColor(Color::srgb(0.6, 0.6, 0.65)),
+                            Node {
                                 margin: px(12.0).bottom(),
                                 align_self: AlignSelf::Center,
                                 ..default()

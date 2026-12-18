@@ -1491,6 +1491,22 @@ mod tests {
     }
 
     #[test]
+    fn the_start_screen_shows_the_version() {
+        let mut app = app(Mode::Offline);
+        let texts: Vec<String> = app
+            .world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .map(|t| t.0.clone())
+            .collect();
+        assert!(
+            texts.iter().any(|t| t == &crate::version::full()),
+            "the version {} is on the start screen: {texts:?}",
+            crate::version::full()
+        );
+    }
+
+    #[test]
     fn bad_fields_stay_in_the_menu() {
         let mut app = app(Mode::Offline);
         let mut fields = app.world_mut().query::<(&Field, &mut EditableText)>();
