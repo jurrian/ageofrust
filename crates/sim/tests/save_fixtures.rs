@@ -32,7 +32,13 @@ struct Facts {
     has_path: bool,
     has_queue: bool,
     has_carry: bool,
+    players: usize,
+    map: (u16, u16),
+    /// (id, owner, unit type, hp, queue length, carried raw amount)
+    unit_list: &'static [UnitFacts<'static>],
 }
+
+type UnitFacts<'a> = (u32, Option<u8>, &'a str, u32, usize, Option<i64>);
 
 /// One row per fixture. An unknown format panics so a new fixture needs a row.
 fn facts(n: u32) -> Facts {
@@ -50,21 +56,56 @@ const FACTS_1: Facts = Facts {
     has_path: true,
     has_queue: true,
     has_carry: true,
+    players: 1,
+    map: (24, 24),
+    unit_list: &[
+        (0, Some(0), "town_center", 2400, 1, None),
+        (1, Some(0), "villager", 40, 0, Some(642331)),
+        (2, Some(0), "villager", 40, 0, Some(655360)),
+        (3, Some(0), "villager", 40, 0, Some(642331)),
+        (4, None, "tree", 20, 0, None),
+        (5, None, "tree", 20, 0, None),
+        (6, None, "tree", 20, 0, None),
+    ],
 };
+
+/// Parses `format-N.save.ron` with N a plain number without leading zeros.
+fn parse_fixture_name(name: &str) -> Result<u32, String> {
+    let digits = name
+        .strip_prefix("format-")
+        .and_then(|r| r.strip_suffix(".save.ron"))
+        .ok_or_else(|| format!("unexpected file in tests/saves: {name}"))?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) || digits.starts_with('0') {
+        return Err(format!("unexpected file in tests/saves: {name}"));
+    }
+    digits
+        .parse()
+        .map_err(|_| format!("unexpected file in tests/saves: {name}"))
+}
 
 fn fixture_numbers() -> Vec<u32> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(saves_dir()).unwrap() {
         let name = entry.unwrap().file_name().into_string().unwrap();
-        if let Some(n) = name
-            .strip_prefix("format-")
-            .and_then(|r| r.strip_suffix(".save.ron"))
-        {
-            found.push(n.parse::<u32>().expect("fixture number"));
-        }
+        found.push(parse_fixture_name(&name).unwrap_or_else(|e| panic!("{e}")));
     }
     found.sort();
     found
+}
+
+#[test]
+fn fixture_names_are_strict() {
+    assert_eq!(parse_fixture_name("format-3.save.ron"), Ok(3));
+    for bad in [
+        "notes.txt",
+        "format-1.save.ron.bak",
+        "format-2.ron",
+        "format-01.save.ron",
+        "format-x.save.ron",
+        "format-0.save.ron",
+    ] {
+        assert!(parse_fixture_name(bad).is_err(), "{bad}");
+    }
 }
 
 #[test]
@@ -86,16 +127,41 @@ fn every_fixture_loads_and_plays() {
         );
         assert_eq!(
             file.sim.units.iter().any(|u| !u.path.is_empty()),
-            f.has_path
+            f.has_path,
+            "format-{n} path"
         );
         assert_eq!(
             file.sim.units.iter().any(|u| !u.queue.is_empty()),
-            f.has_queue
+            f.has_queue,
+            "format-{n} queue"
         );
         assert_eq!(
             file.sim.units.iter().any(|u| u.carrying.is_some()),
-            f.has_carry
+            f.has_carry,
+            "format-{n} carry"
         );
+        assert_eq!(file.sim.players.len(), f.players, "format-{n} players");
+        assert_eq!(
+            (file.sim.map.width, file.sim.map.height),
+            f.map,
+            "format-{n} map"
+        );
+        let got: Vec<UnitFacts<'_>> = file
+            .sim
+            .units
+            .iter()
+            .map(|u| {
+                (
+                    u.id,
+                    u.owner,
+                    u.unit_type.as_str(),
+                    u.hp,
+                    u.queue.len(),
+                    u.carrying.map(|c| c.1),
+                )
+            })
+            .collect();
+        assert_eq!(got, f.unit_list, "format-{n} unit facts");
 
         let mut sim = Sim::from_save(data.clone(), &file.sim).unwrap();
         for _ in 0..100 {
