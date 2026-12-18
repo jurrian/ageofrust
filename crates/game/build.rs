@@ -34,7 +34,8 @@ fn main() {
     // its reflog on every commit, merge and reset. (Worktrees keep their own.)
     // A missing path would make Cargo rerun this script on every build.
     for name in ["HEAD", "logs/HEAD"] {
-        if let Some(path) = git(&["rev-parse", "--git-path", name]).filter(|p| Path::new(p).exists())
+        if let Some(path) =
+            git(&["rev-parse", "--git-path", name]).filter(|p| Path::new(p).exists())
         {
             println!("cargo:rerun-if-changed={path}");
         }
