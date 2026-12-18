@@ -5,7 +5,46 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use oar_sim::save::{self, Compat, Header, SaveFile};
+use oar_sim::save::{self, ClientSave, Compat, Header, SAVE_FORMAT, SaveFile};
+
+use crate::Game;
+use crate::net::Net;
+
+/// Captures `game` for a save slot. Network games and benchmark runs cannot
+/// be saved.
+pub fn capture(
+    game: &Game,
+    camera: [f32; 3],
+    name: &str,
+    saved_at: u64,
+) -> Result<SaveFile, String> {
+    if !matches!(game.net, Net::Offline) {
+        return Err("Only single player games can be saved.".to_string());
+    }
+    if game.script {
+        return Err("A benchmark run cannot be saved.".to_string());
+    }
+    let start_units = u32::try_from(game.setup.units.len())
+        .map_err(|_| "The game has too many starting units to save.".to_string())?;
+    Ok(SaveFile {
+        format: SAVE_FORMAT,
+        version: crate::version::full(),
+        name: name.to_string(),
+        saved_at,
+        tick: game.sim.tick(),
+        data: game.data.checksum(),
+        state: game.sim.checksum(),
+        sim: game.sim.to_save(),
+        client: ClientSave {
+            player: game.player.0,
+            ai: game.ai.iter().map(|p| p.0).collect(),
+            start_units,
+            fog: game.fog.to_save(),
+            camera,
+            selected: game.selected.iter().map(|id| id.0).collect(),
+        },
+    })
+}
 
 const EXTENSION: &str = ".save.ron";
 const MAX_STEM: usize = 60;
@@ -168,6 +207,84 @@ mod tests {
     use oar_core::Checksum;
     use oar_sim::save::{ClientSave, FogSave, MapSave, SAVE_FORMAT, SimSave};
     use std::sync::atomic::{AtomicU32, Ordering};
+
+    fn game() -> Game {
+        use crate::fog::Fog;
+        use oar_data::{CivId, GameData, TerrainId, UnitTypeId};
+        use oar_sim::{GameSetup, Map, PlayerId, Sim, StartUnit};
+        use std::collections::BTreeSet;
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        let data =
+            Arc::new(GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap());
+        let units = (0..3)
+            .map(|i| StartUnit {
+                owner: Some(PlayerId(0)),
+                unit_type: UnitTypeId(0),
+                pos: oar_core::Tile::new(5 + i, 5).center(),
+            })
+            .collect();
+        let setup = GameSetup {
+            seed: 3,
+            players: 2,
+            resources: [0; 4],
+            civs: vec![CivId(0); 2],
+            map: Map::new(20, 20, TerrainId(0)),
+            units,
+        };
+        let sim = Sim::new(data.clone(), &setup).unwrap();
+        let mut fog = Fog::new(20, 20);
+        fog.update(&sim, PlayerId(0));
+        Game {
+            data,
+            setup,
+            player: PlayerId(0),
+            net: Net::Offline,
+            recenter: true,
+            stop_at: None,
+            fog,
+            fog_tick: None,
+            previous: crate::positions(&sim),
+            sim,
+            accumulator: Duration::ZERO,
+            pending: Vec::new(),
+            selected: BTreeSet::new(),
+            placing: None,
+            feedback: None,
+            menu_open: false,
+            ai: vec![PlayerId(1)],
+            script: false,
+        }
+    }
+
+    #[test]
+    fn capture_refuses_online_and_script_games() {
+        let mut g = game();
+        g.net = Net::Ended("gone".into());
+        assert!(capture(&g, [0.0; 3], "x", 1).is_err());
+        let mut g = game();
+        g.script = true;
+        assert!(capture(&g, [0.0; 3], "x", 1).is_err());
+    }
+
+    #[test]
+    fn capture_then_restore_keeps_the_simulation() {
+        let mut g = game();
+        g.selected.insert(oar_sim::UnitId(2));
+        g.selected.insert(oar_sim::UnitId(0));
+        let file = capture(&g, [1.0, 2.0, 3.0], "slot", 99).unwrap();
+        assert_eq!(file.client.selected, vec![0, 2]);
+        assert_eq!(file.client.player, 0);
+        assert_eq!(file.client.ai, vec![1]);
+        assert_eq!(file.client.start_units, 3);
+        let text = save::to_text(&file).unwrap();
+        let back = save::from_text(&text).unwrap();
+        assert_eq!(back, file);
+        let sim = oar_sim::Sim::from_save(g.data.clone(), &back.sim).unwrap();
+        assert_eq!(sim.checksum(), g.sim.checksum());
+        assert_eq!(back.state, g.sim.checksum());
+    }
 
     static COUNTER: AtomicU32 = AtomicU32::new(0);
 

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use oar_core::{Fixed, Phys2, Tile};
 use oar_sim::grid::footprint_tiles;
+use oar_sim::save::{FogSave, SaveError, pack_bits, unpack_bits};
 use oar_sim::{PlayerId, Sim, Unit, UnitId};
 
 /// What the player knows of a tile.
@@ -49,6 +50,33 @@ impl Fog {
             revealed: false,
             generation: 0,
         }
+    }
+
+    /// What a save keeps: the explored tiles and the buildings and resources
+    /// seen. What is visible is recomputed by the next [`Fog::update`].
+    pub fn to_save(&self) -> FogSave {
+        FogSave {
+            width: self.width,
+            height: self.height,
+            explored: pack_bits(&self.explored),
+            seen: self.seen.iter().map(|id| id.0).collect(),
+        }
+    }
+
+    /// Restores a fog from a save, for a map of `width` × `height` tiles.
+    /// Nothing is visible until the next [`Fog::update`].
+    pub fn from_save(save: &FogSave, width: u16, height: u16) -> Result<Fog, SaveError> {
+        if save.width != width || save.height != height {
+            return Err(SaveError::Invalid(format!(
+                "the saved fog is {}x{} but the map is {width}x{height}",
+                save.width, save.height
+            )));
+        }
+        let tiles = usize::from(width) * usize::from(height);
+        let mut fog = Fog::new(width, height);
+        fog.explored = unpack_bits(&save.explored, tiles)?;
+        fog.seen = save.seen.iter().map(|&id| UnitId(id)).collect();
+        Ok(fog)
     }
 
     /// Recomputes what `player` sees in `sim`.
@@ -203,6 +231,32 @@ mod tests {
         let mut fog = Fog::new(40, 40);
         fog.update(sim, ME);
         fog
+    }
+
+    #[test]
+    fn fog_round_trips_explored_and_seen() {
+        let mut f = Fog::new(13, 7);
+        for i in [0, 5, 12, 13, 40, 90] {
+            f.explored[i] = true;
+        }
+        f.seen.insert(UnitId(4));
+        f.seen.insert(UnitId(9));
+        let back = Fog::from_save(&f.to_save(), 13, 7).unwrap();
+        assert_eq!(back.explored, f.explored);
+        assert_eq!(back.seen, f.seen);
+        assert!(back.visible.iter().all(|&v| !v));
+    }
+
+    #[test]
+    fn fog_rejects_the_wrong_size() {
+        let save = Fog::new(13, 7).to_save();
+        assert!(Fog::from_save(&save, 7, 13).is_err());
+        assert!(Fog::from_save(&save, 14, 7).is_err());
+        let mut bad = save.clone();
+        bad.explored.push_str("00");
+        assert!(Fog::from_save(&bad, 13, 7).is_err());
+        bad.explored = "zz".repeat(12);
+        assert!(Fog::from_save(&bad, 13, 7).is_err());
     }
 
     #[test]
