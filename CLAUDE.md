@@ -55,6 +55,7 @@ Saves must keep working across versions. Only a major version may break them. Th
   2. keep the previous schema as a frozen module `save/v<N>.rs` (copy it before changing `save/schema.rs`; never edit it afterwards) and add a typed migration from it;
   3. commit a fixture save of the new format in `crates/sim/tests/saves/`;
   4. add a line under *Changed* in the changelog.
+- **Data names are part of the format.** Saves refer to unit types, techs, civilisations and terrains by name. Renaming or removing a name in the converted DE data (the `convert` crate's output) or in `assets/sandbox.ron` is a save change: it needs an alias or a migration, or it is a major break (stop and warn the user, as for any break).
 - **Fixtures are never edited or deleted.** A test loads every fixture and compares the result with what it recorded. CI fails when a file under `crates/sim/tests/saves/` is modified or deleted.
 - **If a migration cannot be written, that is a break:** stop, tell the user in capitals that it is a MAJOR CHANGE that breaks saves and why, and wait for approval. Only after a yes does the branch bump major.
 - **Before merging a branch or reporting it done,** say whether its version bump is major. Never merge a major bump without the user's yes.
