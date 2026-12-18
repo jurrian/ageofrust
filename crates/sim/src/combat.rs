@@ -20,7 +20,11 @@ use crate::unit::{Task, UnitId};
 pub fn damage(data: &GameData, attack: &Attack, target: &UnitType) -> u32 {
     let mut sum = Fixed::ZERO;
     for hit in &attack.hits {
-        let part = Fixed::from_int((hit.amount - target.armor_against(hit.class_id)).max(0));
+        let part = Fixed::from_int(
+            hit.amount
+                .saturating_sub(target.armor_against(hit.class_id))
+                .max(0),
+        );
         let number = data.armor_class(hit.class_id).number;
         sum += if number == MELEE || number == PIERCE {
             part

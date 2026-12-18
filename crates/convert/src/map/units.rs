@@ -474,6 +474,10 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "unconfirmed in DE: measure huskarl vs archer to see which duplicate attack entry DE applies"]
+    fn the_applied_duplicate_attack_entry() {}
+
+    #[test]
     fn a_repeated_class_keeps_the_largest_amount() {
         use super::hits;
         use crate::dat::units::HitType;

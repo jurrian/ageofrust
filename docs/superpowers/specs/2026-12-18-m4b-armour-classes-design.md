@@ -149,3 +149,18 @@ Until then:
 - Exact type and field names, and whether classes in RON are written as tuples or maps.
 - How effect variants for civs and teams flow, following the existing code.
 - Which DE matchups to test, as long as their DE results are known.
+
+## Results
+
+- Six matchups computed from the converted real `.dat` with the formula:
+  militia vs militia 4, archer vs spearman 7, spearman vs knight 16, militia vs
+  house 6, archer vs battering ram 1, scout cavalry vs monk 9. They match the
+  expectations. They are NOT yet measured in the DE game.
+- R4, repeated attack class: DE's `.dat` lists one class twice in 9 units' attacks
+  (huskarl: archer 6, then archer 0; every later duplicate is 0). The converter
+  keeps the largest amount (one entry, first place). Unconfirmed in DE.
+- Real report after reconverting: 150 effects on classes a unit lacks, 19 bonus
+  damage resistance roundings, 9 repeated attack classes. No lines left for
+  attack or armour classes beyond melee and pierce, nor for attributes 8, 9 or 24.
+- The "check on DE" items stay unconfirmed until the scenario-editor
+  measurements in the table are done; each has an ignored placeholder test.

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use oar_core::Fixed;
-use oar_data::{Cost, MELEE, PIERCE};
+use oar_data::{Attack, Cost, GameData, MELEE, PIERCE};
 use oar_sim::{PlayerId, Production, Sim, UnitId};
 
 use crate::input::{Ability, BUILD_KEYS, TRAIN_KEYS, able_to, key_name, research_options};
@@ -80,6 +80,27 @@ pub fn top_bar(sim: &Sim, player: PlayerId) -> String {
     )
 }
 
+/// The attack line: the larger of the base melee and pierce damage the attack
+/// lists, labelled by its class (pierce on a tie if ranged, else melee), with
+/// the range; `None` if it lists neither.
+fn attack_line(data: &GameData, a: &Attack) -> Option<String> {
+    let amount = |number| data.armor_class_by_number(number).and_then(|c| a.amount(c));
+    let (melee, pierce) = (amount(MELEE), amount(PIERCE));
+    let (kind, amount) = match (melee, pierce) {
+        (None, None) => return None,
+        (Some(m), None) => ("melee", m),
+        (None, Some(p)) => ("pierce", p),
+        (Some(m), Some(p)) if p > m || (p == m && a.ranged) => ("pierce", p),
+        (Some(m), Some(_)) => ("melee", m),
+    };
+    let range = if a.range > Fixed::ZERO {
+        format!(", range {}", whole(a.range))
+    } else {
+        String::new()
+    };
+    Some(format!("Attack {amount} {kind}{range}"))
+}
+
 /// The selected unit's stats and queue, or counts by type for several.
 pub fn selection(sim: &Sim, selected: &BTreeSet<UnitId>) -> String {
     let units: Vec<_> = selected.iter().filter_map(|&id| sim.unit(id)).collect();
@@ -90,19 +111,8 @@ pub fn selection(sim: &Sim, selected: &BTreeSet<UnitId>) -> String {
             let mut lines = vec![pretty(&t.name), format!("HP {}/{}", unit.hp, t.hp)];
             let data = sim.data();
             let class = |number| data.armor_class_by_number(number);
-            if let Some(a) = &t.attack {
-                let (kind, number) = if a.ranged {
-                    ("pierce", PIERCE)
-                } else {
-                    ("melee", MELEE)
-                };
-                let amount = class(number).and_then(|c| a.amount(c)).unwrap_or(0);
-                let range = if a.range > Fixed::ZERO {
-                    format!(", range {}", whole(a.range))
-                } else {
-                    String::new()
-                };
-                lines.push(format!("Attack {amount} {kind}{range}"));
+            if let Some(line) = t.attack.as_ref().and_then(|a| attack_line(data, a)) {
+                lines.push(line);
             }
             let armour = |number| class(number).map_or(0, |c| t.armor_against(c));
             lines.push(format!("Armour {}/{}", armour(MELEE), armour(PIERCE)));
@@ -389,8 +399,47 @@ mod tests {
     use oar_data::GameData;
     use oar_sim::{Command, CommandPayload, Sim, UnitId};
 
-    use super::{actions, selection, top_bar};
+    use super::{actions, attack_line, selection, top_bar};
     use crate::sandbox;
+
+    fn attack(
+        data: &GameData,
+        melee: i32,
+        pierce: i32,
+        ranged: bool,
+        range: i32,
+    ) -> oar_data::Attack {
+        let hit = |number, amount| oar_data::Hit {
+            class: String::new(),
+            amount,
+            class_id: data.armor_class_by_number(number).unwrap(),
+        };
+        let mut hits = vec![];
+        if melee > 0 {
+            hits.push(hit(oar_data::MELEE, melee));
+        }
+        if pierce > 0 {
+            hits.push(hit(oar_data::PIERCE, pierce));
+        }
+        oar_data::Attack {
+            hits,
+            ranged,
+            range: oar_core::Fixed::from_int(range),
+            reload: oar_core::Fixed::from_int(2),
+        }
+    }
+
+    #[test]
+    fn the_attack_line_shows_the_larger_of_melee_and_pierce() {
+        let data = GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap();
+        let line = |m, p, ranged, range| attack_line(&data, &attack(&data, m, p, ranged, range));
+        assert_eq!(line(4, 0, false, 0).unwrap(), "Attack 4 melee");
+        assert_eq!(line(0, 6, true, 4).unwrap(), "Attack 6 pierce, range 4");
+        assert_eq!(line(40, 0, true, 7).unwrap(), "Attack 40 melee, range 7");
+        assert_eq!(line(5, 5, true, 3).unwrap(), "Attack 5 pierce, range 3");
+        assert_eq!(line(5, 5, false, 0).unwrap(), "Attack 5 melee");
+        assert_eq!(line(0, 0, false, 0), None);
+    }
 
     fn sim() -> Sim {
         let data =

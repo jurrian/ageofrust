@@ -221,7 +221,15 @@ pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Optio
     }
     let mut effect_class = None;
     let (attribute, value) = match e.attr_c {
-        0 => (Attribute::Hp, fixed(e.attr_d)),
+        0 => {
+            let value = fixed(e.attr_d);
+            if op == Op::Set && value < Fixed::ONE {
+                report.note(
+                    "set effect would give hit points below 1 (clamped to 0, unconfirmed in DE)",
+                );
+            }
+            (Attribute::Hp, value)
+        }
         1 => (Attribute::LineOfSight, fixed(e.attr_d)),
         5 => (Attribute::Speed, fixed(e.attr_d)),
         12 => (Attribute::Range, fixed(e.attr_d)),
@@ -558,6 +566,29 @@ mod tests {
             (Attribute::Hp, Op::Set, Fixed::from_int(50), None),
         );
     }
+
+    #[test]
+    fn a_set_effect_below_one_hit_point_is_noted() {
+        let (e, report) = mapped(0, 0, -1.0);
+        assert!(e.is_some());
+        assert_eq!(
+            report.count(
+                "set effect would give hit points below 1 (clamped to 0, unconfirmed in DE)"
+            ),
+            1
+        );
+        let (_, report) = mapped(0, 0, 50.0);
+        assert_eq!(
+            report.count(
+                "set effect would give hit points below 1 (clamped to 0, unconfirmed in DE)"
+            ),
+            0
+        );
+    }
+
+    #[test]
+    #[ignore = "unconfirmed in DE: measure that attribute 24 is bonus damage resistance (e.g. a Chronicles unit that takes half bonus damage)"]
+    fn attribute_24_is_bonus_damage_resistance() {}
 
     #[test]
     fn set_effects_are_no_longer_left_out() {

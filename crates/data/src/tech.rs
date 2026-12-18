@@ -172,6 +172,10 @@ mod tests {
     use super::{Attribute, Effect, Op};
     use crate::{GameData, ResourceKind, UnitType};
 
+    #[test]
+    #[ignore = "unconfirmed in DE: measure whether an effect on a class the unit lacks adds it (e.g. camel +archer attack bonus on a unit without that class)"]
+    fn an_effect_on_an_unlisted_class() {}
+
     const MELEE: &str = "melee";
     const PIERCE: &str = "pierce";
 

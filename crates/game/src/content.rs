@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bevy::prelude::Resource;
-use oar_data::{GameData, SoundManifest, SpriteManifest};
+use oar_data::{DataError, GameData, SoundManifest, SpriteManifest};
 use oar_sim::GameSetup;
 
 use crate::net;
@@ -170,7 +170,17 @@ pub fn load_from(dir: Option<PathBuf>) -> Content {
     };
     let data = match GameData::from_ron(&text) {
         Ok(data) => data,
-        Err(e) => return sandbox(Some(format!("{} does not load: {e:?}", path.display()))),
+        Err(e) => {
+            let hint = if matches!(e, DataError::Parse(_)) {
+                "\nconverted data is from an older version; run oar-convert convert again"
+            } else {
+                ""
+            };
+            return sandbox(Some(format!(
+                "{} does not load: {e:?}{hint}",
+                path.display()
+            )));
+        }
     };
     if let Err(e) = crate::start::setup(&data) {
         return sandbox(Some(format!("{} cannot start a game: {e}", path.display())));
@@ -237,6 +247,7 @@ mod tests {
             panic!("not a fallback")
         };
         assert!(reason.contains("data.ron"), "{reason}");
+        assert!(reason.contains("run oar-convert convert again"), "{reason}");
     }
 
     #[test]
