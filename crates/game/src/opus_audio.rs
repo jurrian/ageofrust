@@ -1,6 +1,13 @@
 //! Ogg Opus playback: DE's music and long sounds are Opus, which Bevy does
 //! not decode. Packets are decoded as they play, so a long track is never
 //! held decoded in memory.
+//!
+//! The decoder is rusty-opus, a young crate that uses `unsafe` internally.
+//! It is kept because it only reads the player's own converted files. Its
+//! downsides and ways out are recorded in
+//! docs/superpowers/specs/2026-12-18-m1i-all-sounds-design.md, "Decision:
+//! the Opus decoder". Keep every use of it in this file so it stays easy to
+//! replace.
 
 use std::num::NonZero;
 use std::sync::Arc;

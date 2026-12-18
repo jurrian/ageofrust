@@ -69,3 +69,29 @@ The user asked for all sounds, music and ambience, with polish. The user is away
 - **Attack sounds:**
   - Simulation hit events would add sound concerns to the deterministic core.
   - Graphic frames are how the original plays them, and they stay on the client.
+
+## Decision: the Opus decoder
+
+The game decodes Opus with **rusty-opus** 1.2.1. It was chosen on 2026-12-18 after the alternatives were weighed, and it was kept after review.
+
+- **Why:**
+  - Pure Rust, with no dependencies of its own; BSD-3 licence.
+  - Its output matches the reference libopus at 82.7 dB SNR on a DE voice line.
+  - It decodes 7 s of audio in about 9 ms.
+- **Known downsides:**
+  - It is a young crate from a publisher without a track record (github.com/Remade-With-Rust/rusty-opus).
+  - It uses `unsafe` in about 190 places, all in its signal-processing code (MDCT, PVQ, SILK), with no feature to turn them off.
+    - A memory bug there is undefined behaviour, not a panic. It could crash or corrupt the game on any platform, and only for some inputs.
+  - Upstream fixes and maintenance are uncertain.
+- **Why the risk is acceptable for now:**
+  - It decodes only the converted files from the player's own DE install, never anything from the network or other players.
+  - `every_converted_opus_file_decodes` (in `crates/game/src/opus_audio.rs`, run with `OAR_SOUNDS_DIR` set) decodes all 270 converted Opus files to the end, without failure. That covers about 30 minutes of music and every long voice line.
+- **Ways out, if it causes trouble:**
+  - The decoder is used only in `crates/game/src/opus_audio.rs`, so swapping it is about ten lines.
+  - **opus-decoder** 0.1.1 has no `unsafe`, but it measured only 52 dB SNR (faint noise is possible in quiet passages) and was about 70× slower. That is still fast enough for real-time playback.
+  - The converter could instead decode Opus to WAV. The game would then need no Opus code at all, at the cost of roughly 690 MB per hour of audio on disk.
+- **Revisit:**
+  - when a crash or audio glitch points at decoding;
+  - when rusty-opus is abandoned or a security issue is reported;
+  - when a mature safe decoder appears;
+  - before sounds from any untrusted source (mods, network) are decoded.
