@@ -48,6 +48,8 @@ Read from the player resource slots of `empires2_x2_p1.dat` (slot `i` is named b
 - Starting units: Starting Villagers 3 (slot 84) and Starting Scout ID (slot 263: 448 for most civs, 751, 1755 and 2550 for others). Check that `--civ` starts use these.
 - Raiding Productivity 50 (slot 213), Building Housing Rate 20 (slot 62), Tax Gather Rate 32000 (slot 63) and Salvage Decay Rate 5 (slot 65): names only, meaning not known yet. Find what they do before using them (the executable, once decompiled, or DE).
 - Scripted civ effects: `xs/Effects.xs` gives the source of the `EffectFunctionN` bonuses (for example the Malian, Portuguese, Polish and Shu/Athenian second-resource gatherer bonuses at 0.01 per unit, and the Saracen and Celtic auras). Check that the converter's treatment of attribute 33 matches it.
+- Task types: `xs/Constants.xs` lists DE's task types (Housing, Pack, Stinger, HPTransform, Refund, Shear, MovementDamage, Aura and others; see `docs/de-hidden-sources.md`). Check which ones the converter and sim handle for the units in the data, and which are skipped.
+- Rules the data leaves to code (all zero in the `.dat`): conversion chance and its min, max and resist adjusts, heal rate and range modifiers, construction rate modifier, gather accumulation. These must come from the decompiled executable or from DE.
 - Livestock drop-off: `dropsites.json` lists the Town Center, Mill, Settlement and Greek command tent as taking livestock (object group 58, state 5); use it for the Animals step 3 above. The takeover radius of gaia livestock is not in it.
 
 ## Low priority: left over from milestone 1j (performance)

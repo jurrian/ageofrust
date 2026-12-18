@@ -45,6 +45,15 @@ gatherer bonuses add a second resource at 0.01 per unit gathered
 range 5); Celtic Stronghold an aura (30, range 7); Tuntian trickles food at
 0.01. `Constants.xs` has the attribute and class ids.
 
+## What `xs/Constants.xs` defines
+
+DE's script constants are the engine's own names for the numbers in the data.
+
+- **Effect types** (`cSetAttribute` 0, `cEnableObject` 2, `cUpgradeUnit` 3, `cAddAttribute` 4, `cMulAttribute` 5, `cMulResource` 6, `cSpawnUnit` 7, `cModifyTech` 8, `cSetPlayerData` 9, `cSetUnitAttribute` 10, `cAddUnitAttribute` 11, `cMulUnitAttribute` 12, `cEnableSmartProjectile` 19, `cSetTechCost` 100, `cAddTechCost` 101, `cDisableTech` 102, `cAddArmorType` 160, `cAddAttackType` 161).
+- **Task types** the `.dat` can hold: MoveTo 1, Follow 2, Garrison 3, Explore 4, GatherRebuild 5, Graze 6, Combat 7, Shoot 8, Attack 9, Fly 10, UnloadBoatLike 12, Guard 13, UnloadOverWall 14, Make 21, Build 101, MakeUnit 102, MakeTech 103, Convert 104, Heal 105, Repair 106, GetAutoConverted 107, DiscoveryArtifact 108, Hunt 110, Trade 111, GenerateWonderVictory 120, LootGather 122, Housing 123, Pack 124, UnpackAndAttack 125, OffMapTrade 131, PickupUnit 132, ChargeAttack 133, TransformUnit 134, KidnapUnit 135, DepositUnit 136, Shear 149, GenerateResources 151, MovementDamage 152, MovableDropsite 153, Loot 154, Aura 155, ExtraSpawn 156, Stinger 157, HPTransform 158, Amphibious 159, HPModifier 160, Refund 161, AdditionalResource 164. Check the converter and sim handle (or deliberately skip) each one a unit in the data uses.
+- **Task attributes** (the fields a script edits): WorkValue1 and 2, WorkRange, SearchWaitTime, CombatLevelFlag, OwnerType, ProductivityResource, ResourceIn and Out, AutoSearch, CarryCheck, BuildingPick, GatherType, EnableTargeting, TaskType, ObjectId and ObjectClass.
+- **Resource slots set by code, not by the `.dat`** (all zero in the data, so the engine writes them at game start, and the rules behind them sit in the executable): Convert Min and Max Adjust (176, 177), Convert Resist Min and Max Adjust (178, 179), Convert Building Min and Max (180, 181), Conversion Resistance (77), Heal Rate Modifier (89), Healing Range (90), Construction Rate Modifier (195), Research Cost and Time Modifier (85, 86), Gather Accumulation (64), Allow Formations (66), Can Convert (67), Boarding Recharge Rate (83), Dominant Sheep Control (97). The conversion formula is therefore not in the data.
+
 ## Drop-off rules: `resources/_common/dat/dropsites.json`
 
 Town Center, Mill, Settlement and the Greek command tent take livestock
