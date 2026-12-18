@@ -4,6 +4,16 @@ Things the user asked for that are not done yet. Remove an item when it is done.
 
 - Hotfix while playing for fun: when I find a bug or problem, I want to fix it immediately, rebuild and hot load the new version. While that happens the game must pause with a message that the game is being fixed.
   - In multiplayer, the host pauses the game and propagates the new version. The clients fetch it from GitHub and build it themselves. The game continues when all clients are on the new version.
+- Tree does not show as fallen when chopped.
+- The scout seems slow. Finding so far: its speed in the converted data is 1.2 tiles per second, the same as DE's `.dat`, and the simulation applies it as tiles per real second. But the game has no game-speed factor. DE's Normal speed is (from memory, a lead, not verified) 1.7 times real time for everything: movement, training, gathering, building. If so, everything here is 1.7 times too slow. Must be measured on DE: time a scout across a known number of tiles, and a training or gather cycle, at Normal speed.
+- Attacking a moving unit: the attacker should finish its attack movement (the swing or shot), then catch up. The user believes DE does this too (a lead, not verified: must be checked on DE). Now the attacker moves during the attack animation, so the animation does not show well.
+- Use a real map from DE. The current map looks generated, and the user wants one that is actually original. For now one map, later more.
+  - To settle first (leads, not verified): most DE maps are random map scripts (`.rms`, which the game already runs, so the result is generated per seed), while fixed maps are scenarios and campaign maps. Find out which of these the user means, and what the converter can read of a fixed map. Check how close our result of running a script is to DE's own output for the same seed.
+- DE interface, features for later (their buttons are placeholders with the tooltip "Not implemented yet" for now): player scores list above the minimap, minimap toggles (flare, player colours, filter, colour mode), diplomacy, chat, objectives, settings dialog, tech tree, control groups, collapsing the command panel, the idle villager button's cycling, the age-up button.
+- Verify the civ to panel style mapping against DE (see the m1k design: `icon_set` 4, 7 and 11, and how the newer civs get their own folders).
+- The start screen could offer a civ too (`--civ NAME` exists for single player).
+- Check on DE how a building shows its attack: we draw only the standing graphic while it shoots (its attack graphic in the data is a single overlay layer), so the arrow and fire overlay is not shown yet.
+- Starts on the converted DE random maps: each player's units are scattered across the map (seen with `--seed 1`: the town centre at (41,17), the first villager at (32,101), the scout at (18,84), and the other player's units among them). In DE a player starts with the town centre, villagers and scout together. Find out whether the random map script's start placement is applied wrongly, or the units are placed one by one.
 
 ## Low priority: left over from milestone 1j (performance)
 

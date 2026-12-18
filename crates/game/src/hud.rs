@@ -9,8 +9,11 @@ use oar_core::Fixed;
 use oar_data::{Attack, Cost, GameData, MELEE, PIERCE};
 use oar_sim::{PlayerId, Production, Sim, UnitId};
 
-use crate::input::{Ability, BUILD_KEYS, TRAIN_KEYS, able_to, key_name, research_options};
+use crate::input::{
+    Ability, ActionKind, BUILD_KEYS, TRAIN_KEYS, able_to, key_name, research_options,
+};
 use crate::net::Net;
+use crate::skin::Skin;
 use crate::{AppState, Game, HudNode};
 
 /// Background of the panels.
@@ -33,7 +36,7 @@ pub struct ActionsPanel;
 pub struct Messages;
 
 /// A type name for people: `town_center` becomes `Town center`.
-fn pretty(name: &str) -> String {
+pub(crate) fn pretty(name: &str) -> String {
     let spaced = name.replace('_', " ");
     let mut chars = spaced.chars();
     chars
@@ -66,17 +69,80 @@ fn percent(done: Fixed, total: Fixed) -> i64 {
     }
 }
 
-/// Resources, population, civilization and age.
-pub fn top_bar(sim: &Sim, player: PlayerId) -> String {
-    let [food, wood, gold, stone] = sim.stockpile(player);
+/// The counts shown on the badges of the top bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TopBarCounts {
+    /// Villagers gathering wood, food, gold and stone, in the bar's order.
+    pub gatherers: [u32; 4],
+    /// Own villagers doing nothing.
+    pub idle_villagers: u32,
+}
+
+/// The gatherer and idle villager counts of `player`.
+pub fn top_bar_counts(sim: &Sim, player: PlayerId) -> TopBarCounts {
+    use oar_data::ResourceKind;
+    use oar_sim::Task;
+    let mut counts = TopBarCounts::default();
+    for unit in sim.units().iter().filter(|u| u.owner == Some(player)) {
+        if sim.type_of(unit).gatherer.is_none() {
+            continue;
+        }
+        match unit.task() {
+            Task::Idle => counts.idle_villagers += 1,
+            Task::Gather { site } => {
+                let kind = sim
+                    .unit(site)
+                    .and_then(|s| sim.type_of(s).supply)
+                    .map(|s| s.kind);
+                // The bar's order: wood, food, gold, stone.
+                let slot = match kind {
+                    Some(ResourceKind::Wood) => 0,
+                    Some(ResourceKind::Food) => 1,
+                    Some(ResourceKind::Gold) => 2,
+                    Some(ResourceKind::Stone) => 3,
+                    None => continue,
+                };
+                counts.gatherers[slot] += 1;
+            }
+            _ => {}
+        }
+    }
+    counts
+}
+
+/// What the top bar shows: each resource, the population, civilization and age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TopBarValues {
+    /// Food, wood, gold and stone.
+    pub stockpile: [String; 4],
+    /// Used and available, such as `4/5`.
+    pub population: String,
+    /// Such as `Britons, Dark Age`.
+    pub civ_age: String,
+}
+
+/// The values of the top bar.
+pub fn top_bar_values(sim: &Sim, player: PlayerId) -> TopBarValues {
     let (used, space) = sim.population(player);
     let age = match sim.data().tech_id("feudal_age") {
         Some(feudal) if sim.has_researched(player, feudal) => "Feudal Age",
         _ => "Dark Age",
     };
     let civ = pretty(&sim.data().civ(sim.civ(player)).name);
+    TopBarValues {
+        stockpile: sim.stockpile(player).map(|n| n.to_string()),
+        population: format!("{used}/{space}"),
+        civ_age: format!("{civ}, {age}"),
+    }
+}
+
+/// Resources, population, civilization and age.
+pub fn top_bar(sim: &Sim, player: PlayerId) -> String {
+    let v = top_bar_values(sim, player);
+    let [food, wood, gold, stone] = &v.stockpile;
     format!(
-        "Food {food}    Wood {wood}    Gold {gold}    Stone {stone}    Pop {used}/{space}        {civ}, {age}"
+        "Food {food}    Wood {wood}    Gold {gold}    Stone {stone}    Pop {}        {}",
+        v.population, v.civ_age
     )
 }
 
@@ -84,6 +150,17 @@ pub fn top_bar(sim: &Sim, player: PlayerId) -> String {
 /// lists, labelled by its class (pierce on a tie if ranged, else melee), with
 /// the range; `None` if it lists neither.
 fn attack_line(data: &GameData, a: &Attack) -> Option<String> {
+    let (kind, amount, range) = attack_figures(data, a)?;
+    let range = if range > 0 {
+        format!(", range {range}")
+    } else {
+        String::new()
+    };
+    Some(format!("Attack {amount} {kind}{range}"))
+}
+
+/// The class, damage and range of an attack, as [`attack_line`] tells them.
+fn attack_figures(data: &GameData, a: &Attack) -> Option<(&'static str, i32, i64)> {
     let amount = |number| data.armor_class_by_number(number).and_then(|c| a.amount(c));
     let (melee, pierce) = (amount(MELEE), amount(PIERCE));
     let (kind, amount) = match (melee, pierce) {
@@ -94,11 +171,163 @@ fn attack_line(data: &GameData, a: &Attack) -> Option<String> {
         (Some(m), Some(_)) => ("melee", m),
     };
     let range = if a.range > Fixed::ZERO {
-        format!(", range {}", whole(a.range))
+        whole(a.range)
     } else {
-        String::new()
+        0
     };
-    Some(format!("Attack {amount} {kind}{range}"))
+    Some((kind, amount, range))
+}
+
+/// What the selection panel shows of the selection.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SelectionInfo {
+    /// The unit's name, or `3 units`.
+    pub title: String,
+    /// The converted name of the unit whose portrait to show; none for several.
+    pub portrait: Option<String>,
+    /// Hit points and their maximum.
+    pub hp: Option<(u32, u32)>,
+    /// The attack and its range in tiles; the range is 0 for melee.
+    pub attack: Option<(i32, i64)>,
+    /// Melee and pierce armour.
+    pub armour: Option<(i32, i32)>,
+    /// More lines: what it carries, its queue, its construction.
+    pub details: Vec<String>,
+    /// For several units: how many of each type, by converted type name.
+    pub members: Vec<(String, usize)>,
+    /// What a building is training or researching, front first.
+    pub queue: Vec<QueueItem>,
+    /// For one unit: its owner's player number, `None` for the map's own
+    /// things such as trees and animals.
+    pub owner: Option<u8>,
+}
+
+/// One place in a building's queue.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueueItem {
+    /// The converted name of the unit or technology.
+    pub name: String,
+    /// Whether it is a technology, which has its own icons.
+    pub tech: bool,
+    /// How far along it is in whole percent; only the front item is.
+    pub percent: Option<i64>,
+}
+
+/// The queue of a building, front first.
+fn queue_items(sim: &Sim, unit: &oar_sim::Unit) -> Vec<QueueItem> {
+    unit.queue()
+        .iter()
+        .enumerate()
+        .map(|(place, production)| {
+            let (name, tech, time) = match *production {
+                Production::Unit(u) => {
+                    let t = sim.data().unit_type(u);
+                    (t.name.clone(), false, t.create_time.unwrap_or(Fixed::ZERO))
+                }
+                Production::Tech(tech) => {
+                    let t = sim.data().tech(tech);
+                    (t.name.clone(), true, t.research_time)
+                }
+            };
+            QueueItem {
+                name,
+                tech,
+                percent: (place == 0).then(|| percent(unit.progress(), time)),
+            }
+        })
+        .collect()
+}
+
+/// The figures of the selection, `None` when nothing is selected.
+pub fn selection_info(sim: &Sim, selected: &BTreeSet<UnitId>) -> Option<SelectionInfo> {
+    let units: Vec<_> = selected.iter().filter_map(|&id| sim.unit(id)).collect();
+    match units.as_slice() {
+        [] => None,
+        [unit] => {
+            let t = sim.type_of(unit);
+            let data = sim.data();
+            let armour = |number| {
+                data.armor_class_by_number(number)
+                    .map_or(0, |c| t.armor_against(c))
+            };
+            let plain_resource = t.supply.is_some() && t.attack.is_none() && t.speed.is_none();
+            Some(SelectionInfo {
+                title: pretty(&t.name),
+                portrait: Some(t.name.clone()),
+                // A tree or a mine, which cannot fight or move, shows no health
+                // and no armour, only what it holds.
+                hp: (t.hp > 0 && !plain_resource).then_some((unit.hp, t.hp)),
+                attack: t
+                    .attack
+                    .as_ref()
+                    .and_then(|a| attack_figures(data, a))
+                    .map(|(_, amount, range)| (amount, range)),
+                armour: (!plain_resource).then_some((armour(MELEE), armour(PIERCE))),
+                details: detail_lines(sim, unit, false),
+                members: Vec::new(),
+                queue: queue_items(sim, unit),
+                owner: unit.owner.map(|p| p.0),
+            })
+        }
+        many => {
+            let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+            for unit in many {
+                *counts.entry(sim.type_of(unit).name.as_str()).or_default() += 1;
+            }
+            Some(SelectionInfo {
+                title: format!("{} units", many.len()),
+                members: counts
+                    .into_iter()
+                    .map(|(name, n)| (name.to_string(), n))
+                    .collect(),
+                ..SelectionInfo::default()
+            })
+        }
+    }
+}
+
+/// What a unit carries, has left, is under construction as, or has queued.
+fn detail_lines(sim: &Sim, unit: &oar_sim::Unit, with_queue: bool) -> Vec<String> {
+    let t = sim.type_of(unit);
+    let mut lines = Vec::new();
+    if let Some((kind, amount)) = unit.carrying {
+        lines.push(format!(
+            "Carrying {} {}",
+            whole(amount),
+            format!("{kind:?}").to_lowercase()
+        ));
+    }
+    if let (Some(left), Some(supply)) = (unit.supply_left, &t.supply) {
+        lines.push(format!(
+            "{} left: {left}",
+            pretty(&format!("{:?}", supply.kind).to_lowercase())
+        ));
+    }
+    if let Some(done) = unit.construction {
+        let percent = percent(done, t.create_time.unwrap_or(Fixed::ZERO));
+        lines.push(format!("Under construction: {percent}%"));
+    }
+    if let Some(front) = unit.queue().first().filter(|_| with_queue) {
+        let (verb, name, time) = match *front {
+            Production::Unit(u) => (
+                "Training",
+                sim.data().unit_type(u).name.clone(),
+                sim.data().unit_type(u).create_time.unwrap_or(Fixed::ZERO),
+            ),
+            Production::Tech(tech) => (
+                "Researching",
+                sim.data().tech(tech).name.clone(),
+                sim.data().tech(tech).research_time,
+            ),
+        };
+        let percent = percent(unit.progress(), time);
+        let mut line = format!("{verb} {} {percent}%", name.replace('_', " "));
+        if unit.queue().len() > 1 {
+            line += &format!(", {} more queued", unit.queue().len() - 1);
+        }
+        lines.push(line);
+    }
+    lines
 }
 
 /// The selected unit's stats and queue, or counts by type for several.
@@ -116,43 +345,7 @@ pub fn selection(sim: &Sim, selected: &BTreeSet<UnitId>) -> String {
             }
             let armour = |number| class(number).map_or(0, |c| t.armor_against(c));
             lines.push(format!("Armour {}/{}", armour(MELEE), armour(PIERCE)));
-            if let Some((kind, amount)) = unit.carrying {
-                lines.push(format!(
-                    "Carrying {} {}",
-                    whole(amount),
-                    format!("{kind:?}").to_lowercase()
-                ));
-            }
-            if let (Some(left), Some(supply)) = (unit.supply_left, &t.supply) {
-                lines.push(format!(
-                    "{} left: {left}",
-                    pretty(&format!("{:?}", supply.kind).to_lowercase())
-                ));
-            }
-            if let Some(done) = unit.construction {
-                let percent = percent(done, t.create_time.unwrap_or(Fixed::ZERO));
-                lines.push(format!("Under construction: {percent}%"));
-            }
-            if let Some(front) = unit.queue().first() {
-                let (verb, name, time) = match *front {
-                    Production::Unit(u) => (
-                        "Training",
-                        sim.data().unit_type(u).name.clone(),
-                        sim.data().unit_type(u).create_time.unwrap_or(Fixed::ZERO),
-                    ),
-                    Production::Tech(tech) => (
-                        "Researching",
-                        sim.data().tech(tech).name.clone(),
-                        sim.data().tech(tech).research_time,
-                    ),
-                };
-                let percent = percent(unit.progress(), time);
-                let mut line = format!("{verb} {} {percent}%", name.replace('_', " "));
-                if unit.queue().len() > 1 {
-                    line += &format!(", {} more queued", unit.queue().len() - 1);
-                }
-                lines.push(line);
-            }
+            lines.extend(detail_lines(sim, unit, true));
             lines.join("\n")
         }
         many => {
@@ -167,6 +360,79 @@ pub fn selection(sim: &Sim, selected: &BTreeSet<UnitId>) -> String {
             format!("{} units\n{}", many.len(), parts.join(", "))
         }
     }
+}
+
+/// One action button: what it does and how to show it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActionButton {
+    pub kind: ActionKind,
+    /// The converted name of what it builds, trains or researches.
+    pub name: String,
+    /// The hotkey, such as `H` or `1`.
+    pub key: String,
+    /// Such as `50 food`.
+    pub cost: String,
+    /// Whether the player has the resources.
+    pub affordable: bool,
+}
+
+/// The buttons for what the selection can build, train and research, in that
+/// order.
+pub fn action_buttons(
+    sim: &Sim,
+    player: PlayerId,
+    selected: &BTreeSet<UnitId>,
+) -> Vec<ActionButton> {
+    let data = sim.data();
+    let stock = sim.stockpile(player);
+    let affordable = |cost: &Cost| {
+        cost.as_array()
+            .iter()
+            .zip(stock)
+            .all(|(&c, have)| have >= c)
+    };
+    let mut buttons = Vec::new();
+    let types = [
+        (
+            &BUILD_KEYS[..],
+            Ability::Build as fn(_) -> _,
+            ActionKind::Build as fn(_) -> _,
+        ),
+        (&TRAIN_KEYS[..], Ability::Train, ActionKind::Train),
+    ];
+    for (keys, ability, kind) in types {
+        for &(key, name) in keys {
+            let Some(id) = data.unit_type_id(name) else {
+                continue;
+            };
+            if !sim.is_available(player, id) || able_to(sim, selected, ability(id)).is_empty() {
+                continue;
+            }
+            let cost = &data.unit_type(id).cost;
+            buttons.push(ActionButton {
+                kind: kind(id),
+                name: name.to_string(),
+                key: key_name(key),
+                cost: cost_text(cost),
+                affordable: affordable(cost),
+            });
+        }
+    }
+    for (n, (building, tech)) in research_options(sim, player, selected)
+        .into_iter()
+        .take(9)
+        .enumerate()
+    {
+        let t = data.tech(tech);
+        buttons.push(ActionButton {
+            kind: ActionKind::Research(building, tech),
+            name: t.name.clone(),
+            key: (n + 1).to_string(),
+            cost: cost_text(&t.cost),
+            affordable: affordable(&t.cost),
+        });
+    }
+    buttons
 }
 
 /// What the selection can build, train and research, with keys and costs.
@@ -262,67 +528,111 @@ fn messages(game: &Game) -> String {
     lines.join("\n")
 }
 
-/// A dark panel with a text inside, taking the mouse.
-fn panel(commands: &mut Commands, marker: impl Component, node: Node) {
-    commands
-        .spawn((
-            marker,
-            HudNode,
-            DespawnOnExit(AppState::Playing),
-            RelativeCursorPosition::default(),
-            BackgroundColor(PANEL),
-            node,
-        ))
-        .with_child((
-            Text::new(""),
-            TextFont {
-                font_size: FontSize::Px(15.0),
-                ..default()
-            },
-        ));
+/// A panel with a text inside, taking the mouse: DE's frame behind it, or a
+/// dark colour without the skin.
+fn panel(
+    commands: &mut Commands,
+    skin: Option<&Skin>,
+    marker: impl Component,
+    node: Node,
+) -> Entity {
+    let mut panel = commands.spawn((
+        marker,
+        HudNode,
+        DespawnOnExit(AppState::Playing),
+        RelativeCursorPosition::default(),
+        node,
+    ));
+    match skin {
+        Some(skin) => {
+            // The frame fills the panel behind its text, padding included.
+            panel.with_child((
+                skin.panel_node(),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(0.0),
+                    top: px(0.0),
+                    right: px(0.0),
+                    bottom: px(0.0),
+                    ..default()
+                },
+            ));
+        }
+        None => {
+            panel.insert(BackgroundColor(PANEL));
+        }
+    }
+    panel.with_child((
+        Text::new(""),
+        TextFont {
+            font_size: FontSize::Px(15.0),
+            ..default()
+        },
+        TextShadow::default(),
+    ));
+    panel.id()
 }
 
 /// Spawns the HUD's panels.
-pub fn spawn(mut commands: Commands) {
+pub fn spawn(
+    mut commands: Commands,
+    skin: Option<Res<Skin>>,
+    game: Res<Game>,
+    mut images: ResMut<Assets<Image>>,
+    minimap: Query<Entity, With<crate::minimap::Minimap>>,
+) {
+    let skin = skin.as_deref();
     let padding = UiRect::axes(Val::Px(12.0), Val::Px(6.0));
-    panel(
-        &mut commands,
-        TopBar,
-        Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(0.0),
-            left: Val::Px(0.0),
-            right: Val::Px(0.0),
-            padding,
-            ..default()
-        },
-    );
-    panel(
-        &mut commands,
-        SelectionPanel,
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(12.0),
-            bottom: Val::Px(12.0),
-            width: Val::Px(280.0),
-            min_height: Val::Px(140.0),
-            padding,
-            ..default()
-        },
-    );
-    panel(
-        &mut commands,
-        ActionsPanel,
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(304.0),
-            right: Val::Px(304.0),
-            bottom: Val::Px(12.0),
-            min_height: Val::Px(140.0),
-            padding,
-            ..default()
-        },
-    );
+    let top = Node {
+        position_type: PositionType::Absolute,
+        top: Val::Px(0.0),
+        left: Val::Px(0.0),
+        right: Val::Px(0.0),
+        padding,
+        ..default()
+    };
+    // DE's panels need the art of the player's civ style.
+    let civ = &game.sim.data().civ(game.sim.civ(game.player)).name;
+    let style = skin.and_then(|skin| skin.style_art(civ, &mut images).map(|art| (skin, art)));
+    if let Some((skin, art)) = style {
+        crate::de_hud::spawn_top_bar(&mut commands, skin, &art);
+        crate::de_hud::spawn_bottom_left(&mut commands, skin, &art);
+        crate::de_hud::spawn_bottom_right(&mut commands, skin, &art, minimap.single().ok());
+        let crest = skin.crest_art(civ, &mut images);
+        crate::de_hud::spawn_top_right(&mut commands, skin, &art, crest);
+        commands.insert_resource(crate::de_hud::DeStyle(art));
+    } else {
+        panel(&mut commands, None, TopBar, top);
+        panel(
+            &mut commands,
+            None,
+            SelectionPanel,
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(12.0),
+                bottom: Val::Px(12.0),
+                width: Val::Px(280.0),
+                min_height: Val::Px(140.0),
+                padding,
+                ..default()
+            },
+        );
+        panel(
+            &mut commands,
+            None,
+            ActionsPanel,
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(304.0),
+                right: Val::Px(304.0),
+                bottom: Val::Px(12.0),
+                min_height: Val::Px(140.0),
+                flex_direction: FlexDirection::Column,
+                padding,
+                ..default()
+            },
+        );
+    }
     commands
         .spawn((
             Messages,
@@ -354,6 +664,7 @@ pub fn spawn(mut commands: Commands) {
 #[allow(clippy::type_complexity)]
 pub fn draw(
     game: Res<Game>,
+    skin: Option<Res<Skin>>,
     mut panels: Query<(
         &mut Visibility,
         &Children,
@@ -381,6 +692,10 @@ pub fn draw(
         } else {
             Visibility::Inherited
         });
+        // The skinned actions panel shows buttons, not text.
+        if offered && skin.is_some() {
+            continue;
+        }
         for &child in children {
             if let Ok(mut t) = texts.get_mut(child)
                 && t.0 != text
@@ -399,7 +714,11 @@ mod tests {
     use oar_data::GameData;
     use oar_sim::{Command, CommandPayload, Sim, UnitId};
 
-    use super::{actions, attack_line, selection, top_bar};
+    use super::{
+        action_buttons, actions, attack_line, selection, selection_info, top_bar, top_bar_counts,
+        top_bar_values,
+    };
+    use crate::input::ActionKind;
     use crate::sandbox;
 
     fn attack(
@@ -463,6 +782,199 @@ mod tests {
     }
 
     #[test]
+    fn the_selection_info_has_the_figures_of_one_unit() {
+        let sim = sim();
+        let info = selection_info(&sim, &one(&sim, "town_center")).expect("a selection");
+        assert_eq!(info.title, "Town center");
+        assert_eq!(info.portrait.as_deref(), Some("town_center"));
+        assert_eq!(info.hp, Some((2400, 2400)));
+        assert_eq!(
+            info.attack.is_some(),
+            selection(&sim, &one(&sim, "town_center")).contains("Attack"),
+            "the figures and the text agree"
+        );
+        assert!(info.members.is_empty());
+        let militia = sim
+            .units()
+            .iter()
+            .find(|u| sim.type_of(u).name == "militia")
+            .map(|u| u.id)
+            .unwrap();
+        let fighter = selection_info(&sim, &[militia].into()).unwrap();
+        let (amount, range) = fighter.attack.expect("militia attack");
+        assert!(amount > 0 && range == 0, "a melee attack: {fighter:?}");
+        assert!(fighter.armour.is_some());
+        let villager = selection_info(&sim, &one(&sim, "villager")).unwrap();
+        assert_eq!(villager.hp, Some((25, 25)));
+        assert_eq!(villager.attack.map(|a| a.1), Some(0), "melee has no range");
+        assert_eq!(selection_info(&sim, &BTreeSet::new()), None);
+    }
+
+    fn queue_up(sim: &mut Sim, command: oar_sim::CommandPayload) {
+        sim.step(&[oar_sim::Command {
+            tick: sim.tick(),
+            player: sandbox::LOCAL_PLAYER,
+            payload: command,
+        }])
+        .unwrap();
+    }
+
+    #[test]
+    fn a_queue_is_a_list_of_icons_with_only_the_front_in_progress() {
+        use oar_sim::CommandPayload;
+        let mut sim = sim();
+        let building = *one(&sim, "town_center").iter().next().unwrap();
+        let villager = sim.data().unit_type_id("villager").unwrap();
+        let loom = sim.data().tech_id("loom").unwrap();
+        queue_up(
+            &mut sim,
+            CommandPayload::Train {
+                building,
+                unit_type: villager,
+            },
+        );
+        queue_up(
+            &mut sim,
+            CommandPayload::Train {
+                building,
+                unit_type: villager,
+            },
+        );
+        queue_up(
+            &mut sim,
+            CommandPayload::Research {
+                building,
+                tech: loom,
+            },
+        );
+        let info = selection_info(&sim, &one(&sim, "town_center")).unwrap();
+        let names: Vec<(&str, bool)> = info
+            .queue
+            .iter()
+            .map(|q| (q.name.as_str(), q.tech))
+            .collect();
+        assert_eq!(
+            names,
+            [("villager", false), ("villager", false), ("loom", true)]
+        );
+        assert!(
+            info.queue[0].percent.is_some(),
+            "the front one is in progress"
+        );
+        assert!(info.queue[1..].iter().all(|q| q.percent.is_none()));
+        assert!(
+            !info
+                .details
+                .iter()
+                .any(|l| l.starts_with("Training") || l.starts_with("Researching")),
+            "the queue is no longer text: {:?}",
+            info.details
+        );
+        let text = selection(&sim, &one(&sim, "town_center"));
+        assert!(
+            text.contains("Training"),
+            "the plain text still says it: {text:?}"
+        );
+    }
+
+    #[test]
+    fn a_tree_or_an_enemy_can_be_described_too() {
+        let sim = sim();
+        let tree = sim
+            .units()
+            .iter()
+            .find(|u| sim.type_of(u).name == "tree")
+            .map(|u| u.id)
+            .unwrap();
+        let info = selection_info(&sim, &[tree].into()).unwrap();
+        assert_eq!(info.title, "Tree");
+        assert_eq!(info.owner, None, "nobody's");
+        assert_eq!(
+            (info.hp, info.armour, info.attack),
+            (None, None, None),
+            "a tree has no figures"
+        );
+        assert!(
+            info.details.iter().any(|l| l.starts_with("Wood left")),
+            "{:?}",
+            info.details
+        );
+        let enemy = sim
+            .units()
+            .iter()
+            .find(|u| sim.type_of(u).name == "militia")
+            .map(|u| u.id)
+            .unwrap();
+        let info = selection_info(&sim, &[enemy].into()).unwrap();
+        assert_eq!(info.owner, Some(1), "the other player");
+        assert!(info.hp.is_some() && info.attack.is_some());
+    }
+
+    #[test]
+    fn the_selection_info_counts_a_group_by_type() {
+        let sim = sim();
+        let mut group = one(&sim, "villager");
+        group.extend(one(&sim, "town_center"));
+        let info = selection_info(&sim, &group).unwrap();
+        assert_eq!(info.title, "2 units");
+        assert_eq!(info.portrait, None);
+        assert_eq!(
+            info.members,
+            vec![("town_center".to_string(), 1), ("villager".to_string(), 1)]
+        );
+    }
+
+    #[test]
+    fn the_top_bar_counts_gatherers_by_resource_and_idle_villagers() {
+        use oar_sim::{Command, CommandPayload};
+        let mut sim = sim();
+        let me = sandbox::LOCAL_PLAYER;
+        let start = top_bar_counts(&sim, me);
+        assert_eq!(start.gatherers, [0; 4]);
+        assert!(start.idle_villagers > 0, "villagers start idle");
+        let tree = sim
+            .units()
+            .iter()
+            .find(|u| sim.data().unit_type(u.unit_type).name == "tree")
+            .unwrap()
+            .id;
+        let villager = *one(&sim, "villager").iter().next().unwrap();
+        sim.step(&[Command {
+            tick: sim.tick(),
+            player: me,
+            payload: CommandPayload::Gather {
+                units: vec![villager],
+                target: tree,
+            },
+        }])
+        .unwrap();
+        let now = top_bar_counts(&sim, me);
+        assert_eq!(now.gatherers, [1, 0, 0, 0], "wood comes first in the bar");
+        assert_eq!(now.idle_villagers, start.idle_villagers - 1);
+    }
+
+    #[test]
+    fn the_top_bar_values_are_what_each_icon_shows() {
+        let v = top_bar_values(&sim(), sandbox::LOCAL_PLAYER);
+        assert_eq!(
+            v.stockpile,
+            ["1000", "1000", "1000", "1000"].map(String::from)
+        );
+        assert_eq!(v.population, "5/5");
+        assert_eq!(v.civ_age, "Britons, Dark Age");
+    }
+
+    #[test]
+    fn the_top_bar_text_is_made_of_its_values() {
+        let sim = sim();
+        let v = top_bar_values(&sim, sandbox::LOCAL_PLAYER);
+        let text = top_bar(&sim, sandbox::LOCAL_PLAYER);
+        assert!(text.contains(&format!("Food {}", v.stockpile[0])));
+        assert!(text.contains(&format!("Pop {}", v.population)));
+        assert!(text.ends_with(&v.civ_age));
+    }
+
+    #[test]
     fn the_top_bar_shows_the_economy() {
         let bar = top_bar(&sim(), sandbox::LOCAL_PLAYER);
         for part in [
@@ -522,6 +1034,59 @@ mod tests {
             text.contains("4 villager") && text.contains("1 scout"),
             "{text:?}"
         );
+    }
+
+    #[test]
+    fn buttons_offer_what_the_selection_can_do_in_order() {
+        let sim = sim();
+        let buttons = action_buttons(&sim, sandbox::LOCAL_PLAYER, &one(&sim, "town_center"));
+        let train = buttons
+            .iter()
+            .find(|b| b.name == "villager")
+            .expect("train villager");
+        assert!(matches!(train.kind, ActionKind::Train(_)));
+        assert_eq!((train.key.as_str(), train.cost.as_str()), ("V", "50 food"));
+        assert!(train.affordable);
+        let first_research = buttons
+            .iter()
+            .position(|b| matches!(b.kind, ActionKind::Research(..)))
+            .expect("research offered");
+        let last_train = buttons
+            .iter()
+            .rposition(|b| matches!(b.kind, ActionKind::Train(_)))
+            .unwrap();
+        assert!(last_train < first_research, "train before research");
+        let research = &buttons[first_research];
+        assert_eq!(research.key, "1", "research keys count from 1");
+        assert!(
+            action_buttons(&sim, sandbox::LOCAL_PLAYER, &BTreeSet::new()).is_empty(),
+            "nothing selected, nothing offered"
+        );
+    }
+
+    #[test]
+    fn a_button_is_not_affordable_without_the_resources() {
+        let data =
+            Arc::new(GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap());
+        let mut setup = sandbox::setup(&data);
+        setup.resources = [0; 4];
+        let sim = Sim::new(data, &setup).unwrap();
+        let buttons = action_buttons(&sim, sandbox::LOCAL_PLAYER, &one(&sim, "town_center"));
+        let train = buttons.iter().find(|b| b.name == "villager").unwrap();
+        assert!(!train.affordable);
+    }
+
+    #[test]
+    fn the_actions_text_is_made_of_the_buttons() {
+        let sim = sim();
+        let selected = one(&sim, "town_center");
+        let text = actions(&sim, sandbox::LOCAL_PLAYER, &selected);
+        for b in action_buttons(&sim, sandbox::LOCAL_PLAYER, &selected) {
+            assert!(
+                text.contains(&format!("{} {}", b.key, b.name.replace('_', " "))),
+                "{b:?} in {text:?}"
+            );
+        }
     }
 
     #[test]

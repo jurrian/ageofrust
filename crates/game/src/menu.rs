@@ -9,6 +9,7 @@ use bevy::ui::RelativeCursorPosition;
 use bevy::ui_widgets::{Activate, Button, TextInput};
 
 use crate::settings::{Volumes, volume_rows};
+use crate::skin::{Skin, SkinButton};
 
 use crate::net::{Choice, menu_mode};
 use crate::{AppState, Game, HudNode, Launch};
@@ -85,7 +86,13 @@ pub fn add(app: &mut App) {
         .add_observer(activate);
 }
 
-fn spawn(mut commands: Commands, launch: Res<Launch>, volumes: Res<Volumes>) {
+fn spawn(
+    mut commands: Commands,
+    launch: Res<Launch>,
+    volumes: Res<Volumes>,
+    skin: Option<Res<Skin>>,
+) {
+    let skin = skin.as_deref();
     commands
         .spawn((
             DespawnOnExit(AppState::Menu),
@@ -98,49 +105,57 @@ fn spawn(mut commands: Commands, launch: Res<Launch>, volumes: Res<Volumes>) {
             },
         ))
         .with_children(|root| {
-            root.spawn((
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(10.0),
-                    padding: px(28.0).all(),
-                    width: px(420.0),
-                    ..default()
-                },
-                BackgroundColor(PANEL),
-            ))
-            .with_children(|panel| {
-                panel.spawn((
-                    Text::new("ageofrust"),
-                    TextFont::from_font_size(40.0),
-                    Node {
-                        margin: px(12.0).bottom(),
-                        align_self: AlignSelf::Center,
+            let mut frame = root.spawn(Node {
+                width: px(420.0),
+                ..default()
+            });
+            match skin {
+                Some(skin) => frame.insert(skin.panel_node()),
+                None => frame.insert(BackgroundColor(PANEL)),
+            };
+            frame.with_children(|frame| {
+                frame
+                    .spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(10.0),
+                        padding: px(28.0).all(),
+                        flex_grow: 1.0,
                         ..default()
-                    },
-                ));
-                label(panel, "Name");
-                field(panel, Field::Name, &launch.name, true);
-                button(panel, Action::Play, "Play the sandbox");
-                label(panel, "Port");
-                field(panel, Field::Port, &DEFAULT_PORT.to_string(), false);
-                button(panel, Action::Host, "Host a game");
-                label(panel, "Address (host:port)");
-                field(
-                    panel,
-                    Field::Address,
-                    &format!("127.0.0.1:{DEFAULT_PORT}"),
-                    false,
-                );
-                button(panel, Action::Join, "Join a game");
-                label(panel, "Sound");
-                volume_rows(panel, &volumes, BUTTON);
-                button(panel, Action::Quit, "Quit");
-                panel.spawn((
-                    StatusLine,
-                    Text::new(""),
-                    TextFont::from_font_size(16.0),
-                    TextColor(STATUS),
-                ));
+                    })
+                    .with_children(|panel| {
+                        panel.spawn((
+                            Text::new("ageofrust"),
+                            TextFont::from_font_size(40.0),
+                            Node {
+                                margin: px(12.0).bottom(),
+                                align_self: AlignSelf::Center,
+                                ..default()
+                            },
+                        ));
+                        label(panel, "Name");
+                        field(panel, Field::Name, &launch.name, true);
+                        button(panel, skin, Action::Play, "Play the sandbox");
+                        label(panel, "Port");
+                        field(panel, Field::Port, &DEFAULT_PORT.to_string(), false);
+                        button(panel, skin, Action::Host, "Host a game");
+                        label(panel, "Address (host:port)");
+                        field(
+                            panel,
+                            Field::Address,
+                            &format!("127.0.0.1:{DEFAULT_PORT}"),
+                            false,
+                        );
+                        button(panel, skin, Action::Join, "Join a game");
+                        label(panel, "Sound");
+                        volume_rows(panel, &volumes, BUTTON, skin);
+                        button(panel, skin, Action::Quit, "Quit");
+                        panel.spawn((
+                            StatusLine,
+                            Text::new(""),
+                            TextFont::from_font_size(16.0),
+                            TextColor(STATUS),
+                        ));
+                    });
             });
         });
 }
@@ -176,20 +191,34 @@ fn field(panel: &mut ChildSpawnerCommands, kind: Field, value: &str, focus: bool
     }
 }
 
-fn button(panel: &mut ChildSpawnerCommands, action: Action, text: &str) {
-    panel
-        .spawn((
-            MenuButton(action),
-            Button,
-            Hovered::default(),
-            Node {
-                justify_content: JustifyContent::Center,
-                padding: px(8.0).all(),
-                ..default()
-            },
-            BackgroundColor(BUTTON),
-        ))
-        .with_child((Text::new(text), TextFont::from_font_size(18.0)));
+fn button(panel: &mut ChildSpawnerCommands, skin: Option<&Skin>, action: Action, text: &str) {
+    let mut button = panel.spawn((
+        MenuButton(action),
+        Button,
+        Hovered::default(),
+        Node {
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            min_height: px(44.0),
+            ..default()
+        },
+    ));
+    match skin {
+        Some(skin) => {
+            button.insert((
+                SkinButton,
+                skin.button.node(crate::skin::ButtonState::Normal),
+            ));
+        }
+        None => {
+            button.insert(BackgroundColor(BUTTON));
+        }
+    }
+    button.with_child((
+        Text::new(text),
+        TextFont::from_font_size(18.0),
+        TextShadow::default(),
+    ));
 }
 
 /// Carries out a pressed menu button.
@@ -260,7 +289,10 @@ fn show_status(status: Res<MenuStatus>, mut line: Query<&mut Text, With<StatusLi
 
 #[allow(clippy::type_complexity)]
 fn hover(
-    mut buttons: Query<(&Hovered, &mut BackgroundColor), (With<MenuButton>, Changed<Hovered>)>,
+    mut buttons: Query<
+        (&Hovered, &mut BackgroundColor),
+        (With<MenuButton>, Without<SkinButton>, Changed<Hovered>),
+    >,
 ) {
     for (hovered, mut color) in &mut buttons {
         color.0 = if hovered.get() {
@@ -285,8 +317,10 @@ fn show_game_menu(
     mut commands: Commands,
     game: Res<Game>,
     volumes: Res<Volumes>,
+    skin: Option<Res<Skin>>,
     shown: Query<Entity, With<GameMenu>>,
 ) {
+    let skin = skin.as_deref();
     match (game.menu_open, shown.single()) {
         (true, Err(_)) => {
             let title = if game.paused() {
@@ -312,30 +346,38 @@ fn show_game_menu(
                     GlobalZIndex(10),
                 ))
                 .with_children(|root| {
-                    root.spawn((
-                        Node {
-                            flex_direction: FlexDirection::Column,
-                            row_gap: px(10.0),
-                            padding: px(24.0).all(),
-                            width: px(320.0),
-                            ..default()
-                        },
-                        BackgroundColor(PANEL),
-                    ))
-                    .with_children(|panel| {
-                        panel.spawn((
-                            Text::new(title),
-                            TextFont::from_font_size(24.0),
-                            Node {
-                                align_self: AlignSelf::Center,
-                                margin: px(8.0).bottom(),
+                    let mut frame = root.spawn(Node {
+                        width: px(320.0),
+                        ..default()
+                    });
+                    match skin {
+                        Some(skin) => frame.insert(skin.panel_node()),
+                        None => frame.insert(BackgroundColor(PANEL)),
+                    };
+                    frame.with_children(|frame| {
+                        frame
+                            .spawn(Node {
+                                flex_direction: FlexDirection::Column,
+                                row_gap: px(10.0),
+                                padding: px(24.0).all(),
+                                flex_grow: 1.0,
                                 ..default()
-                            },
-                        ));
-                        button(panel, Action::Resume, "Resume");
-                        volume_rows(panel, &volumes, BUTTON);
-                        button(panel, Action::Leave, "Leave game");
-                        button(panel, Action::Quit, "Quit");
+                            })
+                            .with_children(|panel| {
+                                panel.spawn((
+                                    Text::new(title),
+                                    TextFont::from_font_size(24.0),
+                                    Node {
+                                        align_self: AlignSelf::Center,
+                                        margin: px(8.0).bottom(),
+                                        ..default()
+                                    },
+                                ));
+                                button(panel, skin, Action::Resume, "Resume");
+                                volume_rows(panel, &volumes, BUTTON, skin);
+                                button(panel, skin, Action::Leave, "Leave game");
+                                button(panel, skin, Action::Quit, "Quit");
+                            });
                     });
                 });
         }

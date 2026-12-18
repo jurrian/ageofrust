@@ -134,6 +134,22 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 started.elapsed()
             );
         }
+        let copied = oar_convert::ui::export(&game_path, &out.join("ui"), &mut report)?;
+        println!("copied {copied} interface textures");
+        let styles =
+            ron::ser::to_string(&oar_convert::map::civ_styles(&dat)).map_err(|e| e.to_string())?;
+        std::fs::write(out.join("ui/civ_styles.ron"), styles).map_err(|e| e.to_string())?;
+        let crests = oar_convert::ui::export_crests(
+            &game_path,
+            &out.join("ui"),
+            &oar_convert::map::civ_name_list(&dat),
+            &mut report,
+        )?;
+        println!("copied the tech tree buttons of {crests} civilisations");
+        let wanted = oar_convert::map::icon_sources(&dat, &strings);
+        let icons =
+            oar_convert::icons::export(&game_path, &out.join("ui/icons"), &wanted, &mut report)?;
+        println!("wrote {icons} unit, building and technology icons");
         std::fs::write(out.join("report.txt"), report.to_string()).map_err(|e| e.to_string())?;
         print!("left out or changed:\n{report}");
         return Ok(());

@@ -1,0 +1,178 @@
+//! The buttons of the actions panel: DE's icon buttons for what the
+//! selection can build, train and research. A click does what the hotkey does.
+
+use bevy::picking::hover::Hovered;
+use bevy::prelude::*;
+use bevy::ui_widgets::{Activate, Button};
+
+use crate::hud::{ActionButton, action_buttons};
+use crate::input::{ActionKind, perform};
+use crate::skin::{ButtonState, IconFrame, Icons, Skin};
+use crate::{AppState, Game};
+
+/// Side of an icon button, in DE's design pixels.
+const SIZE: f32 = crate::de_hud::GRID_BUTTON;
+
+/// The container the buttons sit in.
+#[derive(Component)]
+pub struct ActionGrid;
+
+/// An action button: what it does. What it says when hovered is its tooltip.
+#[derive(Component, Clone, Debug)]
+pub struct ActionNode {
+    pub kind: ActionKind,
+}
+
+/// How a button is described: `Villager [V], 50 food`.
+pub fn label(b: &ActionButton) -> String {
+    let mut name = b.name.replace('_', " ");
+    if let Some(first) = name.get(..1) {
+        name = first.to_uppercase() + &name[1..];
+    }
+    if b.cost.is_empty() {
+        format!("{name} [{}]", b.key)
+    } else {
+        format!("{name} [{}], {}", b.key, b.cost)
+    }
+}
+
+/// The grid the buttons were built in and what they offered, with whether
+/// each was affordable.
+type Shown = (Option<Entity>, Vec<(ActionKind, bool)>);
+
+/// Adds the action buttons' systems and click handler.
+pub fn add(app: &mut App) {
+    app.init_resource::<Icons>()
+        .add_systems(
+            Update,
+            (sync_buttons, crate::skin::skin_icon_frames)
+                .chain()
+                .run_if(in_state(AppState::Playing)),
+        )
+        .add_observer(on_action);
+}
+
+/// Rebuilds the buttons when what the selection offers, or what it can
+/// afford, changes.
+fn sync_buttons(
+    mut commands: Commands,
+    game: Res<Game>,
+    skin: Option<Res<Skin>>,
+    mut icons: ResMut<Icons>,
+    mut images: ResMut<Assets<Image>>,
+    grid: Query<Entity, With<ActionGrid>>,
+    mut shown: Local<Shown>,
+) {
+    let (Some(skin), Ok(grid)) = (skin, grid.single()) else {
+        return;
+    };
+    let buttons = action_buttons(&game.sim, game.player, &game.selected);
+    let wanted: Vec<(ActionKind, bool)> = buttons.iter().map(|b| (b.kind, b.affordable)).collect();
+    if shown.0 == Some(grid) && shown.1 == wanted {
+        return;
+    }
+    *shown = (Some(grid), wanted);
+    commands.entity(grid).despawn_children();
+    commands.entity(grid).with_children(|grid| {
+        for b in &buttons {
+            let tech = matches!(b.kind, ActionKind::Research(..));
+            let icon = icons.get(&skin, tech, &b.name, &mut images);
+            let tint = if b.affordable {
+                Color::WHITE
+            } else {
+                Color::srgba(0.45, 0.45, 0.45, 0.8)
+            };
+            grid.spawn((
+                ActionNode { kind: b.kind },
+                crate::de_hud::Tooltip(label(b)),
+                Button,
+                Hovered::default(),
+                IconFrame,
+                skin.icon_button.node(ButtonState::Normal),
+                Node {
+                    width: crate::de_hud::d(SIZE),
+                    height: crate::de_hud::d(SIZE),
+                    ..default()
+                },
+            ))
+            .with_children(|button| {
+                match icon {
+                    Some(icon) => {
+                        button.spawn((
+                            ImageNode::new(icon).with_color(tint),
+                            crate::de_hud::place(
+                                8.0,
+                                8.0,
+                                SIZE - 16.0,
+                                SIZE - 16.0,
+                                crate::de_hud::Align::TopLeft,
+                            ),
+                        ));
+                    }
+                    None => {
+                        // No icon in the data: the name's start stands in.
+                        let short: String = b.name.chars().take(4).collect();
+                        button.spawn((
+                            Text::new(short),
+                            TextFont::from_font_size(10.0),
+                            TextColor(tint),
+                            crate::de_hud::place(
+                                6.0,
+                                28.0,
+                                SIZE - 12.0,
+                                30.0,
+                                crate::de_hud::Align::TopLeft,
+                            ),
+                        ));
+                    }
+                }
+                button.spawn((
+                    Text::new(b.key.clone()),
+                    TextFont::from_font_size(9.0),
+                    TextShadow::default(),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: crate::de_hud::d(8.0),
+                        bottom: crate::de_hud::d(4.0),
+                        ..default()
+                    },
+                ));
+            });
+        }
+    });
+}
+
+/// A click on an action button does the action.
+fn on_action(event: On<Activate>, nodes: Query<&ActionNode>, game: Option<ResMut<Game>>) {
+    let (Ok(node), Some(mut game)) = (nodes.get(event.entity), game) else {
+        return;
+    };
+    perform(&mut game, node.kind);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::label;
+    use crate::hud::ActionButton;
+    use crate::input::ActionKind;
+    use oar_data::UnitTypeId;
+
+    fn button(name: &str, key: &str, cost: &str) -> ActionButton {
+        ActionButton {
+            kind: ActionKind::Train(UnitTypeId(0)),
+            name: name.into(),
+            key: key.into(),
+            cost: cost.into(),
+            affordable: true,
+        }
+    }
+
+    #[test]
+    fn a_button_is_named_with_its_key_and_cost() {
+        assert_eq!(
+            label(&button("town_center", "T", "150 wood, 100 stone")),
+            "Town center [T], 150 wood, 100 stone"
+        );
+        assert_eq!(label(&button("villager", "V", "")), "Villager [V]");
+    }
+}
