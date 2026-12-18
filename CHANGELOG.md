@@ -7,17 +7,28 @@ them under a new version heading.
 
 ## [Unreleased]
 
-## [0.8.0] - 2026-12-18
+## [0.9.0] - 2026-12-18
 
 ### Added
 
-- **Stumps:** a felled tree leaves a stump where it stood. The stump lasts 3 minutes and then vanishes, as DE's data says. Reconvert the game data to get stumps.
+- **Stumps:** a felled tree leaves a stump where it stood. The stump lasts 3 minutes and then vanishes, as DE's data says. The game converts its data again by itself at the next start.
 
 ### Changed
 
 - **Saves:** the save format is now 3 (the time a stump has left). Saves from formats 1 and 2 still load.
-- **Multiplayer:** the protocol number is 5, so 0.8 cannot play against older versions.
-- **Converted data:** the data format is now 4. Old data is refused with a message to reconvert.
+- **Multiplayer:** the protocol number is 5, so 0.9 cannot play against older versions.
+- **Converted data:** the data format is now 4. The game converts it again by itself at the next start.
+
+## [0.8.0] - 2026-12-18
+
+### Added
+
+- **The game converts its own data:** at start, if the converted game data is missing or from an older data format, the game converts it again from your Age of Empires II: Definitive Edition install first (a few minutes, shown in the terminal; the window opens afterwards). If no install is found, or converting fails, it plays the sandbox and says why on the start screen. A folder you give with `--data` is used as it is.
+
+### Changed
+
+- **Data folders:** converted data now lives in a folder for each data format (`de2-f3`), so builds of different versions no longer convert over each other. The game keeps its own folder and the newest other one, removes older ones (several GB each) and moves an old unnumbered `de2` folder of the right format instead of converting again.
+- **Start screen:** the warning line is under the title, where it is not cut off.
 
 ## [0.7.0] - 2026-12-18
 

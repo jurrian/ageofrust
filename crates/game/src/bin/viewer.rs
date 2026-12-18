@@ -58,15 +58,7 @@ pub fn tint(rgba: &[u8], mask: &[u8], color: [u8; 3]) -> Vec<u8> {
 
 /// Where `oar-convert convert` writes by default.
 fn default_dir() -> Option<PathBuf> {
-    let env = |k: &str| std::env::var(k).ok();
-    let base = match std::env::consts::OS {
-        "windows" => PathBuf::from(env("APPDATA")?),
-        "macos" => PathBuf::from(env("HOME")?).join("Library/Application Support"),
-        _ => env("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| Some(PathBuf::from(env("HOME")?).join(".local/share")))?,
-    };
-    Some(base.join("ageofrust").join("de2"))
+    oar_convert::paths::data_dir(std::env::consts::OS, |k| std::env::var(k).ok())
 }
 
 struct Options {

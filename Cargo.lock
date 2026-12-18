@@ -3589,6 +3589,7 @@ dependencies = [
  "bevy",
  "oar-ai",
  "oar-bench",
+ "oar-convert",
  "oar-core",
  "oar-data",
  "oar-maps",

@@ -131,7 +131,16 @@ fn main() -> AppExit {
         .insert_resource(settings::SettingsFile(
             settings_file.filter(|_| !options.mute),
         ));
-    let content = content::load(&options.content);
+    // The default data folder is made current first: converted again from
+    // the game install when it is old, or the sandbox with a warning when
+    // there is no install to convert.
+    let outdated = (options.content == net::Content::Default)
+        .then(content::prepare_default)
+        .flatten();
+    let content = match outdated {
+        Some(warning) => content::sandbox(Some(warning)),
+        None => content::load(&options.content),
+    };
     match content.notice() {
         Some(notice) => {
             info!("{notice}");
