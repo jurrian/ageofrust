@@ -32,6 +32,7 @@ Things the user asked for that are not done yet. Remove an item when it is done.
   - Game speed: see the scout item above (the 1.7 times factor), which changes every rate.
   - Market trading: the prices, the spread and how a trade moves them.
 - Garrisons, to check on DE (the data decides what it can; the rest is unknown): which kinds each building takes. DE's help text confirms ranged soldiers and villagers garrison in town centres and castles, and infantry in castles; whether cavalry and monks enter towers, the town centre or the castle, and what a garrison type's bits mean, is not known, so every unit type with a garrison task enters except siege and monks. Not done yet: garrisoned units firing extra arrows, healing inside (the data has a rate, its unit is unchecked), and the dock and ship garrisons.
+- Hotkeys, what is not done (DE's data has them): the economic and military menu buttons show text, not DE's icons; the game-wide hotkeys (select all of a building type, control groups, jumping the camera, cycling idle villagers and military), unit commands such as stop, garrison and unload by key, and the other schemes (classic, high definition, left handed) with a choice in the settings.
 
 ## Low priority: left over from milestone 1j (performance)
 
