@@ -171,6 +171,33 @@ pub fn choose_civ(
     Ok(())
 }
 
+/// Gives each player the scout of their civilisation, as DE does: its
+/// `objreplacement.json` replaces the Scout with the player's "Scout ID"
+/// (the civ's `starting_scout`), so the Aztecs start with an Eagle Scout.
+/// A player's start unit is replaced when its type is any civ's starting
+/// scout; with no `starting_scout` (the sandbox) nothing changes.
+pub fn civ_start_units(setup: &mut GameSetup, data: &GameData) {
+    let scout_of = |civ: &oar_data::Civ| {
+        civ.starting_scout
+            .as_deref()
+            .and_then(|name| data.unit_type_id(name))
+    };
+    let scouts: std::collections::BTreeSet<_> = data.civs.iter().filter_map(scout_of).collect();
+    for unit in &mut setup.units {
+        let Some(owner) = unit.owner else { continue };
+        if !scouts.contains(&unit.unit_type) {
+            continue;
+        }
+        let civ = setup
+            .civs
+            .get(usize::from(owner.0))
+            .and_then(|&c| data.civs.get(usize::from(c.0)));
+        if let Some(scout) = civ.and_then(scout_of) {
+            unit.unit_type = scout;
+        }
+    }
+}
+
 /// What came of making sure the default data folder is current.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Prepared {
@@ -474,6 +501,57 @@ mod tests {
         choose_civ(&mut setup, &data, "franks", crate::sandbox::LOCAL_PLAYER).unwrap();
         assert_eq!(setup.civs[0], franks);
         assert_eq!(setup.civs[1], franks, "the other player is as it was");
+    }
+
+    #[test]
+    fn each_player_starts_with_the_scout_of_their_civ() {
+        // DE's data gives most civs the scout and some another one; here the
+        // Franks start with a militia in its place.
+        let text = SANDBOX
+            .replace(
+                "(name: \"britons\",",
+                "(name: \"britons\", starting_scout: \"scout\",",
+            )
+            .replace(
+                "name: \"franks\",",
+                "name: \"franks\", starting_scout: \"militia\",",
+            );
+        let data = oar_data::GameData::from_ron(&text).unwrap();
+        let id = |n: &str| data.unit_type_id(n).unwrap();
+        let mut setup = crate::sandbox::setup(&data);
+        setup.civs = vec![
+            data.civ_id("britons").unwrap(),
+            data.civ_id("franks").unwrap(),
+        ];
+        let at = oar_core::Tile::new(1, 1).center();
+        let unit = |owner, unit_type| oar_sim::StartUnit {
+            owner,
+            unit_type,
+            pos: at,
+        };
+        let (p0, p1) = (Some(oar_sim::PlayerId(0)), Some(oar_sim::PlayerId(1)));
+        setup.units = vec![
+            unit(p0, id("scout")),
+            unit(p1, id("scout")),
+            unit(None, id("scout")),
+            unit(p1, id("villager")),
+        ];
+        super::civ_start_units(&mut setup, &data);
+        let types: Vec<_> = setup
+            .units
+            .iter()
+            .map(|u| data.unit_type(u.unit_type).name.as_str())
+            .collect();
+        assert_eq!(types, ["scout", "militia", "scout", "villager"]);
+    }
+
+    #[test]
+    fn without_starting_scouts_the_start_units_stay() {
+        let data = oar_data::GameData::from_ron(SANDBOX).unwrap();
+        let mut setup = crate::sandbox::setup(&data);
+        let before = setup.units.clone();
+        super::civ_start_units(&mut setup, &data);
+        assert_eq!(setup.units, before);
     }
 
     #[test]

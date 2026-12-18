@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.12.3] - 2026-12-18
+
+### Fixed
+
+- **Civilisation scouts:** each player starts with their civilisation's own scout, as in DE: an Eagle Scout for the Aztecs and Mayans, a Camel Scout for the Gurjaras, a Champi Scout for the four South American civilisations (from DE's data, where each civilisation names its scout).
+
+### Changed
+
+- **Multiplayer:** the protocol number is 9, so this version cannot play against older ones.
+- **Converted data:** the data format is now 9. The game converts it again by itself at the next start.
+
 ## [0.12.2] - 2026-12-18
 
 ### Fixed

@@ -37,7 +37,7 @@ Things the user asked for that are not done yet. Remove an item when it is done.
 
 Read from the player resource slots of `empires2_x2_p1.dat` (slot `i` is named by string `15000 + i`; the table and how to dump it are in `docs/de-hidden-sources.md`). They are DE's own start values, so unlike the "measure on DE" items they can be used as they are. The sim has none of these mechanics yet. Each item needs the mechanic, the number from the data, and a check that the way the number is applied (for example whether 0.3 is a fee on what is sent or on what arrives) matches DE; where the data does not say that, measure it on DE.
 
-- The civ resource slots are exported (`oar_data::Civ::resources`, by DE's own name, and `Civ::starting_scout`); nothing reads them yet. The first mechanic that does must raise `DATA_FORMAT`, so old converted data without them is converted again.
+- The civ resource slots are exported (`oar_data::Civ::resources`, by DE's own name, and `Civ::starting_scout`); the starting scout is used (data format 9); nothing reads the resource slots yet.
 - Tribute: Tribute Inefficiency 0.3 (slot 46). Needs the tribute command and the market requirement (help text: "You need a Market to pay tribute").
 - Market: Trade Vig Rate 0.3 (slot 78), Wood Trade Ratio 0.5 and 0.25 for 6 civs (slot 503). Techs lower the fee through effects on the same slot (Guilds to 15 %, Grand Trunk Road to 10 %).
 - Relics: Relic Gold Production Rate 30 (slot 191; assumed per minute, to check): a relic garrisoned in a monastery gives gold.
@@ -45,7 +45,7 @@ Read from the player resource slots of `empires2_x2_p1.dat` (slot `i` is named b
 - Repair: Unit and Building Repair Cost 0.5 (slots 270, 271): the share of the cost a repair uses.
 - Farms and fish traps: Farm Food Amount 175 (slot 36), Fish Trap Food Amount 700 (slot 88). Check that the game's farm and fish trap hold these amounts.
 - Pastures (new DE civs): Pasture Food Amount 345, Animal Count 3, Herder Count 2 (slots 288 to 290; 0 for Macedonians, Thracians and Puru).
-- Starting units: Starting Villagers 3 (slot 84) and Starting Scout ID (slot 263: 448 for most civs, 751, 1755 and 2550 for others). Check that `--civ` starts use these.
+- Starting villagers: Starting Villagers 3 (slot 84); the map scripts place the start villagers now. Check whether DE's count comes from the script or from this slot (the starting scout is done).
 - Raiding Productivity 50 (slot 213), Building Housing Rate 20 (slot 62), Tax Gather Rate 32000 (slot 63) and Salvage Decay Rate 5 (slot 65): names only, meaning not known yet. Find what they do before using them (the executable, once decompiled, or DE).
 - Scripted civ effects: `xs/Effects.xs` gives the source of the `EffectFunctionN` bonuses (for example the Malian, Portuguese, Polish and Shu/Athenian second-resource gatherer bonuses at 0.01 per unit, and the Saracen and Celtic auras). Check that the converter's treatment of attribute 33 matches it.
 - Task types: `xs/Constants.xs` lists DE's task types (Housing, Pack, Stinger, HPTransform, Refund, Shear, MovementDamage, Aura and others; see `docs/de-hidden-sources.md`). Check which ones the converter and sim handle for the units in the data, and which are skipped.

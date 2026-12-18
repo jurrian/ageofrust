@@ -354,6 +354,8 @@ fn start_game(
         content::choose_civ(&mut setup, &data, civ, sandbox::LOCAL_PLAYER)
             .expect("checked at startup");
     }
+    // Each player starts with their civilisation's scout.
+    content::civ_start_units(&mut setup, &data);
     // `--enemy` puts units of player 2 next to the local town centre.
     if let (Some((name, count)), Mode::Offline) = (&enemy.0, &launch.mode) {
         enemies::add_enemies(
