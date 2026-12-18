@@ -33,6 +33,9 @@ pub fn label(b: &ActionButton) -> String {
     if reseed {
         name = format!("Reseed {name}");
     }
+    if matches!(b.kind, ActionKind::Unload(_)) {
+        return "Unload the garrison".into();
+    }
     if let Some(first) = name.get(..1).filter(|_| !reseed) {
         name = first.to_uppercase() + &name[1..];
     }

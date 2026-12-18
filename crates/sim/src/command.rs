@@ -79,6 +79,19 @@ pub enum CommandPayload {
         /// Where to go.
         target: Phys2,
     },
+    /// The units walk to `building` and go inside when they arrive, as far as
+    /// it has room for their type.
+    Garrison {
+        /// The units to send in.
+        units: Vec<UnitId>,
+        /// The building.
+        building: UnitId,
+    },
+    /// Everything inside `building` comes out next to it.
+    Ungarrison {
+        /// The building.
+        building: UnitId,
+    },
     /// The player pays a supplier's price to fill it again, such as a farm
     /// that ran out of food.
     Reseed {
@@ -142,6 +155,8 @@ pub enum Rejection {
     NotAvailable,
     /// The unit is not an own, finished, emptied supplier such as a farm.
     CannotReseed,
+    /// The building cannot hold that unit, or holds nothing.
+    CannotGarrison(UnitId),
 }
 
 impl fmt::Display for Rejection {
@@ -159,6 +174,7 @@ impl fmt::Display for Rejection {
             Rejection::NotResearched => write!(f, "requires research first"),
             Rejection::NotAvailable => write!(f, "not available to your civilization"),
             Rejection::CannotReseed => write!(f, "cannot reseed that"),
+            Rejection::CannotGarrison(_) => write!(f, "that cannot go in there"),
         }
     }
 }

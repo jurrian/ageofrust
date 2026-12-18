@@ -633,6 +633,8 @@ mod tests {
                 CommandPayload::Train { building, .. }
                 | CommandPayload::Research { building, .. } => assert!(own(building)),
                 CommandPayload::Reseed { farm } => assert!(own(farm)),
+                CommandPayload::Garrison { units, .. } => assert!(units.iter().all(own)),
+                CommandPayload::Ungarrison { building } => assert!(own(building)),
                 CommandPayload::Resign => panic!("the AI never resigns"),
             }
         }

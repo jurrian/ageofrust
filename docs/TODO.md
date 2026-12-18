@@ -21,6 +21,7 @@ Things the user asked for that are not done yet. Remove an item when it is done.
   - Hunting: a boar fights back and is lured by a scout; herding: gaia sheep become yours when a unit comes near (the radius is unknown).
   - Game speed: see the scout item above (the 1.7 times factor), which changes every rate.
   - Market trading: the prices, the spread and how a trade moves them.
+- Garrisons, to check on DE (the data decides what it can; the rest is unknown): which kinds each building takes. DE's help text confirms ranged soldiers and villagers garrison in town centres and castles, and infantry in castles; whether cavalry and monks enter towers, the town centre or the castle, and what a garrison type's bits mean, is not known, so every unit type with a garrison task enters except siege and monks. Not done yet: garrisoned units firing extra arrows, healing inside (the data has a rate, its unit is unchecked), and the dock and ship garrisons.
 
 ## Low priority: left over from milestone 1j (performance)
 

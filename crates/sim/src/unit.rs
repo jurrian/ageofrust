@@ -37,6 +37,10 @@ pub struct Unit {
     pub(crate) queue: Vec<Production>,
     /// Seconds spent training the front of the queue.
     pub(crate) progress: Fixed,
+    /// Units inside a building. They are out of the world: nothing sees,
+    /// hits or blocks them, and they come out when told to or when the
+    /// building falls.
+    pub(crate) garrisoned: Vec<Unit>,
 }
 
 /// Something a building makes.
@@ -72,6 +76,11 @@ pub enum Task {
         /// The enemy.
         target: UnitId,
     },
+    /// Walking to a building to go inside.
+    Garrison {
+        /// The building.
+        building: UnitId,
+    },
     /// Walking to or constructing a foundation.
     Build {
         /// The foundation.
@@ -102,7 +111,13 @@ impl Unit {
             path: Vec::new(),
             queue: Vec::new(),
             progress: Fixed::ZERO,
+            garrisoned: Vec::new(),
         }
+    }
+
+    /// The units inside it.
+    pub fn garrisoned(&self) -> &[Unit] {
+        &self.garrisoned
     }
 
     /// Whether construction is finished; units that are not built are always complete.
@@ -160,6 +175,7 @@ impl StateHash for Unit {
             Task::Deliver { site, dropsite } => (3, Some(site), Some(dropsite)),
             Task::Build { site } => (4, Some(site), None),
             Task::Attack { target } => (5, Some(target), None),
+            Task::Garrison { building } => (6, Some(building), None),
         };
         tag.hash_state(h);
         first.hash_state(h);
@@ -176,5 +192,13 @@ impl StateHash for Unit {
             .collect();
         queue.hash_state(h);
         self.progress.hash_state(h);
+        // Who is inside, in order, and in what state; nothing is added for
+        // the usual empty building, so older states hash as before.
+        if !self.garrisoned.is_empty() {
+            (self.garrisoned.len() as u64).hash_state(h);
+            for inside in &self.garrisoned {
+                inside.hash_state(h);
+            }
+        }
     }
 }

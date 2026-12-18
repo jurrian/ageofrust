@@ -14,9 +14,20 @@ pub fn full() -> String {
     format!("{VERSION}+{BUILD}")
 }
 
+/// The title of the game's window: `Age of Rust - 0.4.0`.
+pub fn window_title() -> String {
+    format!("Age of Rust - {VERSION}")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{BUILD, VERSION, full};
+    use super::{BUILD, VERSION, full, window_title};
+
+    #[test]
+    fn the_window_is_titled_with_the_game_name_and_version() {
+        assert_eq!(window_title(), format!("Age of Rust - {VERSION}"));
+        assert!(window_title().starts_with("Age of Rust - "));
+    }
 
     const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 

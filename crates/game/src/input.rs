@@ -176,6 +176,33 @@ pub fn pick_any(sim: &Sim, fog: &Fog, player: PlayerId, at: Vec2) -> Option<Unit
     pick_where(sim, at, |u| fog.shows(sim, player, u))
 }
 
+/// The player's building under `at` that holds some of the `selected` units,
+/// if any: where a right click sends them inside.
+pub fn pick_garrison(
+    sim: &Sim,
+    player: PlayerId,
+    at: Phys2,
+    selected: &BTreeSet<UnitId>,
+) -> Option<UnitId> {
+    let tile = at.tile();
+    sim.units()
+        .iter()
+        .filter(|b| b.owner == Some(player) && b.is_complete())
+        .filter(|b| {
+            let size = sim.type_of(b).footprint.unwrap_or(1);
+            footprint_tiles(b.pos.tile(), size).any(|t| t == tile)
+        })
+        .find(|b| {
+            sim.type_of(b).garrison.as_ref().is_some_and(|g| {
+                selected
+                    .iter()
+                    .filter_map(|&id| sim.unit(id))
+                    .any(|u| g.takes(u.unit_type))
+            })
+        })
+        .map(|b| b.id)
+}
+
 /// How far a unit's body reaches, in screen pixels at normal zoom: half its
 /// width, and below and above its position on the ground.
 const BODY_HALF_WIDTH: f32 = 20.0;
@@ -203,7 +230,24 @@ pub fn order(
     };
     let target = view::phys_of(pos);
     let mut walk: Vec<UnitId> = game.selected.iter().copied().collect();
-    if let Some(enemy) = pick_enemy(&game.sim, &game.fog, game.player, target) {
+    if let Some(building) = pick_garrison(&game.sim, game.player, target, &game.selected) {
+        // Units a building holds go inside; the others walk to it.
+        let takes = |id: &UnitId| {
+            game.sim.unit(*id).is_some_and(|u| {
+                game.sim
+                    .type_of(game.sim.unit(building).expect("picked building exists"))
+                    .garrison
+                    .as_ref()
+                    .is_some_and(|g| g.takes(u.unit_type))
+            })
+        };
+        let (inside, rest): (Vec<UnitId>, Vec<UnitId>) = walk.iter().partition(|id| takes(id));
+        game.pending.push(CommandPayload::Garrison {
+            units: inside,
+            building,
+        });
+        walk = rest;
+    } else if let Some(enemy) = pick_enemy(&game.sim, &game.fog, game.player, target) {
         let attack;
         (attack, walk) = split_attackers(&game.sim, &game.selected);
         if !attack.is_empty() {
@@ -458,6 +502,8 @@ pub enum ActionKind {
     NextPage,
     /// Pay to fill this emptied farm again.
     Reseed(UnitId),
+    /// Let everything inside this building out.
+    Unload(UnitId),
 }
 
 /// What carrying out an action does.
@@ -502,6 +548,9 @@ pub fn outcome(sim: &Sim, selected: &BTreeSet<UnitId>, kind: ActionKind) -> Outc
         }
         ActionKind::NextPage => Outcome::NextPage,
         ActionKind::Reseed(farm) => Outcome::Send(vec![CommandPayload::Reseed { farm }]),
+        ActionKind::Unload(building) => {
+            Outcome::Send(vec![CommandPayload::Ungarrison { building }])
+        }
     }
 }
 
@@ -575,8 +624,9 @@ mod tests {
     use oar_sim::CommandPayload;
 
     use super::{
-        Ability, ActionKind, Outcome, able_to, outcome, pick_any, pick_enemy, pick_own,
-        pick_target, placement_anchor, research_options, split_attackers, split_gatherers,
+        Ability, ActionKind, Outcome, able_to, outcome, pick_any, pick_enemy, pick_garrison,
+        pick_own, pick_target, placement_anchor, research_options, split_attackers,
+        split_gatherers,
     };
     use crate::fog::Fog;
     use crate::sandbox;
@@ -610,6 +660,47 @@ mod tests {
         assert_eq!(
             pick_enemy(&sim, &revealed(&sim), sandbox::LOCAL_PLAYER, at),
             Some(militia)
+        );
+    }
+
+    /// The sandbox with a garrison for the town centre.
+    fn sim_with_garrison() -> Sim {
+        let text = include_str!("../../../assets/sandbox.ron").replace(
+            "cost: (wood: 275, stone: 100), create_time: 150, pop_space: 5, trains: [\"villager\"], line_of_sight: 8,",
+            "cost: (wood: 275, stone: 100), create_time: 150, pop_space: 5, trains: [\"villager\"], line_of_sight: 8, garrison: (capacity: 5, accepts: [\"villager\", \"militia\"]),",
+        );
+        let data = Arc::new(GameData::from_ron(&text).unwrap());
+        Sim::new(data.clone(), &sandbox::setup(&data)).unwrap()
+    }
+
+    #[test]
+    fn a_right_click_on_an_own_building_that_holds_the_selection_garrisons_it() {
+        let sim = sim_with_garrison();
+        let me = sandbox::LOCAL_PLAYER;
+        let centre = own(&sim, "town_center");
+        let inside = sim.unit(centre).unwrap().pos;
+        let villagers = one(&sim, "villager");
+        assert_eq!(pick_garrison(&sim, me, inside, &villagers), Some(centre));
+        // Nothing of the selection fits: a scout is not accepted by this garrison.
+        let scout = one(&sim, "scout");
+        assert_eq!(pick_garrison(&sim, me, inside, &scout), None);
+        // Ground that is not a building.
+        let away = Tile::new(30, 30).center();
+        assert_eq!(pick_garrison(&sim, me, away, &villagers), None);
+        // Another building that holds nothing.
+        let house = sim.units().iter().find(|u| sim.type_of(u).name == "house");
+        if let Some(house) = house {
+            assert_eq!(pick_garrison(&sim, me, house.pos, &villagers), None);
+        }
+    }
+
+    #[test]
+    fn an_unload_action_lets_the_units_out() {
+        let sim = sim();
+        let building = UnitId(0);
+        assert_eq!(
+            outcome(&sim, &BTreeSet::new(), ActionKind::Unload(building)),
+            Outcome::Send(vec![CommandPayload::Ungarrison { building }])
         );
     }
 

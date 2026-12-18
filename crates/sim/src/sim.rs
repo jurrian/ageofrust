@@ -160,6 +160,9 @@ pub struct Sim {
     pub(crate) fields: crate::pathfinding::FieldCache,
     /// Units by area during a tick; not part of the game state.
     pub(crate) buckets: crate::buckets::Buckets,
+    /// Units that arrived at a building to go in this tick, and the building;
+    /// empty between ticks.
+    pub(crate) entering: Vec<(UnitId, UnitId)>,
 }
 
 impl Sim {
@@ -222,6 +225,7 @@ impl Sim {
             blocked: Vec::new(),
             fields: crate::pathfinding::FieldCache::default(),
             buckets: crate::buckets::Buckets::default(),
+            entering: Vec::new(),
         };
         sim.rebuild_blocked();
         Ok(sim)
@@ -448,6 +452,10 @@ impl Sim {
                 at,
             } => self.place(player, units, *unit_type, *at),
             CommandPayload::Reseed { farm } => self.reseed(player, *farm),
+            CommandPayload::Garrison { units, building } => {
+                self.order_garrison(player, units, *building)
+            }
+            CommandPayload::Ungarrison { building } => self.order_ungarrison(player, *building),
             CommandPayload::Gather { units, target } => {
                 let Some(site) = self.unit(*target) else {
                     let reason = Rejection::UnknownUnit(*target);
@@ -518,6 +526,7 @@ impl Sim {
                 self.produce(i);
             }
         }
+        self.enter_buildings();
         self.remove_exhausted_sites();
         self.remove_dead();
     }
@@ -542,6 +551,12 @@ impl Sim {
                 }
             }
             Task::Build { site } => self.construct(i, site),
+            Task::Garrison { building } => {
+                // Going in waits until the loop over units has ended.
+                let id = self.units[i].id;
+                self.entering.push((id, building));
+                self.units[i].task = Task::Idle;
+            }
             Task::Attack { .. } => unreachable!("attackers fight instead"),
         }
     }

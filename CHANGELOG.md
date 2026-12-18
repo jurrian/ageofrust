@@ -7,9 +7,24 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-18
+
 ### Added
 
 - Black Forest, a random map of dense forest with clearings for the players: start with `--map black_forest`.
+
+## [0.5.0] - 2026-12-18
+
+### Added
+
+- **Garrisons:** villagers, infantry, archers and cavalry can go inside town centres, castles and towers: right-click the building with them selected, and press Unload to let them out. They count towards your population, and come out when the building falls. The panel shows how full it is. Reconvert the game data to get garrisons. Siege and monks stay out. DE's text confirms archers and villagers garrison in town centres; which other kinds enter which building is not checked yet.
+- **Window title:** "Age of Rust - version".
+
+### Changed
+
+- **Saves:** the save format is now 2 (units inside buildings). Saves from format 1 still load.
+- **Multiplayer:** the protocol number is 3, so 0.5 cannot play against older versions.
+- **Converted data:** the data format is now 2. Old data is refused with a message to reconvert.
 
 ## [0.4.0] - 2026-12-18
 

@@ -48,6 +48,9 @@ pub struct UnitSave {
     pub path: Vec<[i64; 2]>,
     pub queue: Vec<ProductionSave>,
     pub progress: i64,
+    /// Units inside it; saves from before garrisons have none.
+    #[serde(default)]
+    pub garrisoned: Vec<UnitSave>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +61,7 @@ pub enum TaskSave {
     Deliver { site: u32, dropsite: u32 },
     Attack { target: u32 },
     Build { site: u32 },
+    Garrison { building: u32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

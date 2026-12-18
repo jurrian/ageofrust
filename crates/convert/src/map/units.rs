@@ -190,6 +190,7 @@ pub fn convert_units(dat: &Dat, names: &mut Names<'_>, report: &mut Report) -> U
             types[b].trains.push(name);
         }
     }
+    garrisons(dat, &ids, &name_of, &index, &mut types);
     let classes = ids
         .iter()
         .map(|&id| {
@@ -207,6 +208,82 @@ pub fn convert_units(dat: &Dat, names: &mut Names<'_>, report: &mut Report) -> U
         types,
         names: name_of,
         classes,
+    }
+}
+
+/// Whether units of a creatable type may garrison at all.
+///
+/// DE's creatable types, seen in its data: 0 villagers, 1 cavalry, 2 infantry,
+/// 3 archers, 4 gunpowder infantry, 5 siege and monks. Siege and monks are
+/// kept out. A building's own garrison type is **not** used to tell the other
+/// kinds apart: which bit means which kind is unknown, and a guess turned
+/// archers away from the town centre, where DE's help text says ranged
+/// soldiers and villagers garrison. So every kind that has a garrison task for
+/// the building gets in; whether DE lets cavalry into towers is unchecked.
+fn may_garrison(creatable_type: u8) -> bool {
+    creatable_type <= 4
+}
+
+/// What a building holds, from the `.dat` as DE's data lays it out: a
+/// building with room and a garrison type holds the trainable units that have
+/// a garrison task naming its class (or itself) and whose kind its garrison
+/// Buildings with room and a garrison type hold the trainable units that have
+/// a garrison task for them (see [`may_garrison`]). Buildings with a garrison
+/// type of 0 hold nothing.
+fn garrisons(
+    dat: &Dat,
+    ids: &[usize],
+    name_of: &BTreeMap<usize, String>,
+    index: &BTreeMap<usize, usize>,
+    types: &mut [UnitType],
+) {
+    /// Garrison task of the unit's task list.
+    const GARRISON_TASK: i16 = 3;
+    /// DE's class of towers, which a task for buildings also covers.
+    const TOWER_CLASS: i16 = 52;
+    const BUILDING_CLASS: i16 = 3;
+    for &building in ids {
+        let Some(b) = source(dat, building) else {
+            continue;
+        };
+        let Some(part) = b.building.as_ref() else {
+            continue;
+        };
+        let capacity = b.object.head.garrison_capacity;
+        if capacity <= 0 || part.garrison_type <= 0 {
+            continue;
+        }
+        let class = b.object.head.unit_class;
+        let mut accepts = Vec::new();
+        for &unit in ids {
+            let Some(creatable) = source(dat, unit).and_then(|u| u.creatable.as_ref()) else {
+                continue;
+            };
+            let enters = dat
+                .unit_tasks
+                .get(unit)
+                .and_then(Option::as_ref)
+                .is_some_and(|tasks| {
+                    tasks.iter().any(|t| {
+                        t.kind == GARRISON_TASK
+                            && (t.class_id == class
+                                || (t.class_id == BUILDING_CLASS && class == TOWER_CLASS)
+                                || usize::try_from(t.unit_id).is_ok_and(|u| u == building))
+                    })
+                });
+            if enters && may_garrison(creatable.tail.creatable_type) {
+                accepts.push(name_of[&unit].clone());
+            }
+        }
+        accepts.sort();
+        if let Some(&i) = index.get(&building) {
+            types[i].garrison = Some(oar_data::Garrison {
+                capacity: u8::try_from(capacity).unwrap_or(u8::MAX),
+                accepts,
+                heal: fixed(part.garrison_heal_rate).max(Fixed::ZERO),
+                accepts_ids: Vec::new(),
+            });
+        }
     }
 }
 
@@ -382,6 +459,7 @@ fn unit_type(unit: &Unit, name: String, report: &mut Report) -> UnitType {
         requires_ids: Vec::new(),
         train_ids: Vec::new(),
         build_ids: Vec::new(),
+        garrison: None,
     }
 }
 
@@ -432,6 +510,92 @@ mod tests {
                 "villager"
             ]
         );
+    }
+
+    /// The sample file with a town centre that holds five units, and garrison
+    /// tasks for the villager and the militia, but not the archer.
+    fn garrison_dat(garrison_type: i8) -> crate::dat::Dat {
+        use crate::dat::units::{BuildingPart, UnitCommand};
+        let mut dat = sample::dat();
+        for civ in &mut dat.civs {
+            let kind = |civ: &mut crate::dat::units::Civ, id: usize, creatable_type: u8| {
+                if let Some(Some(u)) = civ.units.get_mut(id)
+                    && let Some(c) = u.creatable.as_mut()
+                {
+                    c.tail.creatable_type = creatable_type;
+                }
+            };
+            kind(civ, sample::VILLAGER, 0);
+            kind(civ, sample::MILITIA, 2);
+            kind(civ, sample::ARCHER, 3);
+            if let Some(Some(tc)) = civ.units.get_mut(sample::TOWN_CENTER) {
+                tc.object.head.garrison_capacity = 5;
+                tc.object.head.unit_class = 3;
+                tc.building = Some(BuildingPart {
+                    garrison_type,
+                    garrison_heal_rate: 0.1,
+                    ..Default::default()
+                });
+            }
+        }
+        dat.unit_tasks = vec![None; 900];
+        let enter = vec![UnitCommand {
+            kind: 3,
+            class_id: 3,
+            ..Default::default()
+        }];
+        dat.unit_tasks[sample::VILLAGER] = Some(enter.clone());
+        dat.unit_tasks[sample::MILITIA] = Some(enter);
+        dat
+    }
+
+    fn garrison_types(dat: &crate::dat::Dat) -> Vec<UnitType> {
+        let strings = sample::strings();
+        convert_units(dat, &mut Names::new(&strings), &mut Report::default()).types
+    }
+
+    #[test]
+    fn a_building_holds_the_units_that_have_a_garrison_task_for_it() {
+        let types = garrison_types(&garrison_dat(0x0B));
+        let g = get(&types, "town_center")
+            .garrison
+            .as_ref()
+            .expect("a garrison");
+        assert_eq!(g.capacity, 5);
+        assert_eq!(
+            g.accepts,
+            vec!["militia", "villager"],
+            "not the archer: no task"
+        );
+        assert!(approx(g.heal, 0.1));
+        assert!(get(&types, "villager").garrison.is_none());
+    }
+
+    #[test]
+    fn archers_get_in_when_they_have_a_garrison_task() {
+        // DE's help text: ranged soldiers garrison in the town centre.
+        let mut dat = garrison_dat(0x0B);
+        let enter = dat.unit_tasks[sample::VILLAGER].clone();
+        dat.unit_tasks[sample::ARCHER] = enter;
+        let types = garrison_types(&dat);
+        let g = get(&types, "town_center").garrison.as_ref().unwrap();
+        assert_eq!(g.accepts, vec!["archer", "militia", "villager"]);
+    }
+
+    #[test]
+    fn siege_and_monks_are_never_let_in() {
+        use super::may_garrison;
+        assert!(!may_garrison(5), "siege and monks");
+        assert!(!may_garrison(9), "unknown types stay out");
+        for kind in 0..=4 {
+            assert!(may_garrison(kind), "type {kind}");
+        }
+    }
+
+    #[test]
+    fn a_building_without_a_garrison_type_holds_nothing() {
+        let types = garrison_types(&garrison_dat(0));
+        assert!(get(&types, "town_center").garrison.is_none());
     }
 
     #[test]
