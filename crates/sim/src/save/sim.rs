@@ -185,7 +185,12 @@ impl Sim {
             players.push(state);
         }
 
-        let on_map = |p: [i64; 2]| sim_map.get(from_raw2(p).tile()).is_some();
+        // Bound the raw values first: `Phys2::tile` panics beyond i32.
+        let on_map = |p: [i64; 2]| {
+            let inside =
+                |raw: i64, size: u16| (0..i64::from(size)).contains(&(raw >> Fixed::FRAC_BITS));
+            inside(p[0], sim_map.width()) && inside(p[1], sim_map.height())
+        };
         let known = |id: u32| id < save.next_id;
         let mut units: Vec<Unit> = Vec::with_capacity(save.units.len());
         let mut last: Option<u32> = None;
@@ -498,7 +503,7 @@ mod tests {
     #[test]
     fn invalid_files_are_errors() {
         let base = sim().to_save();
-        let cases: [Case; 14] = [
+        let cases: [Case; 18] = [
             ("defeated length", |s| {
                 s.defeated.pop();
             }),
@@ -519,6 +524,10 @@ mod tests {
             ("tile index", |s| s.map.tiles[0] = 99),
             ("owner", |s| s.units[1].owner = Some(2)),
             ("position", |s| s.units[1].pos = [-1, 0]),
+            ("position max", |s| s.units[1].pos = [i64::MAX, 0]),
+            ("position min", |s| s.units[1].pos = [0, i64::MIN]),
+            ("path max", |s| s.units[1].path = vec![[i64::MAX, i64::MAX]]),
+            ("path min", |s| s.units[1].path = vec![[i64::MIN, 0]]),
             ("hp", |s| s.units[1].hp = 0),
             ("duplicate id", |s| s.units[2].id = 1),
             ("next_id", |s| s.next_id = 4),
