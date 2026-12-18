@@ -8,6 +8,7 @@ mod menu;
 mod minimap;
 mod net;
 mod sandbox;
+mod sprites;
 mod start;
 mod view;
 
@@ -19,7 +20,9 @@ use bevy::prelude::*;
 use oar_core::Phys2;
 use oar_data::{GameData, ResourceKind, UnitTypeId};
 use oar_net::{ClientLobby, DesyncReport, HostLobby, NetError, write_report};
-use oar_sim::{Command, CommandPayload, GameSetup, PlayerId, Sim, TICKS_PER_SECOND, Unit, UnitId};
+use oar_sim::{
+    Command, CommandPayload, GameSetup, PlayerId, Sim, TICKS_PER_SECOND, Task, Unit, UnitId,
+};
 
 use crate::fog::{Fog, TileFog};
 use crate::net::{Mode, Net};
@@ -61,6 +64,7 @@ fn main() -> AppExit {
         mode: options.mode.clone().unwrap_or(Mode::Offline),
         name: options.name.clone(),
     })
+    .init_resource::<sprites::SheetCache>()
     .add_systems(Startup, spawn_camera)
     .add_systems(Update, present_by_focus);
     let initial = if options.mode.is_some() {
@@ -105,6 +109,7 @@ fn add_game_systems(app: &mut App) {
             draw_fog,
             sync_views,
             draw_units,
+            animate_sprites,
             draw_selection,
             draw_health,
             minimap::draw,
@@ -669,6 +674,7 @@ fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>) {
 fn sync_views(
     mut commands: Commands,
     game: Res<Game>,
+    content: Res<content::Content>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
     mut views: Query<(&mut UnitView, &mut MeshMaterial2d<ColorMaterial>)>,
@@ -686,6 +692,20 @@ fn sync_views(
     }
     for unit in sim.units().iter().filter(|u| !drawn.contains(&u.id)) {
         let unit_type = sim.type_of(unit);
+        let graphics = content
+            .sprites
+            .as_ref()
+            .and_then(|s| s.manifest.units.get(&unit_type.name));
+        if graphics.is_some_and(|g| g.idle.is_some()) {
+            commands.spawn((
+                UnitView(unit.id, unit.is_complete()),
+                Sprited::default(),
+                DespawnOnExit(AppState::Playing),
+                Transform::from_translation(Vec3::new(0.0, 0.0, -10.0)),
+                Visibility::default(),
+            ));
+            continue;
+        }
         let shape = match unit_type.footprint {
             Some(size) => {
                 // Slightly smaller than the footprint, so neighbouring trees stay distinguishable.
@@ -734,6 +754,118 @@ fn draw_units(
         let p = from.lerp(to, alpha) + footprint_offset(&game.sim, unit);
         // Lower on screen is closer to the viewer.
         transform.translation = p.extend(1.0 - p.y * 1e-5);
+    }
+}
+
+/// A unit drawn with its sprites: its facing and its part entities.
+#[derive(Component, Default)]
+struct Sprited {
+    facing: Option<f32>,
+    parts: Vec<Entity>,
+}
+
+/// Picks each sprited unit's animation, angle and frame, and draws its parts.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes its parameters as system params"
+)]
+fn animate_sprites(
+    mut commands: Commands,
+    game: Res<Game>,
+    content: Res<content::Content>,
+    time: Res<Time>,
+    mut cache: ResMut<sprites::SheetCache>,
+    mut images: ResMut<Assets<Image>>,
+    mut units: Query<(Entity, &UnitView, &mut Sprited)>,
+    mut part_sprites: Query<(&mut Sprite, &mut Transform), Without<UnitView>>,
+) {
+    let Some(sheets) = &content.sprites else {
+        return;
+    };
+    let sim = &game.sim;
+    for (entity, view, mut sprited) in &mut units {
+        let Some(unit) = sim.unit(view.0) else {
+            continue;
+        };
+        let Some(graphics) = sheets.manifest.units.get(&sim.type_of(unit).name) else {
+            continue;
+        };
+        let from = view::screen_of(game.previous.get(&unit.id).copied().unwrap_or(unit.pos));
+        let to = view::screen_of(unit.pos);
+        let moving = from.distance_squared(to) > 1e-6;
+        let target = match unit.task() {
+            Task::Gather { site } | Task::Build { site } | Task::Deliver { site, .. } => Some(site),
+            Task::Attack { target } => Some(target),
+            Task::Idle | Task::Move => None,
+        };
+        let working = matches!(
+            unit.task(),
+            Task::Gather { .. } | Task::Build { .. } | Task::Attack { .. }
+        );
+        if moving {
+            sprited.facing = Some((to - from).to_angle());
+        } else if let Some(target) = target.and_then(|t| sim.unit(t)) {
+            let d = view::screen_of(target.pos) - to;
+            if d.length_squared() > 1e-6 {
+                sprited.facing = Some(d.to_angle());
+            }
+        }
+        let role = sprites::role(moving, working);
+        let layers = sprites::parts(&sheets.manifest, graphics, role);
+        let player = unit.owner.map_or(0, |p| usize::from(p.0));
+        // Each unit's animation starts at its own phase.
+        let elapsed = time.elapsed_secs() + (unit.id.0 % 97) as f32 * 0.37;
+        let alpha = if unit.is_complete() { 1.0 } else { 0.5 };
+        while sprited.parts.len() < layers.len() {
+            let part = commands
+                .spawn((
+                    Sprite::default(),
+                    Transform::default(),
+                    Visibility::Hidden,
+                    ChildOf(entity),
+                ))
+                .id();
+            sprited.parts.push(part);
+        }
+        for (i, &part) in sprited.parts.iter().enumerate() {
+            let Ok((mut sprite, mut transform)) = part_sprites.get_mut(part) else {
+                continue;
+            };
+            let shown = layers.get(i).and_then(|(name, dx, dy)| {
+                let graphic = sheets.manifest.graphics.get(name)?;
+                let angle = sprited.facing.map_or(graphic.angles / 4, |a| {
+                    let v = Vec2::from_angle(a);
+                    sprites::facing(v.x, v.y, graphic.angles)
+                });
+                let frame = graphic
+                    .frames
+                    .get(sprites::frame_index(graphic, angle, elapsed))?;
+                if frame.w == 0 || frame.h == 0 {
+                    return None;
+                }
+                let image = cache.get(&sheets.dir, name, player, &mut images)?;
+                Some((image, *frame, *dx, *dy))
+            });
+            match shown {
+                Some((image, frame, dx, dy)) => {
+                    sprite.image = image;
+                    sprite.rect = Some(Rect::new(
+                        frame.x as f32,
+                        frame.y as f32,
+                        (frame.x + frame.w) as f32,
+                        (frame.y + frame.h) as f32,
+                    ));
+                    sprite.color = Color::WHITE.with_alpha(alpha);
+                    let offset = sprites::frame_offset(&frame, dx, dy);
+                    // Later parts in front; parts stay within the unit's depth slot.
+                    transform.translation = offset.extend(i as f32 * 1e-7);
+                    commands.entity(part).insert(Visibility::Inherited);
+                }
+                None => {
+                    commands.entity(part).insert(Visibility::Hidden);
+                }
+            }
+        }
     }
 }
 

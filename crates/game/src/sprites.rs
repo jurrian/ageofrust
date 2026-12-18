@@ -1,0 +1,312 @@
+//! Drawing converted sprites: frames, facing, player colour and building
+//! parts. Shared by the game and the viewer.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use bevy::asset::RenderAssetUsages;
+use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
+use bevy::prelude::*;
+use oar_data::{SpriteGraphic, SpriteManifest, UnitGraphics};
+
+/// Player colours 1 to 8, as sprites show them.
+pub const PLAYER_RGB: [[u8; 3]; 8] = [
+    [45, 98, 255],
+    [237, 28, 36],
+    [0, 186, 0],
+    [255, 222, 0],
+    [0, 222, 222],
+    [200, 50, 230],
+    [140, 140, 140],
+    [255, 130, 20],
+];
+
+/// What a unit is shown doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Idle,
+    Walk,
+    /// Attacking, gathering or building: the attack animation.
+    Work,
+}
+
+/// The role of a unit that is moving and/or busy with a target.
+pub fn role(moving: bool, working: bool) -> Role {
+    match (moving, working) {
+        (true, _) => Role::Walk,
+        (false, true) => Role::Work,
+        (false, false) => Role::Idle,
+    }
+}
+
+/// The graphic a unit shows in `role`, falling back to idle.
+pub fn graphic_for(unit: &UnitGraphics, role: Role) -> Option<&String> {
+    let wanted = match role {
+        Role::Idle => &unit.idle,
+        Role::Walk => &unit.walk,
+        Role::Work => &unit.attack,
+    };
+    wanted.as_ref().or(unit.idle.as_ref())
+}
+
+/// The angle index facing screen direction (`dx`, `dy`), y up: angles run
+/// clockwise on screen from east.
+pub fn facing(dx: f32, dy: f32, angles: u16) -> u16 {
+    let angles = angles.max(1);
+    let degrees = (-dy).atan2(dx).to_degrees().rem_euclid(360.0);
+    let step = 360.0 / f32::from(angles);
+    ((degrees / step).round() as u16) % angles
+}
+
+/// The frame of `graphic` to show at `angle` after `elapsed` seconds.
+pub fn frame_index(graphic: &SpriteGraphic, angle: u16, elapsed: f32) -> usize {
+    let per_angle = usize::from(graphic.frames_per_angle.max(1));
+    let frame_time = graphic.frame_time.to_f32();
+    let frame = if frame_time > 0.0 {
+        (elapsed / frame_time) as usize % per_angle
+    } else {
+        0
+    };
+    usize::from(angle % graphic.angles.max(1)) * per_angle + frame
+}
+
+/// Colours the masked pixels of `rgba` in `color`, keeping their shading.
+pub fn tint(rgba: &[u8], mask: &[u8], color: [u8; 3]) -> Vec<u8> {
+    let mut out = rgba.to_vec();
+    for (px, &m) in out.chunks_exact_mut(4).zip(mask) {
+        if m == 0 {
+            continue;
+        }
+        let a = f32::from(m) / 255.0;
+        let luma = (0.299 * f32::from(px[0]) + 0.587 * f32::from(px[1]) + 0.114 * f32::from(px[2]))
+            / 255.0;
+        let shade = (luma * 1.8).min(1.2);
+        for c in 0..3 {
+            let target = (f32::from(color[c]) * shade).min(255.0);
+            px[c] = (f32::from(px[c]) * (1.0 - a) + target * a).round() as u8;
+        }
+    }
+    out
+}
+
+/// The graphics to draw for a unit in `role`, with pixel offsets: its
+/// graphic, its annexes when idle, and their deltas. A delta naming its own
+/// graphic replaces that graphic's unshifted drawing.
+pub fn parts(
+    manifest: &SpriteManifest,
+    unit: &UnitGraphics,
+    role: Role,
+) -> Vec<(String, i32, i32)> {
+    let Some(main) = graphic_for(unit, role) else {
+        return Vec::new();
+    };
+    let mut bases = vec![(main.clone(), 0, 0)];
+    if role == Role::Idle {
+        bases.extend(
+            unit.annexes
+                .iter()
+                .map(|a| (a.graphic.clone(), a.offset_x, a.offset_y)),
+        );
+    }
+    let mut layers = Vec::new();
+    for (name, bx, by) in bases {
+        let deltas = manifest
+            .graphics
+            .get(&name)
+            .map(|g| g.deltas.as_slice())
+            .unwrap_or_default();
+        if !deltas.iter().any(|d| d.graphic == name) {
+            layers.push((name.clone(), bx, by));
+        }
+        layers.extend(
+            deltas
+                .iter()
+                .map(|d| (d.graphic.clone(), bx + d.offset_x, by + d.offset_y)),
+        );
+    }
+    layers
+}
+
+fn load_png(path: &Path) -> Option<Image> {
+    let bytes = std::fs::read(path).ok()?;
+    Image::from_buffer(
+        &bytes,
+        ImageType::Extension("png"),
+        CompressedImageFormats::NONE,
+        true,
+        ImageSampler::nearest(),
+        RenderAssetUsages::default(),
+    )
+    .ok()
+}
+
+/// A sheet as loaded, with its player colour mask.
+type BaseSheet = (Image, Option<Vec<u8>>);
+
+/// Sheets loaded from disk once and tinted once per player.
+#[derive(Resource, Default)]
+pub struct SheetCache {
+    base: BTreeMap<String, Option<BaseSheet>>,
+    tinted: BTreeMap<(String, usize), Option<Handle<Image>>>,
+}
+
+impl SheetCache {
+    /// Sheet `name` from `dir` in `player`'s colour.
+    pub fn get(
+        &mut self,
+        dir: &Path,
+        name: &str,
+        player: usize,
+        images: &mut Assets<Image>,
+    ) -> Option<Handle<Image>> {
+        if let Some(handle) = self.tinted.get(&(name.to_string(), player)) {
+            return handle.clone();
+        }
+        let base = self.base.entry(name.to_string()).or_insert_with(|| {
+            let image = load_png(&dir.join(format!("{name}.png")))?;
+            let len = image.data.as_ref().map_or(0, Vec::len);
+            // Bevy expands greyscale images to RGBA: keep one channel.
+            let mask = load_png(&dir.join(format!("{name}_mask.png")))
+                .and_then(|m| m.data)
+                .map(|m| {
+                    if m.len() == len {
+                        m.chunks_exact(4).map(|p| p[0]).collect()
+                    } else {
+                        m
+                    }
+                });
+            Some((image, mask))
+        });
+        let handle = base.as_ref().map(|(image, mask)| {
+            let mut image = image.clone();
+            if let (Some(mask), Some(data)) = (mask, &image.data) {
+                image.data = Some(tint(data, mask, PLAYER_RGB[player % PLAYER_RGB.len()]));
+            }
+            images.add(image)
+        });
+        self.tinted
+            .insert((name.to_string(), player), handle.clone());
+        handle
+    }
+}
+
+/// Where a frame's sprite goes so that its anchor sits at the origin,
+/// shifted by a part's offset; y is up.
+pub fn frame_offset(frame: &oar_data::SpriteFrame, dx: i32, dy: i32) -> Vec2 {
+    Vec2::new(
+        frame.w as f32 / 2.0 - frame.anchor_x as f32 + dx as f32,
+        frame.anchor_y as f32 - frame.h as f32 / 2.0 - dy as f32,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use oar_core::Fixed;
+    use oar_data::{SpriteDelta, SpriteFrame, SpriteGraphic, SpriteManifest, UnitGraphics};
+
+    use super::{Role, facing, frame_index, parts, role, tint};
+
+    fn graphic(
+        angles: u16,
+        per_angle: u16,
+        frame_time: Fixed,
+        deltas: Vec<SpriteDelta>,
+    ) -> SpriteGraphic {
+        SpriteGraphic {
+            angles,
+            frames_per_angle: per_angle,
+            frame_time,
+            frames: vec![SpriteFrame::default(); usize::from(angles * per_angle)],
+            deltas,
+            mask: false,
+            sheet_width: 0,
+            sheet_height: 0,
+        }
+    }
+
+    #[test]
+    fn frames_advance_with_time_within_the_angle() {
+        let g = graphic(16, 10, Fixed::from_ratio(1, 10), Vec::new());
+        assert_eq!(frame_index(&g, 0, 0.0), 0);
+        assert_eq!(frame_index(&g, 0, 0.35), 3);
+        assert_eq!(frame_index(&g, 2, 0.35), 23);
+        assert_eq!(frame_index(&g, 2, 1.05), 20, "loops");
+        assert_eq!(frame_index(&g, 17, 0.0), 10, "angles wrap");
+        assert_eq!(
+            frame_index(&graphic(1, 1, Fixed::ZERO, Vec::new()), 3, 5.0),
+            0
+        );
+    }
+
+    #[test]
+    fn facing_runs_clockwise_on_screen_from_east() {
+        assert_eq!(facing(1.0, 0.0, 16), 0, "right");
+        assert_eq!(facing(0.0, -1.0, 16), 4, "towards the viewer (down)");
+        assert_eq!(facing(-1.0, 0.0, 16), 8, "left");
+        assert_eq!(facing(0.0, 1.0, 16), 12, "away (up)");
+        assert_eq!(facing(1.0, -1.0, 16), 2, "down-right");
+        assert_eq!(facing(1.0, 0.0, 8), 0);
+        assert_eq!(facing(0.0, 1.0, 8), 6);
+        assert_eq!(facing(1.0, 0.0, 1), 0);
+    }
+
+    #[test]
+    fn roles_follow_what_the_unit_does() {
+        assert_eq!(role(true, false), Role::Walk);
+        assert_eq!(role(true, true), Role::Walk, "moving wins");
+        assert_eq!(role(false, true), Role::Work);
+        assert_eq!(role(false, false), Role::Idle);
+    }
+
+    #[test]
+    fn tinting_changes_only_masked_pixels() {
+        let rgba = [200, 200, 200, 255, 200, 200, 200, 255];
+        let out = tint(&rgba, &[0, 255], [255, 0, 0]);
+        assert_eq!(&out[..4], &rgba[..4]);
+        assert!(out[4] > 200 && out[5] < 50 && out[6] < 50, "{out:?}");
+    }
+
+    #[test]
+    fn buildings_draw_their_annexes_and_shifted_parts() {
+        let mut manifest = SpriteManifest::default();
+        let delta = |graphic: &str, x, y| SpriteDelta {
+            graphic: graphic.into(),
+            offset_x: x,
+            offset_y: y,
+        };
+        manifest.graphics.insert(
+            "back".into(),
+            graphic(1, 1, Fixed::ZERO, vec![delta("back", 0, 0)]),
+        );
+        manifest.graphics.insert(
+            "front".into(),
+            graphic(
+                1,
+                1,
+                Fixed::ZERO,
+                vec![delta("front", 0, -48), delta("flag", 0, 50)],
+            ),
+        );
+        manifest
+            .graphics
+            .insert("flag".into(), graphic(1, 1, Fixed::ZERO, Vec::new()));
+        let unit = UnitGraphics {
+            idle: Some("back".into()),
+            annexes: vec![delta("front", 0, 48)],
+            ..Default::default()
+        };
+        assert_eq!(
+            parts(&manifest, &unit, Role::Idle),
+            vec![
+                ("back".to_string(), 0, 0),
+                ("front".to_string(), 0, 0),
+                ("flag".to_string(), 0, 98)
+            ]
+        );
+        assert_eq!(
+            parts(&manifest, &unit, Role::Walk),
+            vec![("back".to_string(), 0, 0)],
+            "annexes only when idle"
+        );
+    }
+}
