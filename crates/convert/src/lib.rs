@@ -12,4 +12,5 @@ pub mod sld;
 pub mod sounds;
 pub mod sprites;
 pub mod strings;
+pub mod ui;
 pub mod wwise;

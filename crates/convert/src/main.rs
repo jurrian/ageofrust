@@ -134,6 +134,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 started.elapsed()
             );
         }
+        let copied = oar_convert::ui::export(&game_path, &out.join("ui"), &mut report)?;
+        println!("copied {copied} interface textures");
         std::fs::write(out.join("report.txt"), report.to_string()).map_err(|e| e.to_string())?;
         print!("left out or changed:\n{report}");
         return Ok(());
