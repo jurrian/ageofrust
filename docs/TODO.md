@@ -37,7 +37,7 @@ Things the user asked for that are not done yet. Remove an item when it is done.
 
 Read from the player resource slots of `empires2_x2_p1.dat` (slot `i` is named by string `15000 + i`; the table and how to dump it are in `docs/de-hidden-sources.md`). They are DE's own start values, so unlike the "measure on DE" items they can be used as they are. The sim has none of these mechanics yet. Each item needs the mechanic, the number from the data, and a check that the way the number is applied (for example whether 0.3 is a fee on what is sent or on what arrives) matches DE; where the data does not say that, measure it on DE.
 
-- Export the civ resource array: the converter parses `Civ.resources` (`crates/convert/src/dat/units.rs`) and drops it. Add the slots below to `oar_data::Civ` (by name, since saves refer to data by name: see Savegames in CLAUDE.md), so each civ carries its own value (some differ by civ).
+- The civ resource slots are exported (`oar_data::Civ::resources`, by DE's own name, and `Civ::starting_scout`); nothing reads them yet. The first mechanic that does must raise `DATA_FORMAT`, so old converted data without them is converted again.
 - Tribute: Tribute Inefficiency 0.3 (slot 46). Needs the tribute command and the market requirement (help text: "You need a Market to pay tribute").
 - Market: Trade Vig Rate 0.3 (slot 78), Wood Trade Ratio 0.5 and 0.25 for 6 civs (slot 503). Techs lower the fee through effects on the same slot (Guilds to 15 %, Grand Trunk Road to 10 %).
 - Relics: Relic Gold Production Rate 30 (slot 191; assumed per minute, to check): a relic garrisoned in a monastery gives gold.

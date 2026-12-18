@@ -1,13 +1,15 @@
 //! Civilisations: what each cannot use, and its bonuses.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+use oar_core::Fixed;
 
 use oar_data::{Civ, Effect};
 
 use crate::dat::Dat;
 use crate::map::Report;
 use crate::map::techs::{Techs, effect};
-use crate::map::units::Units;
+use crate::map::units::{Units, fixed};
 use crate::strings::snake_case;
 
 /// Effect type that disables technology d.
@@ -16,6 +18,33 @@ const DISABLE_TECH: u8 = 102;
 const UNIT_ENABLED: u8 = 2;
 /// The Dark Age technology, which every player has.
 const DARK_AGE: i16 = 104;
+
+/// DE's player resource slots kept, with DE's own name for each (string
+/// `15000 + slot`, in snake case). Only slots whose meaning is known; the
+/// others (raiding productivity, building housing rate, tax gather rate,
+/// salvage decay rate...) wait until it is.
+const RESOURCE_SLOTS: &[(usize, &str)] = &[
+    (36, "farm_food_amount"),
+    (46, "tribute_inefficiency"),
+    (78, "trade_vig_rate"),
+    (84, "starting_villagers"),
+    (88, "fish_trap_food_amount"),
+    (182, "convert_building_chance"),
+    (191, "relic_gold_production_rate"),
+    (270, "unit_repair_cost"),
+    (271, "building_repair_cost"),
+    (279, "military_can_convert"),
+    (280, "military_convert_range"),
+    (281, "military_convert_chance"),
+    (282, "military_convert_recharge"),
+    (288, "pasture_food_amount"),
+    (289, "pasture_animal_count"),
+    (290, "pasture_herder_count"),
+    (503, "wood_trade_ratio"),
+];
+
+/// The slot that holds the unit id of the scout a player starts with.
+const STARTING_SCOUT: usize = 263;
 
 /// The names every civilisation but Gaia gets, in file order.
 pub fn civ_names(dat: &Dat) -> Vec<String> {
@@ -84,15 +113,44 @@ pub fn convert_civs(dat: &Dat, units: &Units, techs: &Techs, report: &mut Report
                     report,
                 ));
             }
+            let (resources, starting_scout) = resources(&civ.resources, units, report);
             Civ {
                 name,
                 bonuses,
                 disabled,
                 disabled_techs: Vec::new(),
                 disabled_units: Vec::new(),
+                resources,
+                starting_scout,
             }
         })
         .collect()
+}
+
+/// A civilisation's known resource slots, and its starting scout's name.
+fn resources(
+    slots: &[f32],
+    units: &Units,
+    report: &mut Report,
+) -> (BTreeMap<String, Fixed>, Option<String>) {
+    let kept = RESOURCE_SLOTS
+        .iter()
+        .filter_map(|&(slot, name)| {
+            let value = *slots.get(slot)?;
+            Some((name.to_string(), fixed(value)))
+        })
+        .collect();
+    let scout = slots
+        .get(STARTING_SCOUT)
+        .and_then(|&id| usize::try_from(id as i64).ok())
+        .and_then(|id| {
+            let name = units.names.get(&id).cloned();
+            if name.is_none() {
+                report.note("starting scout not converted: left out");
+            }
+            name
+        });
+    (kept, scout)
 }
 
 fn mapped(dat: &Dat, bundle: i16, units: &Units, report: &mut Report) -> Vec<Effect> {
@@ -158,8 +216,34 @@ mod tests {
     use crate::map::Report;
     use crate::map::sample;
     use crate::map::techs::convert_techs;
-    use crate::map::units::convert_units;
+    use crate::map::units::{convert_units, fixed};
     use crate::strings::Names;
+
+    #[test]
+    fn known_resource_slots_and_the_starting_scout_are_kept() {
+        let mut dat = sample::dat();
+        let mut slots = vec![0.0; 600];
+        slots[78] = 0.3; // trade vig rate
+        slots[191] = 30.0; // relic gold
+        slots[213] = 50.0; // raiding productivity: meaning unknown, left out
+        slots[263] = sample::MILITIA as f32; // starting scout
+        dat.civs[1].resources = slots;
+        let strings = sample::strings();
+        let mut report = Report::default();
+        let mut names = Names::new(&strings);
+        let mut units = convert_units(&dat, &mut names, &mut report);
+        let techs = convert_techs(&dat, &mut names, &mut units, &mut report);
+        let british = convert_civs(&dat, &units, &techs, &mut report).remove(0);
+        assert_eq!(british.resource("trade_vig_rate"), Some(fixed(0.3)));
+        assert_eq!(
+            british.resource("relic_gold_production_rate"),
+            Some(Fixed::from_int(30))
+        );
+        assert_eq!(british.resource("farm_food_amount"), Some(Fixed::ZERO));
+        assert!(!british.resources.contains_key("raiding_productivity"));
+        assert_eq!(british.resources.len(), 17, "every known slot, none other");
+        assert_eq!(british.starting_scout.as_deref(), Some("militia"));
+    }
 
     #[test]
     fn civilisations_disable_and_gain_bonuses() {

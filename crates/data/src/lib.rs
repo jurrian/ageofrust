@@ -521,6 +521,14 @@ impl GameData {
 
         let mut civ_ids = Vec::with_capacity(self.civs.len());
         for c in &self.civs {
+            if let Some(scout) = &c.starting_scout
+                && self.unit_type_id(scout).is_none()
+            {
+                return Err(invalid(
+                    &c.name,
+                    format!("unknown starting scout {scout:?}"),
+                ));
+            }
             let bonuses = c
                 .bonuses
                 .iter()
@@ -910,6 +918,14 @@ impl GameData {
                 .map(|u| u.0)
                 .collect::<Vec<u16>>()
                 .hash_state(&mut h);
+            // Only when present, so data without them keeps its checksum.
+            for (name, value) in &c.resources {
+                hash_str(name, &mut h);
+                value.hash_state(&mut h);
+            }
+            if let Some(scout) = &c.starting_scout {
+                hash_str(scout, &mut h);
+            }
         }
         (self.techs.len() as u64).hash_state(&mut h);
         for t in &self.techs {
@@ -1257,6 +1273,35 @@ mod tests {
         assert!(
             matches!(at("barracks", "0.0"), Err(DataError::Invalid { name, .. }) if name == "militia"),
             "a time that is not positive"
+        );
+    }
+
+    #[test]
+    fn a_civ_carries_its_resource_slots_and_a_known_starting_scout() {
+        let with = |extra: &str| {
+            let text = SANDBOX.replace(
+                "(name: \"generic\"),",
+                &format!("(name: \"generic\", {extra}),"),
+            );
+            assert_ne!(text, SANDBOX, "the generic civ line is as expected");
+            GameData::from_ron(&text)
+        };
+        let data = with("resources: {\"trade_vig_rate\": 0.5}, starting_scout: \"scout\"").unwrap();
+        let generic = &data.civs[0];
+        assert_eq!(
+            generic.resource("trade_vig_rate"),
+            Some(Fixed::from_ratio(1, 2))
+        );
+        assert_eq!(generic.resource("tribute_inefficiency"), None);
+        assert_eq!(generic.starting_scout.as_deref(), Some("scout"));
+        assert_ne!(
+            data.checksum(),
+            sandbox().checksum(),
+            "the slots are part of the data"
+        );
+        assert!(
+            matches!(with("starting_scout: \"dragon\""), Err(DataError::Invalid { name, .. }) if name == "generic"),
+            "an unknown starting scout"
         );
     }
 
