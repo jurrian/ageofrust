@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use oar_convert::reader::Reader;
-use oar_convert::{dat, game};
+use oar_convert::dat::{self, Dat};
+use oar_convert::game;
 
 const USAGE: &str = "usage: oar-convert info [--game PATH]";
 
@@ -41,12 +41,30 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let packed =
         std::fs::read(&dat_path).map_err(|e| format!("cannot read {}: {e}", dat_path.display()))?;
     let bytes = dat::inflate(&packed)?;
-    let mut reader = Reader::new(&bytes);
-    let version = reader
-        .fixed_string(8, "version")
-        .map_err(|e| e.to_string())?;
-    dat::check_version(&version)?;
+    let dat = Dat::read(&bytes).map_err(|e| e.to_string())?;
+    let units: usize = dat
+        .civs
+        .iter()
+        .map(|c| c.units.iter().flatten().count())
+        .sum();
     println!("game: {}", game_path.display());
-    println!("version: {version} ({} bytes)", bytes.len());
+    println!("version: {} ({} bytes)", dat.version, bytes.len());
+    println!("civilisations: {}", dat.civs.len());
+    println!(
+        "unit types: {} ({units} across all civilisations)",
+        dat.unit_tasks.iter().flatten().count()
+    );
+    println!("technologies: {}", dat.techs.len());
+    println!("effect bundles: {}", dat.effect_bundles.len());
+    println!("graphics: {}", dat.graphics.iter().flatten().count());
+    println!("sounds: {}", dat.sounds.len());
+    println!(
+        "terrains: {}",
+        dat.terrain_block
+            .terrains
+            .iter()
+            .filter(|t| t.enabled != 0)
+            .count()
+    );
     Ok(())
 }
