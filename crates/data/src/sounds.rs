@@ -9,6 +9,27 @@ use serde::{Deserialize, Serialize};
 pub struct SoundManifest {
     /// By unit type name.
     pub units: BTreeMap<String, UnitSounds>,
+    /// Music by state: `menu`, `game`, `victory`, `defeat`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub music: BTreeMap<String, Vec<String>>,
+    /// Interface and game event sounds, by the game's event key (such as
+    /// `button_select`, `age_up` or `under_attack`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub events: BTreeMap<String, SoundSet>,
+    /// Ambient loops, by terrain name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub terrains: BTreeMap<String, Vec<String>>,
+    /// Sounds graphics make as they animate, by graphic name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub graphics: BTreeMap<String, Vec<GraphicSound>>,
+}
+
+/// A sound a graphic makes when its animation reaches `frame` (counted
+/// within one angle).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GraphicSound {
+    pub frame: u16,
+    pub files: SoundSet,
 }
 
 /// What a unit type plays, by occasion.
@@ -72,6 +93,13 @@ mod tests {
 
     fn files(names: &[&str]) -> Vec<String> {
         names.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn manifests_without_the_newer_sections_still_load() {
+        let m: super::SoundManifest = ron::from_str("(units: {})").unwrap();
+        assert!(m.music.is_empty() && m.events.is_empty());
+        assert!(m.terrains.is_empty() && m.graphics.is_empty());
     }
 
     #[test]

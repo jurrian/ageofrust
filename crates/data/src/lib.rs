@@ -13,7 +13,7 @@ mod sprites;
 mod tech;
 
 pub use civ::{Civ, CivId};
-pub use sounds::{SoundManifest, SoundSet, UnitSounds};
+pub use sounds::{GraphicSound, SoundManifest, SoundSet, UnitSounds};
 pub use sprites::{
     JobGraphics, SpriteDelta, SpriteFrame, SpriteGraphic, SpriteManifest, UnitGraphics,
 };
