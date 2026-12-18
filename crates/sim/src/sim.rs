@@ -416,7 +416,13 @@ impl Sim {
                     self.rejections.push(Rejected { player, reason });
                     return;
                 };
-                let kind = self.type_of(site).supply.map(|s| s.kind);
+                // Only Gaia's units and one's own finished ones, such as farms.
+                let allowed = site.owner.is_none_or(|o| o == player) && site.is_complete();
+                let kind = self
+                    .type_of(site)
+                    .supply
+                    .map(|s| s.kind)
+                    .filter(|_| allowed);
                 for &id in units {
                     let Some(i) = self.owned(player, id) else {
                         continue;

@@ -371,6 +371,76 @@ mod tests {
     }
 
     #[test]
+    fn only_gaia_or_own_finished_units_can_be_gathered() {
+        let mut data = GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap();
+        let house = data.unit_type_id("house").unwrap();
+        data.unit_types[usize::from(house.0)].supply = Some(oar_data::Supply {
+            kind: ResourceKind::Food,
+            amount: 175,
+        });
+        let p1 = PlayerId(1);
+        let setup = GameSetup {
+            seed: 3,
+            players: 2,
+            resources: [0, 500, 0, 0],
+            civs: vec![CivId(0); 2],
+            map: Map::new(16, 16, TerrainId(0)),
+            units: vec![
+                unit(Some(P0), VILLAGER, 3, 3),
+                unit(Some(P0), house, 5, 3),
+                unit(Some(p1), house, 5, 8),
+                unit(Some(P0), TOWN_CENTER, 10, 2),
+            ],
+        };
+        let mut sim = Sim::new(Arc::new(data), &setup).unwrap();
+        sim.step(&gather(&[0], 2)).unwrap();
+        assert_eq!(
+            sim.rejections(),
+            [Rejected {
+                player: P0,
+                reason: Rejection::CannotGather(UnitId(0))
+            }],
+            "an enemy's"
+        );
+        let build = Command {
+            tick: 1,
+            player: P0,
+            payload: CommandPayload::Build {
+                units: vec![UnitId(0)],
+                unit_type: house,
+                at: Tile::new(12, 12),
+            },
+        };
+        sim.step(&[build]).unwrap();
+        let foundation = sim
+            .units()
+            .iter()
+            .find(|u| !u.is_complete())
+            .expect("a foundation")
+            .id;
+        let mut order = gather(&[0], foundation.0);
+        order[0].tick = sim.tick();
+        sim.step(&order).unwrap();
+        assert_eq!(
+            sim.rejections(),
+            [Rejected {
+                player: P0,
+                reason: Rejection::CannotGather(UnitId(0))
+            }],
+            "unfinished"
+        );
+        let mut order = gather(&[0], 1);
+        order[0].tick = sim.tick();
+        sim.step(&order).unwrap();
+        assert!(sim.rejections().is_empty());
+        assert_eq!(
+            sim.unit(UnitId(0)).unwrap().task(),
+            Task::Gather { site: UnitId(1) },
+            "one's own"
+        );
+    }
+
+    #[test]
     fn invalid_gather_orders_are_skipped_and_reported() {
         let mut sim = sim_with(100, units());
         for (units, target, reason) in [
