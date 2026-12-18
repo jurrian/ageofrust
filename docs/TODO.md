@@ -28,4 +28,10 @@ Things the user asked for that are not done yet. Remove an item when it is done.
 
 - The lobby only compares `PROTOCOL_VERSION`. It should also refuse a player on a different game version (`major.minor.patch`), and show both versions in the error. Lockstep needs identical simulations, so a patch release can break compatibility too.
 - Converted data has no format number: after a schema change old data fails with a parse error. Add one (written by the converter, checked on load) so the game can say "reconvert" for the right reason.
-- Show the version in the start menu. `menu.rs` is being reworked in `m1k-de-interface`, so wait for that branch to merge.
+- Show the version in the start menu (the UI branch `m1k-de-interface` has merged, so `menu.rs` is free to change).
+
+## Left over from save and load
+
+- Save and load screens in the in-game menu: a list of slots (name, version, tick, time, incompatible ones marked) with save, overwrite, load and delete. The slot functions in `crates/game/src/saves.rs` (`list_slots`, `delete_slot`) wait for it.
+- The update button: save, rebuild the latest version, relaunch and load the save paused; later also for the other players in a multiplayer game.
+- Multiplayer saves: a lockstep game would have every player load the same snapshot at the same tick.

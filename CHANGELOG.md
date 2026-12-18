@@ -7,6 +7,13 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
+### Added
+
+- **Saved games:** a single-player game can be saved to a named slot with `--exit-at TICK --save NAME` and continued with `--load NAME`, paused. With `--exit-at` a loaded game runs on to that tick first. Save and load screens in the menu come later.
+- **Saves keep working across versions:** every save loads in all later versions of the same major version. A save from another major version is shown as incompatible, with both versions named; one from a newer format is refused with "update the game".
+
 ## [0.1.0] - 2026-12-18
 
 The first versioned release: everything built so far, as the baseline.
