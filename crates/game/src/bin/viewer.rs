@@ -73,6 +73,7 @@ struct Options {
     dir: PathBuf,
     unit: Option<String>,
     role: Option<String>,
+    angle: u16,
     screenshot: Option<PathBuf>,
 }
 
@@ -82,6 +83,7 @@ fn options() -> Result<Options, String> {
         dir: PathBuf::new(),
         unit: None,
         role: None,
+        angle: 4,
         screenshot: None,
     };
     let mut dir = None;
@@ -91,6 +93,7 @@ fn options() -> Result<Options, String> {
             "--data" => dir = Some(PathBuf::from(value()?)),
             "--unit" => o.unit = Some(value()?),
             "--role" => o.role = Some(value()?),
+            "--angle" => o.angle = value()?.parse().map_err(|_| "bad angle")?,
             "--screenshot" => o.screenshot = Some(PathBuf::from(value()?)),
             _ => return Err(format!("unknown option {arg:?}")),
         }
@@ -101,7 +104,7 @@ fn options() -> Result<Options, String> {
     Ok(o)
 }
 
-const USAGE: &str = "usage: oar-viewer [--data DIR] [--unit NAME] [--role idle|walk|attack|death] [--screenshot PATH.png]";
+const USAGE: &str = "usage: oar-viewer [--data DIR] [--unit NAME] [--role idle|walk|attack|death] [--angle N] [--screenshot PATH.png]";
 
 fn main() -> AppExit {
     let o = match options() {
@@ -160,7 +163,7 @@ fn main() -> AppExit {
             units,
             unit,
             role,
-            angle: 4,
+            angle: o.angle,
             player: 0,
             elapsed: 0.0,
             sheets: BTreeMap::new(),
