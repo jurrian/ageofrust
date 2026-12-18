@@ -314,6 +314,23 @@ impl Skin {
     }
 }
 
+/// DE's interface font from the converted data's `ui` folder, if it is there.
+pub fn interface_font(ui: &Path) -> Option<Font> {
+    let bytes = std::fs::read(ui.join("fonts/centrg_.ttf")).ok()?;
+    (!bytes.is_empty()).then(|| Font::from_bytes(bytes))
+}
+
+/// Makes DE's font the one all text uses, when the converted data has it.
+pub fn install_font(content: &crate::content::Content, fonts: &mut Assets<Font>) {
+    let crate::content::Origin::Converted(dir) = &content.origin else {
+        return;
+    };
+    if let Some(font) = interface_font(&dir.join("ui")) {
+        // The default font handle is what text uses unless it names another.
+        let _ = fonts.insert(AssetId::default(), font);
+    }
+}
+
 /// The skin of converted `content`, if it has interface art. It must exist
 /// before the first screen is built, so the app loads it as it is set up.
 pub fn for_content(content: &crate::content::Content, images: &mut Assets<Image>) -> Option<Skin> {
@@ -514,5 +531,20 @@ mod tests {
         assert_eq!(pixel(1, 2), 4, "middle left");
         assert_eq!(pixel(2, 3), 5, "centre");
         assert_eq!(pixel(5, 5), 9, "bottom right");
+    }
+
+    #[test]
+    fn the_interface_font_comes_from_the_converted_data_when_there_is_one() {
+        let dir = std::env::temp_dir().join(format!("oar-font-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("fonts")).unwrap();
+        assert!(super::interface_font(&dir).is_none(), "no file, no font");
+        std::fs::write(dir.join("fonts/centrg_.ttf"), b"not really a font").unwrap();
+        assert!(super::interface_font(&dir).is_some());
+        std::fs::write(dir.join("fonts/centrg_.ttf"), b"").unwrap();
+        assert!(
+            super::interface_font(&dir).is_none(),
+            "an empty file is no font"
+        );
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

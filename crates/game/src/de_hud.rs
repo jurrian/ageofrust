@@ -246,7 +246,7 @@ pub fn spawn_top_bar(commands: &mut Commands, skin: &Skin, art: &StyleArt) {
                             },
                             Pickable::IGNORE,
                         ))
-                        .with_child(label(badge, 13.0));
+                        .with_child(label(badge, 14.0));
                     }
                 });
                 bar.spawn((
@@ -256,7 +256,7 @@ pub fn spawn_top_bar(commands: &mut Commands, skin: &Skin, art: &StyleArt) {
                     },
                     Pickable::IGNORE,
                 ))
-                .with_child(label(number, 16.0));
+                .with_child(label(number, 18.0));
             };
             for (i, (stock, name)) in SLOTS.into_iter().enumerate() {
                 slot(
@@ -292,7 +292,7 @@ pub fn spawn_top_bar(commands: &mut Commands, skin: &Skin, art: &StyleArt) {
                 },
                 Pickable::IGNORE,
             ))
-            .with_child(label(BarNumber::Idle, 13.0));
+            .with_child(label(BarNumber::Idle, 14.0));
             bar.spawn((
                 AgeShield,
                 skin_art_button(art.shields[0].clone()),
@@ -311,7 +311,7 @@ pub fn spawn_top_bar(commands: &mut Commands, skin: &Skin, art: &StyleArt) {
                 },
                 Pickable::IGNORE,
             ))
-            .with_child(label(BarNumber::Age, 17.0));
+            .with_child(label(BarNumber::Age, 19.0));
         });
     commands.spawn((
         TooltipLine,
@@ -505,7 +505,7 @@ pub fn spawn_bottom_left(commands: &mut Commands, skin: &Skin, art: &StyleArt) {
                             },
                             Pickable::IGNORE,
                         ))
-                        .with_child(text(SelPart::Name, 17.0));
+                        .with_child(text(SelPart::Name, 19.0));
                     content
                         .spawn((
                             Node {
@@ -552,7 +552,7 @@ pub fn spawn_bottom_left(commands: &mut Commands, skin: &Skin, art: &StyleArt) {
                             },
                             Pickable::IGNORE,
                         ))
-                        .with_child(text(SelPart::HpText, 14.0));
+                        .with_child(text(SelPart::HpText, 15.0));
                     let rows = [
                         (SelPart::AttackRow, SelPart::AttackText, 1),
                         (SelPart::RangeRow, SelPart::RangeText, 3),
@@ -577,7 +577,7 @@ pub fn spawn_bottom_left(commands: &mut Commands, skin: &Skin, art: &StyleArt) {
                                     },
                                     Pickable::IGNORE,
                                 ))
-                                .with_child(text(value, 15.0));
+                                .with_child(text(value, 16.0));
                             });
                     }
                     content.spawn((
@@ -605,7 +605,7 @@ pub fn spawn_bottom_left(commands: &mut Commands, skin: &Skin, art: &StyleArt) {
                             },
                             Pickable::IGNORE,
                         ))
-                        .with_child(text(SelPart::Details, 14.0));
+                        .with_child(text(SelPart::Details, 15.0));
                 });
         });
 }

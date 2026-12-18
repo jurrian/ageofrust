@@ -139,6 +139,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
         let styles =
             ron::ser::to_string(&oar_convert::map::civ_styles(&dat)).map_err(|e| e.to_string())?;
         std::fs::write(out.join("ui/civ_styles.ron"), styles).map_err(|e| e.to_string())?;
+        let fonts = oar_convert::ui::export_fonts(&game_path, &out.join("ui"), &mut report)?;
+        println!("copied {fonts} interface fonts");
         let crests = oar_convert::ui::export_crests(
             &game_path,
             &out.join("ui"),

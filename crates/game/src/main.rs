@@ -154,6 +154,10 @@ fn main() -> AppExit {
     }
     app.insert_resource(CivChoice(options.civ.clone()))
         .insert_resource(EnemyChoice(options.enemy.clone()));
+    skin::install_font(
+        &content,
+        &mut app.world_mut().resource_mut::<Assets<Font>>(),
+    );
     let skin = skin::for_content(
         &content,
         &mut app.world_mut().resource_mut::<Assets<Image>>(),

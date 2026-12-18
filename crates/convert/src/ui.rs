@@ -60,6 +60,29 @@ pub fn style_for(icon_set: i8) -> &'static str {
     }
 }
 
+/// Where DE keeps its fonts, under the game folder, and the ones the
+/// interface uses: Century in regular and bold.
+pub const FONTS: &str = "resources/_common/fonts";
+pub const WANTED_FONTS: [&str; 2] = ["centrg_.ttf", "centbd_.ttf"];
+
+/// Copies the interface fonts from `game` to `<out>/fonts`; returns how many.
+pub fn export_fonts(game: &Path, out: &Path, report: &mut Report) -> Result<usize, String> {
+    let mut copied = 0;
+    for name in WANTED_FONTS {
+        let from = game.join(FONTS).join(name);
+        if !from.is_file() {
+            report.note("interface fonts missing");
+            continue;
+        }
+        let to = out.join("fonts");
+        std::fs::create_dir_all(&to).map_err(|e| format!("cannot create {}: {e}", to.display()))?;
+        std::fs::copy(&from, to.join(name))
+            .map_err(|e| format!("cannot copy {}: {e}", from.display()))?;
+        copied += 1;
+    }
+    Ok(copied)
+}
+
 /// Where DE keeps the tech tree button of each civ, under `TEXTURES`.
 const CRESTS: &str = "ingame/icons/civ_techtree_buttons";
 
@@ -169,7 +192,9 @@ pub fn export(game: &Path, out: &Path, report: &mut Report) -> Result<usize, Str
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{CRESTS, TEXTURES, crest_stem, export, export_crests, style_for};
+    use super::{
+        CRESTS, FONTS, TEXTURES, crest_stem, export, export_crests, export_fonts, style_for,
+    };
     use crate::map::Report;
 
     fn game(tag: &str) -> std::path::PathBuf {
@@ -304,6 +329,25 @@ mod tests {
             assert!(out.join("crests").join(name).is_file(), "{name}");
         }
         assert_eq!(report.count("civilisations without a tech tree button"), 1);
+        std::fs::remove_dir_all(&game).ok();
+    }
+
+    #[test]
+    fn the_interface_fonts_are_copied_and_a_missing_one_is_noted() {
+        let game = game("fonts");
+        let dir = game.join(FONTS);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("centrg_.ttf"), b"font").unwrap();
+        std::fs::write(dir.join("centit_.ttf"), b"italic").unwrap();
+        let out = game.join("out");
+        let mut report = Report::default();
+        assert_eq!(export_fonts(&game, &out, &mut report).unwrap(), 1);
+        assert!(out.join("fonts/centrg_.ttf").is_file());
+        assert!(
+            !out.join("fonts/centit_.ttf").exists(),
+            "only the wanted ones"
+        );
+        assert_eq!(report.count("interface fonts missing"), 1, "the bold one");
         std::fs::remove_dir_all(&game).ok();
     }
 
