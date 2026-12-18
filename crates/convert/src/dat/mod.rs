@@ -1,6 +1,7 @@
 //! The records of `empires2_x2_p1.dat`.
 
 pub mod graphics;
+pub mod world;
 
 /// Inflates the raw-deflate `.dat` file.
 pub fn inflate(packed: &[u8]) -> Result<Vec<u8>, String> {
