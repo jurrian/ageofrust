@@ -116,6 +116,7 @@ pub fn select(
         None
     };
     game.selected = picked.into_iter().collect();
+    game.action_page = 0;
 }
 
 /// Queues `unit`'s sound for `occasion`, in its owner's voice.
@@ -450,6 +451,8 @@ pub enum ActionKind {
     Train(UnitTypeId),
     /// Research this technology in this building.
     Research(UnitId, TechId),
+    /// Show the next page of the buttons.
+    NextPage,
 }
 
 /// What carrying out an action does.
@@ -461,6 +464,8 @@ pub enum Outcome {
     Send(Vec<CommandPayload>),
     /// The selection cannot do it.
     Nothing,
+    /// Show the next page of the buttons.
+    NextPage,
 }
 
 /// What doing `kind` with `selected` comes to.
@@ -490,6 +495,7 @@ pub fn outcome(sim: &Sim, selected: &BTreeSet<UnitId>, kind: ActionKind) -> Outc
         ActionKind::Research(building, tech) => {
             Outcome::Send(vec![CommandPayload::Research { building, tech }])
         }
+        ActionKind::NextPage => Outcome::NextPage,
     }
 }
 
@@ -498,6 +504,7 @@ pub fn perform(game: &mut Game, kind: ActionKind) {
     match outcome(&game.sim, &game.selected, kind) {
         Outcome::Place(unit_type) => game.placing = Some(unit_type),
         Outcome::Send(commands) => game.pending.extend(commands),
+        Outcome::NextPage => game.action_page += 1,
         Outcome::Nothing => {}
     }
 }
@@ -589,6 +596,15 @@ mod tests {
 
     fn one(sim: &Sim, name: &str) -> BTreeSet<UnitId> {
         [own(sim, name)].into()
+    }
+
+    #[test]
+    fn the_next_page_action_changes_no_game_state_itself() {
+        let sim = sim();
+        assert_eq!(
+            outcome(&sim, &BTreeSet::new(), ActionKind::NextPage),
+            Outcome::NextPage
+        );
     }
 
     #[test]

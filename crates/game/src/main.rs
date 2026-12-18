@@ -364,6 +364,7 @@ fn start_game(
         selected: BTreeSet::new(),
         inspected: None,
         placing: None,
+        action_page: 0,
         feedback: None,
         menu_open: false,
         script,
@@ -548,6 +549,8 @@ pub struct Game {
     pub inspected: Option<UnitId>,
     /// The building type being placed, if any.
     pub placing: Option<UnitTypeId>,
+    /// Which page of the action buttons is shown, when there are several.
+    pub action_page: usize,
     /// The latest refusal of a local order, and the real time it is still shown.
     pub(crate) feedback: Option<(String, Duration)>,
     /// Whether the in-game menu is open.
