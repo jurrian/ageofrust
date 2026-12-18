@@ -60,7 +60,7 @@ pub enum Content {
 }
 
 /// How to use the options.
-pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--map NAME] [--seed N] [--no-ai] [--mute] [--civ NAME] [--enemy NAME[:COUNT]] [--name NAME] [--exit-at TICK] [--screenshot PATH.png] [--bench FILE]";
+pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--map NAME] [--seed N] [--no-ai] [--mute] [--civ NAME] [--enemy NAME[:COUNT]] [--name NAME] [--exit-at TICK] [--screenshot PATH.png] [--bench FILE] | --version";
 
 /// Parses the command-line arguments, without the program name.
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
