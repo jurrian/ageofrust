@@ -237,6 +237,7 @@ pub fn dat() -> Dat {
     };
     militia.speed = Some(0.9);
     militia.combat = Some(CombatPart {
+        default_armor: 10000,
         attacks: vec![
             HitType {
                 class: 4,
@@ -262,7 +263,6 @@ pub fn dat() -> Dat {
             projectile_id0: -1,
             ..Default::default()
         },
-        ..Default::default()
     });
     militia.creatable = Some(creatable(BARRACKS, 21, &[(0, 60), (3, 20)]));
     let mut man_at_arms = militia.clone();

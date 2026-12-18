@@ -9,6 +9,7 @@ use crate::dat::Dat;
 use crate::dat::world::Effect as DatEffect;
 use crate::map::Report;
 use crate::map::VILLAGER;
+use crate::map::armor;
 use crate::map::units::{GATHERERS, Units, fixed, resource};
 use crate::strings::Names;
 
@@ -203,6 +204,8 @@ pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Optio
                 attribute: Attribute::GatherRate(kind),
                 op,
                 value: fixed(e.attr_d),
+                class: None,
+                class_id: Default::default(),
                 unit_ids: Vec::new(),
             }),
             _ => {
@@ -211,6 +214,7 @@ pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Optio
             }
         };
     }
+    let mut effect_class = None;
     let (attribute, value) = match e.attr_c {
         0 => (Attribute::Hp, fixed(e.attr_d)),
         1 => (Attribute::LineOfSight, fixed(e.attr_d)),
@@ -219,15 +223,16 @@ pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Optio
         14 => (Attribute::Capacity, fixed(e.attr_d)),
         8 | 9 if op == Op::Add => {
             let (class, amount) = class_and_amount(e.attr_d);
+            // Only melee and pierce for now; Task 4 decodes every class.
             let attribute = match (e.attr_c, class) {
-                (8, 4) => Attribute::MeleeArmor,
-                (8, 3) => Attribute::PierceArmor,
-                (9, 3 | 4) => Attribute::Damage,
+                (8, 3 | 4) => Attribute::Armor,
+                (9, 3 | 4) => Attribute::Attack,
                 _ => {
                     report.note("armour and attack effects on other classes left out");
                     return None;
                 }
             };
+            effect_class = Some(armor::class_name(u16::try_from(class).unwrap_or(0)));
             (attribute, Fixed::from_int(amount))
         }
         other => {
@@ -253,6 +258,8 @@ pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Optio
         attribute,
         op,
         value,
+        class: effect_class,
+        class_id: Default::default(),
         unit_ids: Vec::new(),
     })
 }
@@ -394,13 +401,13 @@ mod tests {
                 ),
                 (
                     vec!["villager".to_string()],
-                    Attribute::MeleeArmor,
+                    Attribute::Armor,
                     Op::Add,
                     Fixed::from_int(1)
                 ),
                 (
                     vec!["villager".to_string()],
-                    Attribute::PierceArmor,
+                    Attribute::Armor,
                     Op::Add,
                     Fixed::from_int(2)
                 ),
@@ -412,7 +419,7 @@ mod tests {
             vec!["militia", "man_at_arms"],
             "the soldier class only"
         );
-        assert_eq!(forging.effects[0].attribute, Attribute::Damage);
+        assert_eq!(forging.effects[0].attribute, Attribute::Attack);
     }
 
     #[test]

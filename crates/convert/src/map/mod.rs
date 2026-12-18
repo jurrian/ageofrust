@@ -67,7 +67,9 @@ pub fn convert(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> (GameData, 
     let mut units = units::convert_units(dat, &mut names, &mut report);
     let techs = techs::convert_techs(dat, &mut names, &mut units, &mut report);
     let civs = civs::convert_civs(dat, &units, &techs, &mut report);
+    let armor_classes = armor::armor_classes(&units.types, &techs.techs, &civs);
     let data = GameData {
+        armor_classes,
         terrains,
         unit_types: units.types,
         techs: techs.techs,
@@ -151,6 +153,7 @@ fn terrains(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> Vec<Terrain> {
         .collect()
 }
 
+pub mod armor;
 pub mod civs;
 pub use civs::civ_names;
 #[cfg(test)]

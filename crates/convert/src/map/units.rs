@@ -4,11 +4,12 @@ use std::collections::BTreeMap;
 
 use oar_core::Fixed;
 use oar_data::{
-    Armor, Attack, Cost, DamageKind, GatherRate, Gatherer, ResourceKind, Supply, UnitType,
+    ArmorClassId, Attack, Cost, GatherRate, Gatherer, Hit, ResourceKind, Supply, UnitType,
 };
 
 use crate::dat::Dat;
 use crate::dat::units::{HitType, Unit};
+use crate::map::armor::class_name;
 use crate::map::{Report, VILLAGER};
 use crate::strings::Names;
 
@@ -35,9 +36,6 @@ const FARM_CLASS: i16 = 49;
 
 /// A farm's food in DE.
 const FARM_FOOD: u32 = 175;
-
-const MELEE_CLASS: i16 = 4;
-const PIERCE_CLASS: i16 = 3;
 
 /// Resource storage kinds for population taken and provided.
 const POP_COST: i16 = 11;
@@ -235,18 +233,18 @@ fn amount(v: f32) -> u32 {
     }
 }
 
-fn classes(hits: &[HitType], report: &mut Report, what: &str) -> (u32, u32) {
-    let mut melee = 0;
-    let mut pierce = 0;
-    for hit in hits {
-        let value = u32::try_from(hit.amount).unwrap_or(0);
-        match hit.class {
-            MELEE_CLASS => melee = value,
-            PIERCE_CLASS => pierce = value,
-            _ => report.note(what),
-        }
-    }
-    (melee, pierce)
+/// The hits of `.dat` records, in file order, named by DE's class table.
+fn hits(records: &[HitType]) -> Vec<Hit> {
+    records
+        .iter()
+        .filter_map(|r| {
+            Some(Hit {
+                class: class_name(u16::try_from(r.class).ok()?),
+                amount: i32::from(r.amount),
+                class_id: ArmorClassId::default(),
+            })
+        })
+        .collect()
 }
 
 fn unit_type(unit: &Unit, name: String, report: &mut Report) -> UnitType {
@@ -323,27 +321,12 @@ fn unit_type(unit: &Unit, name: String, report: &mut Report) -> UnitType {
     } else {
         None
     };
-    let (attack, armor) = match &unit.combat {
+    let (attack, armor, default_armor, bonus_damage_resistance) = match &unit.combat {
         Some(combat) => {
-            let (melee, pierce) = classes(
-                &combat.attacks,
-                report,
-                "attack classes other than melee and pierce",
-            );
-            let (melee_armor, pierce_armor) = classes(
-                &combat.armors,
-                report,
-                "armour classes other than melee and pierce",
-            );
-            let ranged = combat.tail.projectile_id0 >= 0;
-            let damage = melee.max(pierce);
-            let attack = (damage > 0).then(|| Attack {
-                damage,
-                kind: if ranged {
-                    DamageKind::Pierce
-                } else {
-                    DamageKind::Melee
-                },
+            let attack_hits = hits(&combat.attacks);
+            let attack = attack_hits.iter().any(|h| h.amount > 0).then(|| Attack {
+                hits: attack_hits,
+                ranged: combat.tail.projectile_id0 >= 0,
                 range: fixed(combat.tail.weapon_range_max).max(Fixed::ZERO),
                 reload: at_least(
                     fixed(combat.tail.attack_speed),
@@ -353,13 +336,12 @@ fn unit_type(unit: &Unit, name: String, report: &mut Report) -> UnitType {
             });
             (
                 attack,
-                Armor {
-                    melee: melee_armor,
-                    pierce: pierce_armor,
-                },
+                hits(&combat.armors),
+                i32::from(combat.default_armor),
+                fixed(combat.tail.bonus_damage_resistance),
             )
         }
-        None => (None, Armor::default()),
+        None => (None, Vec::new(), 0, Fixed::ZERO),
     };
     UnitType {
         name,
@@ -378,6 +360,8 @@ fn unit_type(unit: &Unit, name: String, report: &mut Report) -> UnitType {
         builds: Vec::new(),
         attack,
         armor,
+        default_armor,
+        bonus_damage_resistance,
         line_of_sight: fixed(head.line_of_sight).max(Fixed::ZERO),
         requires: Vec::new(),
         requires_ids: Vec::new(),
@@ -389,7 +373,7 @@ fn unit_type(unit: &Unit, name: String, report: &mut Report) -> UnitType {
 #[cfg(test)]
 mod tests {
     use oar_core::Fixed;
-    use oar_data::{DamageKind, ResourceKind, UnitType};
+    use oar_data::{ResourceKind, UnitType};
 
     use super::convert_units;
     use crate::map::Report;
@@ -475,18 +459,30 @@ mod tests {
     }
 
     #[test]
-    fn soldiers_fight_with_melee_and_pierce_classes_only() {
+    fn soldiers_keep_every_class() {
         let (types, report) = units();
         let m = get(&types, "militia");
-        let attack = m.attack.unwrap();
-        assert_eq!((attack.damage, attack.kind), (4, DamageKind::Melee));
+        let attack = m.attack.as_ref().unwrap();
+        let hits: Vec<_> = attack
+            .hits
+            .iter()
+            .map(|h| (h.class.as_str(), h.amount))
+            .collect();
+        assert_eq!(hits, vec![("melee", 4), ("building", 2)]);
+        assert!(!attack.ranged);
         assert_eq!(attack.reload, Fixed::from_int(2));
-        assert_eq!((m.armor.melee, m.armor.pierce), (0, 1));
+        let armor: Vec<_> = m
+            .armor
+            .iter()
+            .map(|h| (h.class.as_str(), h.amount))
+            .collect();
+        assert_eq!(armor, vec![("melee", 0), ("pierce", 1)]);
+        assert_eq!(m.default_armor, 10000);
         assert_eq!((m.cost.food, m.cost.gold, m.pop_cost), (60, 20, 1));
         assert!(approx(m.speed.unwrap(), 0.9));
         assert_eq!(
             report.count("attack classes other than melee and pierce"),
-            3
+            0
         );
     }
 
@@ -555,7 +551,7 @@ mod tests {
         let m = get(&types, "militia");
         assert_eq!(m.hp, 1);
         assert!(m.radius > Fixed::ZERO);
-        assert!(m.attack.unwrap().reload > Fixed::ZERO);
+        assert!(m.attack.as_ref().unwrap().reload > Fixed::ZERO);
         assert_eq!(report.count("values out of range, clamped"), 3);
     }
 }
