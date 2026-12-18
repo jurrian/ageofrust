@@ -10,6 +10,8 @@ Things the user asked for that are not done yet. Remove an item when it is done.
 - Attacking a moving unit: the attacker should finish its attack movement (the swing or shot), then catch up. The user believes DE does this too (a lead, not verified: must be checked on DE). Now the attacker moves during the attack animation, so the animation does not show well.
 - Use a real map from DE. The current map looks generated, and the user wants one that is actually original. For now one map, later more.
   - To settle first (leads, not verified): most DE maps are random map scripts (`.rms`, which the game already runs, so the result is generated per seed), while fixed maps are scenarios and campaign maps. Find out which of these the user means, and what the converter can read of a fixed map. Check how close our result of running a script is to DE's own output for the same seed.
+- DE interface, features for later (their buttons are placeholders with the tooltip "Not implemented yet" for now): player scores list above the minimap, minimap toggles (flare, player colours, filter, colour mode), diplomacy, chat, objectives, settings dialog, tech tree, control groups, collapsing the command panel, the idle villager button's cycling, the age-up button.
+- Verify the civ to panel style mapping against DE (see the m1k design: `icon_set` 4, 7 and 11, and how the newer civs get their own folders).
 
 ## Low priority: left over from milestone 1j (performance)
 
