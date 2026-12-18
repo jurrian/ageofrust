@@ -123,6 +123,44 @@ fn note_class_effects(
     }
 }
 
+/// The icons the interface needs: one for each converted unit type and
+/// technology that has one, under the name [`convert`] gives it.
+pub fn icon_sources(dat: &Dat, strings: &Strings) -> Vec<crate::icons::Wanted> {
+    use crate::icons::{Kind, Wanted};
+    let mut report = Report::default();
+    // The same naming order as `convert`: units, then technologies.
+    let mut names = Names::new(strings);
+    let mut units = units::convert_units(dat, &mut names, &mut report);
+    let techs = techs::convert_techs(dat, &mut names, &mut units, &mut report);
+    let mut wanted = Vec::new();
+    for (&id, name) in &units.names {
+        let Some(unit) = dat.civs.iter().find_map(|c| c.units.get(id)?.as_ref()) else {
+            continue;
+        };
+        let kind = if unit.unit_type == 80 {
+            Kind::Building
+        } else {
+            Kind::Unit
+        };
+        wanted.push(Wanted {
+            name: name.clone(),
+            icon: unit.object.head.icon_id,
+            kind,
+        });
+    }
+    for (&id, name) in &techs.names {
+        if let Some(tech) = dat.techs.get(id) {
+            wanted.push(Wanted {
+                name: name.clone(),
+                icon: tech.head.icon_id,
+                kind: Kind::Tech,
+            });
+        }
+    }
+    wanted.retain(|w| w.icon >= 0);
+    wanted
+}
+
 /// The names [`convert`] gives the converted unit types, by source unit id.
 pub fn unit_names(dat: &Dat, strings: &Strings) -> BTreeMap<usize, String> {
     units::convert_units(dat, &mut Names::new(strings), &mut Report::default()).names
@@ -208,8 +246,48 @@ pub mod units;
 
 #[cfg(test)]
 mod tests {
-    use super::{convert, map_ids, parse_palette};
+    use super::{convert, icon_sources, map_ids, parse_palette};
+    use crate::icons::{Kind, Wanted};
     use crate::map::sample;
+
+    #[test]
+    fn icons_to_export_are_named_like_the_converted_types() {
+        let mut dat = sample::dat();
+        for civ in &mut dat.civs {
+            for (id, icon) in [
+                (sample::VILLAGER, 15),
+                (sample::TOWN_CENTER, 28),
+                (sample::BARRACKS, -1),
+            ] {
+                if let Some(u) = civ.units[id].as_mut() {
+                    u.object.head.icon_id = icon;
+                }
+            }
+        }
+        for tech in &mut dat.techs {
+            tech.head.icon_id = 6;
+        }
+        let wanted = icon_sources(&dat, &sample::strings());
+        let has = |name: &str, icon, kind| {
+            wanted.iter().any(|w| {
+                *w == Wanted {
+                    name: name.into(),
+                    icon,
+                    kind,
+                }
+            })
+        };
+        assert!(has("villager", 15, Kind::Unit), "{wanted:?}");
+        assert!(has("town_center", 28, Kind::Building), "{wanted:?}");
+        assert!(
+            !wanted.iter().any(|w| w.name == "barracks"),
+            "no icon, none wanted"
+        );
+        assert!(
+            wanted.iter().any(|w| w.kind == Kind::Tech && w.icon == 6),
+            "{wanted:?}"
+        );
+    }
 
     #[test]
     fn effects_on_classes_a_unit_lacks_are_noted() {

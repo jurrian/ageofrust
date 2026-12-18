@@ -1,18 +1,22 @@
-//! Decodes DDS textures compressed with DXT1 or DXT5, as DE's terrain
-//! textures are.
+//! Decodes DDS textures, compressed with DXT1 or DXT5 as DE's terrain
+//! textures are, or uncompressed with 24 or 32 bits per pixel as most of its
+//! icons are.
 
 use crate::sld::bc1;
 
 /// Size of the DDS header, magic included.
 const HEADER: usize = 128;
 
-/// Decodes the top mip level of a DXT1 or DXT5 DDS file into RGBA.
+/// Decodes the top mip level of a DDS file into RGBA.
 pub fn read(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     if bytes.len() < HEADER || &bytes[..4] != b"DDS " {
         return Err("not a DDS file".into());
     }
     let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"));
     let (h, w) = (word(12), word(16));
+    if bytes[84..88] == [0; 4] {
+        return plain(bytes, w, h);
+    }
     let block_size = match &bytes[84..88] {
         b"DXT1" => 8,
         b"DXT5" => 16,
@@ -49,6 +53,49 @@ pub fn read(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
             let at = ((by + p / 4) * w as usize + bx + p % 4) * 4;
             rgba[at..at + 4].copy_from_slice(px);
         }
+    }
+    Ok((w, h, rgba))
+}
+
+/// An uncompressed file: 24 or 32 bits per pixel, the channels where the
+/// masks in the header say.
+fn plain(bytes: &[u8], w: u32, h: u32) -> Result<(u32, u32, Vec<u8>), String> {
+    let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"));
+    let (flags, bits) = (word(80), word(88));
+    if flags & 0x40 == 0 || (bits != 24 && bits != 32) {
+        return Err(format!(
+            "unsupported uncompressed DDS: {bits} bits, flags {flags:#x}"
+        ));
+    }
+    let masks = [word(92), word(96), word(100), word(104)];
+    let has_alpha = flags & 1 != 0 && masks[3] != 0;
+    let step = (bits / 8) as usize;
+    let count = (w as usize).checked_mul(h as usize).ok_or("too large")?;
+    let data = bytes
+        .get(HEADER..HEADER + count.checked_mul(step).ok_or("too large")?)
+        .ok_or("the DDS file is truncated")?;
+    let channel = |value: u32, mask: u32| -> u8 {
+        if mask == 0 {
+            255
+        } else {
+            ((value & mask) >> mask.trailing_zeros()) as u8
+        }
+    };
+    let mut rgba = Vec::with_capacity(count * 4);
+    for pixel in data.chunks_exact(step) {
+        let mut raw = [0u8; 4];
+        raw[..step].copy_from_slice(pixel);
+        let value = u32::from_le_bytes(raw);
+        rgba.extend([
+            channel(value, masks[0]),
+            channel(value, masks[1]),
+            channel(value, masks[2]),
+            if has_alpha {
+                channel(value, masks[3])
+            } else {
+                255
+            },
+        ]);
     }
     Ok((w, h, rgba))
 }
@@ -98,6 +145,45 @@ mod tests {
     fn solid(c: u16) -> [u8; 8] {
         let [lo, hi] = c.to_le_bytes();
         [lo, hi, 0, 0, 0, 0, 0, 0]
+    }
+
+    /// An uncompressed DDS of `w` x `h` with `bits` per pixel, the channel
+    /// masks and whether it has alpha.
+    fn plain(w: u32, h: u32, bits: u32, masks: [u32; 4], alpha: bool, pixels: &[u8]) -> Vec<u8> {
+        let mut b = b"DDS ".to_vec();
+        b.extend(124u32.to_le_bytes());
+        b.extend(0x1007u32.to_le_bytes());
+        b.extend(h.to_le_bytes());
+        b.extend(w.to_le_bytes());
+        b.resize(76, 0);
+        b.extend(32u32.to_le_bytes());
+        b.extend((if alpha { 0x41u32 } else { 0x40 }).to_le_bytes());
+        b.extend([0; 4]);
+        b.extend(bits.to_le_bytes());
+        for m in masks {
+            b.extend(m.to_le_bytes());
+        }
+        b.resize(128, 0);
+        b.extend(pixels);
+        b
+    }
+
+    #[test]
+    fn uncompressed_bgra_textures_decode() {
+        // Blue, green, red, alpha in memory; two pixels: opaque red, half-clear green.
+        let masks = [0x00ff_0000, 0x0000_ff00, 0x0000_00ff, 0xff00_0000];
+        let file = plain(2, 1, 32, masks, true, &[0, 0, 255, 255, 0, 255, 0, 128]);
+        let (w, h, rgba) = read(&file).unwrap();
+        assert_eq!((w, h), (2, 1), "sizes need not be whole blocks");
+        assert_eq!(rgba, vec![255, 0, 0, 255, 0, 255, 0, 128]);
+    }
+
+    #[test]
+    fn uncompressed_files_without_alpha_are_opaque() {
+        let masks = [0x00ff_0000, 0x0000_ff00, 0x0000_00ff, 0];
+        let file = plain(1, 1, 24, masks, false, &[10, 20, 30]);
+        let (_, _, rgba) = read(&file).unwrap();
+        assert_eq!(rgba, vec![30, 20, 10, 255]);
     }
 
     #[test]

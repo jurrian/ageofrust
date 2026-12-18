@@ -1,5 +1,6 @@
 //! The game client: draws the simulation with Bevy and turns input into commands.
 
+mod action_ui;
 mod audio;
 mod bench;
 mod content;
@@ -241,6 +242,7 @@ fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
         )
         .add_systems(OnExit(AppState::Playing), end_game);
     menu::add(app);
+    action_ui::add(app);
     audio::add(app);
 }
 

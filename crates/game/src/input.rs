@@ -301,28 +301,20 @@ pub fn hotkeys(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
     let data = game.sim.data().clone();
     for (key, name) in BUILD_KEYS {
         let unit_type = data.unit_type_id(name).expect("sandbox data has the type");
-        if keys.just_pressed(key)
-            && !able_to(&game.sim, &game.selected, Ability::Build(unit_type)).is_empty()
-        {
-            game.placing = Some(unit_type);
+        if keys.just_pressed(key) {
+            perform(game, ActionKind::Build(unit_type));
         }
     }
     for (key, name) in TRAIN_KEYS {
         let unit_type = data.unit_type_id(name).expect("sandbox data has the type");
         if keys.just_pressed(key) {
-            for building in able_to(&game.sim, &game.selected, Ability::Train(unit_type)) {
-                game.pending.push(CommandPayload::Train {
-                    building,
-                    unit_type,
-                });
-            }
+            perform(game, ActionKind::Train(unit_type));
         }
     }
     let options = research_options(&game.sim, game.player, &game.selected);
     for (n, (building, tech)) in options.into_iter().enumerate().take(RESEARCH_KEYS.len()) {
         if keys.just_pressed(RESEARCH_KEYS[n]) {
-            game.pending
-                .push(CommandPayload::Research { building, tech });
+            perform(game, ActionKind::Research(building, tech));
         }
     }
     if keys.just_pressed(KeyCode::Escape) {
@@ -428,6 +420,67 @@ pub enum Ability {
     Train(UnitTypeId),
 }
 
+/// What an action button or its hotkey asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionKind {
+    /// Place a building of this type.
+    Build(UnitTypeId),
+    /// Train this type in the selected buildings.
+    Train(UnitTypeId),
+    /// Research this technology in this building.
+    Research(UnitId, TechId),
+}
+
+/// What carrying out an action does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    /// Start placing a building of this type.
+    Place(UnitTypeId),
+    /// Send these commands.
+    Send(Vec<CommandPayload>),
+    /// The selection cannot do it.
+    Nothing,
+}
+
+/// What doing `kind` with `selected` comes to.
+pub fn outcome(sim: &Sim, selected: &BTreeSet<UnitId>, kind: ActionKind) -> Outcome {
+    match kind {
+        ActionKind::Build(unit_type) => {
+            if able_to(sim, selected, Ability::Build(unit_type)).is_empty() {
+                Outcome::Nothing
+            } else {
+                Outcome::Place(unit_type)
+            }
+        }
+        ActionKind::Train(unit_type) => {
+            let commands: Vec<CommandPayload> = able_to(sim, selected, Ability::Train(unit_type))
+                .into_iter()
+                .map(|building| CommandPayload::Train {
+                    building,
+                    unit_type,
+                })
+                .collect();
+            if commands.is_empty() {
+                Outcome::Nothing
+            } else {
+                Outcome::Send(commands)
+            }
+        }
+        ActionKind::Research(building, tech) => {
+            Outcome::Send(vec![CommandPayload::Research { building, tech }])
+        }
+    }
+}
+
+/// Carries out an action for the player: starts placing, or queues commands.
+pub fn perform(game: &mut Game, kind: ActionKind) {
+    match outcome(&game.sim, &game.selected, kind) {
+        Outcome::Place(unit_type) => game.placing = Some(unit_type),
+        Outcome::Send(commands) => game.pending.extend(commands),
+        Outcome::Nothing => {}
+    }
+}
+
 /// The units of `selected` that can do `ability`.
 pub fn able_to(sim: &Sim, selected: &BTreeSet<UnitId>, ability: Ability) -> Vec<UnitId> {
     selected
@@ -472,9 +525,11 @@ mod tests {
 
     use bevy::math::Vec2;
 
+    use oar_sim::CommandPayload;
+
     use super::{
-        Ability, able_to, pick_enemy, pick_own, pick_target, placement_anchor, research_options,
-        split_attackers, split_gatherers,
+        Ability, ActionKind, Outcome, able_to, outcome, pick_enemy, pick_own, pick_target,
+        placement_anchor, research_options, split_attackers, split_gatherers,
     };
     use crate::fog::Fog;
     use crate::sandbox;
@@ -508,6 +563,61 @@ mod tests {
         assert_eq!(
             pick_enemy(&sim, &revealed(&sim), sandbox::LOCAL_PLAYER, at),
             Some(militia)
+        );
+    }
+
+    fn one(sim: &Sim, name: &str) -> BTreeSet<UnitId> {
+        [own(sim, name)].into()
+    }
+
+    #[test]
+    fn a_build_action_starts_placing_if_a_builder_is_selected() {
+        let sim = sim();
+        let house = sim.data().unit_type_id("house").unwrap();
+        assert_eq!(
+            outcome(&sim, &one(&sim, "villager"), ActionKind::Build(house)),
+            Outcome::Place(house)
+        );
+        assert_eq!(
+            outcome(&sim, &one(&sim, "town_center"), ActionKind::Build(house)),
+            Outcome::Nothing,
+            "a town centre builds nothing"
+        );
+    }
+
+    #[test]
+    fn a_train_action_sends_one_command_per_building_that_can() {
+        let sim = sim();
+        let villager = sim.data().unit_type_id("villager").unwrap();
+        let centre = own(&sim, "town_center");
+        let mixed: BTreeSet<UnitId> = [centre, own(&sim, "villager")].into();
+        assert_eq!(
+            outcome(&sim, &mixed, ActionKind::Train(villager)),
+            Outcome::Send(vec![CommandPayload::Train {
+                building: centre,
+                unit_type: villager
+            }])
+        );
+        assert_eq!(
+            outcome(&sim, &one(&sim, "villager"), ActionKind::Train(villager)),
+            Outcome::Nothing
+        );
+    }
+
+    #[test]
+    fn a_research_action_sends_the_research_command() {
+        let sim = sim();
+        let centre = own(&sim, "town_center");
+        let (building, tech) =
+            research_options(&sim, sandbox::LOCAL_PLAYER, &one(&sim, "town_center"))[0];
+        assert_eq!(building, centre);
+        assert_eq!(
+            outcome(
+                &sim,
+                &one(&sim, "town_center"),
+                ActionKind::Research(building, tech)
+            ),
+            Outcome::Send(vec![CommandPayload::Research { building, tech }])
         );
     }
 

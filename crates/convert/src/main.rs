@@ -136,6 +136,10 @@ fn run(args: Vec<String>) -> Result<(), String> {
         }
         let copied = oar_convert::ui::export(&game_path, &out.join("ui"), &mut report)?;
         println!("copied {copied} interface textures");
+        let wanted = oar_convert::map::icon_sources(&dat, &strings);
+        let icons =
+            oar_convert::icons::export(&game_path, &out.join("ui/icons"), &wanted, &mut report)?;
+        println!("wrote {icons} unit, building and technology icons");
         std::fs::write(out.join("report.txt"), report.to_string()).map_err(|e| e.to_string())?;
         print!("left out or changed:\n{report}");
         return Ok(());

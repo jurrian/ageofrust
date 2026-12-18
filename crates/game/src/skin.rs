@@ -93,6 +93,10 @@ pub struct Skin {
     pub top_bar: Handle<Image>,
     /// Icons of food, wood, gold and stone.
     pub resources: [Handle<Image>; 4],
+    /// The black frame around an icon button, in its states.
+    pub icon_button: ButtonArt,
+    /// The converted unit, building and technology icons.
+    pub icons: std::path::PathBuf,
 }
 
 /// Pixels of an `npanel` piece.
@@ -150,11 +154,21 @@ impl Skin {
             picture(icons.join("gold.png"))?,
             picture(icons.join("stone.png"))?,
         ];
+        let mut frame = |file: &str| picture(panels.join(file));
+        let icon_button = ButtonArt {
+            normal: frame("blank_icon.png")?,
+            hover: frame("blank_icon_hover.png")?,
+            active: frame("blank_icon_clicked.png")?,
+            disabled: frame("blank_icon.png")?,
+            border: 12.0,
+        };
         Some(Skin {
             button,
             panel: images.add(panel),
             top_bar,
             resources,
+            icon_button,
+            icons: dir.join("icons"),
         })
     }
 }
@@ -184,25 +198,63 @@ pub fn for_content(content: &crate::content::Content, images: &mut Assets<Image>
 #[derive(Component)]
 pub struct SkinButton;
 
-/// Shows each skinned button in the state it is in.
-#[allow(clippy::type_complexity)]
-pub fn skin_buttons(
+/// Marks a button drawn with the skin's icon frame.
+#[derive(Component)]
+pub struct IconFrame;
+
+/// Shows each icon button in the state it is in.
+pub fn skin_icon_frames(
     skin: Option<Res<Skin>>,
-    mut buttons: Query<
-        (
-            &Hovered,
-            Has<Pressed>,
-            Has<InteractionDisabled>,
-            &mut ImageNode,
-        ),
-        (
-            With<SkinButton>,
-            Or<(Changed<Hovered>, Added<Pressed>, Added<InteractionDisabled>)>,
-        ),
-    >,
-    mut gone: RemovedComponents<Pressed>,
+    mut buttons: Query<(&Hovered, Has<Pressed>, &mut ImageNode), With<IconFrame>>,
 ) {
-    let _ = &mut gone;
+    let Some(skin) = skin else { return };
+    for (hovered, pressed, mut node) in &mut buttons {
+        let image = skin
+            .icon_button
+            .image(button_state(hovered.get(), pressed, false));
+        if node.image != image {
+            node.image = image;
+        }
+    }
+}
+
+/// Icons loaded from disk by what they show, once each.
+#[derive(Resource, Default)]
+pub struct Icons {
+    loaded: std::collections::HashMap<(bool, String), Option<Handle<Image>>>,
+}
+
+impl Icons {
+    /// The icon of the unit or building `name`, or of the technology `name`.
+    pub fn get(
+        &mut self,
+        skin: &Skin,
+        tech: bool,
+        name: &str,
+        images: &mut Assets<Image>,
+    ) -> Option<Handle<Image>> {
+        self.loaded
+            .entry((tech, name.to_string()))
+            .or_insert_with(|| {
+                let folder = if tech { "techs" } else { "units" };
+                crate::sprites::load_png(&skin.icons.join(folder).join(format!("{name}.png")))
+                    .map(|image| images.add(image))
+            })
+            .clone()
+    }
+}
+
+/// What [`skin_buttons`] reads and changes of a skinned button.
+type SkinnedButton = (
+    &'static Hovered,
+    Has<Pressed>,
+    Has<InteractionDisabled>,
+    &'static mut ImageNode,
+);
+
+/// Shows each skinned button in the state it is in. There are few of them,
+/// so all are checked each frame: that also catches a button let go.
+pub fn skin_buttons(skin: Option<Res<Skin>>, mut buttons: Query<SkinnedButton, With<SkinButton>>) {
     let Some(skin) = skin else { return };
     for (hovered, pressed, disabled, mut node) in &mut buttons {
         let image = skin

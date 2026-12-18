@@ -155,7 +155,7 @@ pub fn graphics_of(dat: &Dat, units: &BTreeMap<usize, String>) -> Vec<usize> {
         .collect()
 }
 
-fn write_png(
+pub(crate) fn write_png(
     path: &Path,
     width: u32,
     height: u32,

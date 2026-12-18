@@ -9,7 +9,9 @@ use oar_core::Fixed;
 use oar_data::{Attack, Cost, GameData, MELEE, PIERCE};
 use oar_sim::{PlayerId, Production, Sim, UnitId};
 
-use crate::input::{Ability, BUILD_KEYS, TRAIN_KEYS, able_to, key_name, research_options};
+use crate::input::{
+    Ability, ActionKind, BUILD_KEYS, TRAIN_KEYS, able_to, key_name, research_options,
+};
 use crate::net::Net;
 use crate::skin::Skin;
 use crate::{AppState, Game, HudNode};
@@ -192,6 +194,79 @@ pub fn selection(sim: &Sim, selected: &BTreeSet<UnitId>) -> String {
     }
 }
 
+/// One action button: what it does and how to show it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActionButton {
+    pub kind: ActionKind,
+    /// The converted name of what it builds, trains or researches.
+    pub name: String,
+    /// The hotkey, such as `H` or `1`.
+    pub key: String,
+    /// Such as `50 food`.
+    pub cost: String,
+    /// Whether the player has the resources.
+    pub affordable: bool,
+}
+
+/// The buttons for what the selection can build, train and research, in that
+/// order.
+pub fn action_buttons(
+    sim: &Sim,
+    player: PlayerId,
+    selected: &BTreeSet<UnitId>,
+) -> Vec<ActionButton> {
+    let data = sim.data();
+    let stock = sim.stockpile(player);
+    let affordable = |cost: &Cost| {
+        cost.as_array()
+            .iter()
+            .zip(stock)
+            .all(|(&c, have)| have >= c)
+    };
+    let mut buttons = Vec::new();
+    let types = [
+        (
+            &BUILD_KEYS[..],
+            Ability::Build as fn(_) -> _,
+            ActionKind::Build as fn(_) -> _,
+        ),
+        (&TRAIN_KEYS[..], Ability::Train, ActionKind::Train),
+    ];
+    for (keys, ability, kind) in types {
+        for &(key, name) in keys {
+            let Some(id) = data.unit_type_id(name) else {
+                continue;
+            };
+            if !sim.is_available(player, id) || able_to(sim, selected, ability(id)).is_empty() {
+                continue;
+            }
+            let cost = &data.unit_type(id).cost;
+            buttons.push(ActionButton {
+                kind: kind(id),
+                name: name.to_string(),
+                key: key_name(key),
+                cost: cost_text(cost),
+                affordable: affordable(cost),
+            });
+        }
+    }
+    for (n, (building, tech)) in research_options(sim, player, selected)
+        .into_iter()
+        .take(9)
+        .enumerate()
+    {
+        let t = data.tech(tech);
+        buttons.push(ActionButton {
+            kind: ActionKind::Research(building, tech),
+            name: t.name.clone(),
+            key: (n + 1).to_string(),
+            cost: cost_text(&t.cost),
+            affordable: affordable(&t.cost),
+        });
+    }
+    buttons
+}
+
 /// What the selection can build, train and research, with keys and costs.
 pub fn actions(sim: &Sim, player: PlayerId, selected: &BTreeSet<UnitId>) -> String {
     let data = sim.data();
@@ -287,7 +362,12 @@ fn messages(game: &Game) -> String {
 
 /// A panel with a text inside, taking the mouse: DE's frame behind it, or a
 /// dark colour without the skin.
-fn panel(commands: &mut Commands, skin: Option<&Skin>, marker: impl Component, node: Node) {
+fn panel(
+    commands: &mut Commands,
+    skin: Option<&Skin>,
+    marker: impl Component,
+    node: Node,
+) -> Entity {
     let mut panel = commands.spawn((
         marker,
         HudNode,
@@ -322,6 +402,7 @@ fn panel(commands: &mut Commands, skin: Option<&Skin>, marker: impl Component, n
         },
         TextShadow::default(),
     ));
+    panel.id()
 }
 
 /// A value shown in the skinned top bar.
@@ -437,7 +518,9 @@ pub fn spawn(mut commands: Commands, skin: Option<Res<Skin>>) {
     };
     match skin {
         Some(skin) => skinned_top_bar(&mut commands, skin, top),
-        None => panel(&mut commands, None, TopBar, top),
+        None => {
+            panel(&mut commands, None, TopBar, top);
+        }
     }
     panel(
         &mut commands,
@@ -453,7 +536,7 @@ pub fn spawn(mut commands: Commands, skin: Option<Res<Skin>>) {
             ..default()
         },
     );
-    panel(
+    let actions_panel = panel(
         &mut commands,
         skin,
         ActionsPanel,
@@ -463,10 +546,33 @@ pub fn spawn(mut commands: Commands, skin: Option<Res<Skin>>) {
             right: Val::Px(304.0),
             bottom: Val::Px(12.0),
             min_height: Val::Px(140.0),
+            flex_direction: FlexDirection::Column,
             padding,
             ..default()
         },
     );
+    if skin.is_some() {
+        // DE's icon buttons take the text's place, with a line naming the
+        // hovered one.
+        commands.entity(actions_panel).with_children(|panel| {
+            panel.spawn((
+                crate::action_ui::ActionGrid,
+                Node {
+                    flex_direction: FlexDirection::Row,
+                    flex_wrap: FlexWrap::Wrap,
+                    column_gap: px(6.0),
+                    row_gap: px(6.0),
+                    ..default()
+                },
+            ));
+            panel.spawn((
+                crate::action_ui::ActionHint,
+                Text::new(""),
+                TextFont::from_font_size(14.0),
+                TextShadow::default(),
+            ));
+        });
+    }
     commands
         .spawn((
             Messages,
@@ -498,6 +604,7 @@ pub fn spawn(mut commands: Commands, skin: Option<Res<Skin>>) {
 #[allow(clippy::type_complexity)]
 pub fn draw(
     game: Res<Game>,
+    skin: Option<Res<Skin>>,
     mut panels: Query<(
         &mut Visibility,
         &Children,
@@ -525,6 +632,10 @@ pub fn draw(
         } else {
             Visibility::Inherited
         });
+        // The skinned actions panel shows buttons, not text.
+        if offered && skin.is_some() {
+            continue;
+        }
         for &child in children {
             if let Ok(mut t) = texts.get_mut(child)
                 && t.0 != text
@@ -543,7 +654,8 @@ mod tests {
     use oar_data::GameData;
     use oar_sim::{Command, CommandPayload, Sim, UnitId};
 
-    use super::{actions, attack_line, selection, top_bar, top_bar_values};
+    use super::{action_buttons, actions, attack_line, selection, top_bar, top_bar_values};
+    use crate::input::ActionKind;
     use crate::sandbox;
 
     fn attack(
@@ -687,6 +799,59 @@ mod tests {
             text.contains("4 villager") && text.contains("1 scout"),
             "{text:?}"
         );
+    }
+
+    #[test]
+    fn buttons_offer_what_the_selection_can_do_in_order() {
+        let sim = sim();
+        let buttons = action_buttons(&sim, sandbox::LOCAL_PLAYER, &one(&sim, "town_center"));
+        let train = buttons
+            .iter()
+            .find(|b| b.name == "villager")
+            .expect("train villager");
+        assert!(matches!(train.kind, ActionKind::Train(_)));
+        assert_eq!((train.key.as_str(), train.cost.as_str()), ("V", "50 food"));
+        assert!(train.affordable);
+        let first_research = buttons
+            .iter()
+            .position(|b| matches!(b.kind, ActionKind::Research(..)))
+            .expect("research offered");
+        let last_train = buttons
+            .iter()
+            .rposition(|b| matches!(b.kind, ActionKind::Train(_)))
+            .unwrap();
+        assert!(last_train < first_research, "train before research");
+        let research = &buttons[first_research];
+        assert_eq!(research.key, "1", "research keys count from 1");
+        assert!(
+            action_buttons(&sim, sandbox::LOCAL_PLAYER, &BTreeSet::new()).is_empty(),
+            "nothing selected, nothing offered"
+        );
+    }
+
+    #[test]
+    fn a_button_is_not_affordable_without_the_resources() {
+        let data =
+            Arc::new(GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap());
+        let mut setup = sandbox::setup(&data);
+        setup.resources = [0; 4];
+        let sim = Sim::new(data, &setup).unwrap();
+        let buttons = action_buttons(&sim, sandbox::LOCAL_PLAYER, &one(&sim, "town_center"));
+        let train = buttons.iter().find(|b| b.name == "villager").unwrap();
+        assert!(!train.affordable);
+    }
+
+    #[test]
+    fn the_actions_text_is_made_of_the_buttons() {
+        let sim = sim();
+        let selected = one(&sim, "town_center");
+        let text = actions(&sim, sandbox::LOCAL_PLAYER, &selected);
+        for b in action_buttons(&sim, sandbox::LOCAL_PLAYER, &selected) {
+            assert!(
+                text.contains(&format!("{} {}", b.key, b.name.replace('_', " "))),
+                "{b:?} in {text:?}"
+            );
+        }
     }
 
     #[test]
