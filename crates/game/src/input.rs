@@ -263,6 +263,10 @@ pub fn key_name(key: KeyCode) -> String {
 /// Build keys enter placement for the selected builders; train keys queue a unit
 /// in every selected building that trains it.
 pub fn hotkeys(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
+    // Nothing to do on most frames.
+    if keys.get_just_pressed().next().is_none() {
+        return;
+    }
     let game = &mut *game;
     let data = game.sim.data().clone();
     for (key, name) in BUILD_KEYS {

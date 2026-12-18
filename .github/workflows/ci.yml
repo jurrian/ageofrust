@@ -33,3 +33,5 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+      - name: Simulation benchmark
+        run: cargo run --release -p oar-bench -- --budget crates/bench/budget.ron

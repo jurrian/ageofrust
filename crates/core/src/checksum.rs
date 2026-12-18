@@ -9,7 +9,11 @@ use crate::{Fixed, Rng};
 #[serde(transparent)]
 pub struct Checksum(pub u64);
 
-/// FNV-1a 64-bit hasher over explicitly written bytes.
+/// FNV-1a 64-bit hasher over explicitly written bytes and words.
+///
+/// Integers are mixed in as one 64-bit word each rather than byte by byte,
+/// eight times fewer steps over the whole game state every tick. Words do
+/// not depend on the platform's byte order.
 ///
 /// Not `std::hash::Hasher`: std hashing writes `usize` lengths and native
 /// byte orders and may change between Rust versions.
@@ -34,6 +38,12 @@ impl Hasher {
         }
     }
 
+    /// Adds a 64-bit word to the checksum in one step.
+    pub fn write_word(&mut self, word: u64) {
+        self.state = (self.state ^ word).wrapping_mul(0x0000_0100_0000_01b3);
+        self.state ^= self.state >> 29;
+    }
+
     /// Returns the checksum of everything written so far.
     pub fn finish(&self) -> Checksum {
         Checksum(self.state)
@@ -56,13 +66,20 @@ macro_rules! impl_int {
     ($($t:ty),*) => {$(
         impl StateHash for $t {
             fn hash_state(&self, h: &mut Hasher) {
-                h.write_bytes(&self.to_le_bytes());
+                // Signed values extend their sign, the same everywhere.
+                h.write_word(i64::from(*self) as u64);
             }
         }
     )*};
 }
 
-impl_int!(u8, u16, u32, u64, i32, i64);
+impl_int!(u8, u16, u32, i32, i64);
+
+impl StateHash for u64 {
+    fn hash_state(&self, h: &mut Hasher) {
+        h.write_word(*self);
+    }
+}
 
 impl StateHash for bool {
     fn hash_state(&self, h: &mut Hasher) {
@@ -138,11 +155,23 @@ mod tests {
     }
 
     #[test]
-    fn integers_are_little_endian() {
+    fn integers_are_mixed_in_as_whole_words() {
         let mut h = Hasher::new();
-        h.write_bytes(&[1, 0, 0, 0]);
+        h.write_word(1);
         assert_eq!(checksum_of(&1u32), h.finish());
         assert_eq!(checksum_of(&-1i64), checksum_of(&u64::MAX));
+        assert_eq!(
+            checksum_of(&-1i32),
+            checksum_of(&u64::MAX),
+            "signed values extend their sign"
+        );
+        let mut reference = Hasher::new();
+        reference.write_word(0x0123_4567_89ab_cdef);
+        assert_eq!(
+            reference.finish(),
+            Checksum(0x2c83_63b1_657b_dcbe),
+            "fixed on every platform"
+        );
     }
 
     #[test]

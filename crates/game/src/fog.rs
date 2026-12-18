@@ -122,8 +122,7 @@ impl Fog {
             || (is_static(sim, unit) && self.seen.contains(&unit.id))
     }
 
-    /// Shows the whole map, for tests.
-    #[cfg(test)]
+    /// Shows the whole map, for tests and benchmarks.
     pub fn reveal_all(&mut self) {
         self.all = true;
     }

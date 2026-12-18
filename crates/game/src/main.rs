@@ -1,8 +1,10 @@
 //! The game client: draws the simulation with Bevy and turns input into commands.
 
 mod audio;
+mod bench;
 mod content;
 mod fog;
+mod fps;
 mod hud;
 mod input;
 mod menu;
@@ -13,6 +15,7 @@ mod sandbox;
 mod settings;
 mod sprites;
 mod start;
+mod terrain;
 mod view;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -27,7 +30,7 @@ use oar_sim::{
     Command, CommandPayload, GameSetup, PlayerId, Sim, TICKS_PER_SECOND, Task, Unit, UnitId,
 };
 
-use crate::fog::{Fog, TileFog};
+use crate::fog::Fog;
 use crate::net::{Mode, Net};
 
 /// Input delay of network games in ticks (200 ms).
@@ -37,7 +40,16 @@ const INPUT_DELAY: u64 = 4;
 const MAX_TICKS_PER_FRAME: u32 = 5;
 
 /// Colours of players 0, 1, ….
-const PLAYER_COLORS: [Color; 2] = [Color::srgb(0.2, 0.45, 0.95), Color::srgb(0.9, 0.2, 0.2)];
+const PLAYER_COLORS: [Color; 8] = [
+    Color::srgb(0.2, 0.45, 0.95),
+    Color::srgb(0.9, 0.2, 0.2),
+    Color::srgb(0.15, 0.7, 0.15),
+    Color::srgb(0.9, 0.85, 0.1),
+    Color::srgb(0.1, 0.8, 0.8),
+    Color::srgb(0.7, 0.2, 0.8),
+    Color::srgb(0.6, 0.6, 0.6),
+    Color::srgb(1.0, 0.55, 0.0),
+];
 
 /// Colour of gaia units without a resource.
 const GAIA_COLOR: Color = Color::srgb(0.1, 0.35, 0.1);
@@ -55,6 +67,12 @@ fn main() -> AppExit {
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: "ageofrust".into(),
+            // Benchmarks measure the target resolution.
+            resolution: if options.bench.is_some() {
+                bevy::window::WindowResolution::new(1920, 1080)
+            } else {
+                default()
+            },
             ..default()
         }),
         ..default()
@@ -70,12 +88,10 @@ fn main() -> AppExit {
     .init_resource::<sprites::SheetCache>()
     .add_systems(Startup, spawn_camera)
     .add_systems(Update, present_by_focus);
+    fps::add(&mut app);
     if std::env::var_os("OAR_FPS").is_some() {
-        // Logs frames per second and frame time every second.
-        app.add_plugins((
-            bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(),
-            bevy::diagnostic::LogDiagnosticsPlugin::default(),
-        ));
+        // Also logs frames per second and frame time every second.
+        app.add_plugins(bevy::diagnostic::LogDiagnosticsPlugin::default());
     }
     let initial = if options.mode.is_some() {
         AppState::Playing
@@ -111,6 +127,14 @@ fn main() -> AppExit {
             seed: options.seed,
         })
         .insert_resource(AiChoice(options.ai));
+    if let Some(out) = options.bench.clone() {
+        app.insert_resource(bench::BenchRun::new(out)).add_systems(
+            Update,
+            bench::run
+                .run_if(in_state(AppState::Playing))
+                .run_if(resource_exists::<Game>),
+        );
+    }
     app.add_systems(Update, screenshot_menu.run_if(in_state(AppState::Menu)));
     add_game_systems(&mut app);
     app.run()
@@ -122,6 +146,7 @@ fn add_game_systems(app: &mut App) {
         Update,
         (
             center_camera,
+            view::track_viewport,
             pointer_over_ui,
             minimap::click,
             (
@@ -196,6 +221,7 @@ struct StopAt(Option<u64>);
 fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
     app.insert_resource(content::sandbox(None))
         .init_resource::<MapChoice>()
+        .init_resource::<view::Viewport>()
         .init_resource::<AiChoice>()
         .insert_resource(StopAt(stop_at))
         .insert_state(initial)
@@ -211,6 +237,10 @@ fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
 /// Creates the game the [`Launch`] asks for. A connection that fails at
 /// once returns to the start screen, unless the run is scripted with
 /// `--exit-at`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes its parameters as system params"
+)]
 fn start_game(
     mut commands: Commands,
     content: Res<content::Content>,
@@ -218,6 +248,7 @@ fn start_game(
     stop_at: Res<StopAt>,
     map_choice: Res<MapChoice>,
     ai: Res<AiChoice>,
+    bench: Option<Res<bench::BenchRun>>,
     mut next: ResMut<NextState<AppState>>,
 ) {
     let data = content.data.clone();
@@ -226,7 +257,12 @@ fn start_game(
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |d| d.as_nanos() as u64)
     });
-    let setup = content.setup(&map_choice.name, seed);
+    let script = bench.is_some();
+    let setup = if script {
+        oar_bench::battle(&data, oar_bench::Size::FULL)
+    } else {
+        content.setup(&map_choice.name, seed)
+    };
     let players = setup.players;
     let sim = Sim::new(data.clone(), &setup).expect("sandbox setup is valid");
     let net = connect(&launch, &data, &setup);
@@ -240,7 +276,14 @@ fn start_game(
         net,
         recenter: true,
         stop_at: stop_at.0,
-        fog: Fog::new(sim.map().width(), sim.map().height()),
+        fog: {
+            let mut fog = Fog::new(sim.map().width(), sim.map().height());
+            if script {
+                // Every unit drawn: the worst case.
+                fog.reveal_all();
+            }
+            fog
+        },
         fog_tick: None,
         previous: positions(&sim),
         sim,
@@ -250,7 +293,8 @@ fn start_game(
         placing: None,
         feedback: None,
         menu_open: false,
-        ai: if launch.mode == Mode::Offline && ai.0 {
+        script,
+        ai: if launch.mode == Mode::Offline && ai.0 && !script {
             (0..players)
                 .map(PlayerId)
                 .filter(|&p| p != sandbox::LOCAL_PLAYER)
@@ -268,16 +312,16 @@ fn end_game(mut commands: Commands, game: Res<Game>, mut status: ResMut<menu::Me
         status.0.clone_from(reason);
     }
     commands.remove_resource::<Game>();
-    commands.remove_resource::<TerrainMaterials>();
     commands.remove_resource::<minimap::MinimapImage>();
 }
 
 /// Waits for vsync only while the window has focus. A hidden window under
 /// vsync can stall each frame for a second, which would slow the game and,
 /// in lockstep, every other player; unfocused, winit caps updates at 60 Hz.
-fn present_by_focus(mut windows: Query<&mut Window>) {
+fn present_by_focus(mut windows: Query<&mut Window>, bench: Option<Res<bench::BenchRun>>) {
     for mut window in &mut windows {
-        let mode = if window.focused {
+        // A benchmark measures frames as fast as they come.
+        let mode = if window.focused && bench.is_none() {
             bevy::window::PresentMode::AutoVsync
         } else {
             bevy::window::PresentMode::AutoNoVsync
@@ -434,6 +478,8 @@ pub struct Game {
     pub menu_open: bool,
     /// Players the computer plays, in single player.
     ai: Vec<PlayerId>,
+    /// Whether every player follows the benchmark battle's script.
+    script: bool,
 }
 
 impl Game {
@@ -536,35 +582,19 @@ fn update_fog(mut game: ResMut<Game>) {
     }
 }
 
-/// A map tile and its terrain index.
-#[derive(Component)]
-struct TileView(oar_core::Tile, usize);
-
-/// Per terrain, its materials when visible, explored and unexplored.
-#[derive(Resource)]
-struct TerrainMaterials(Vec<[Handle<ColorMaterial>; 3]>);
-
-/// Gives every tile the material of its fog state when the fog changed.
+/// Gives terrain chunks the colours of their tiles' fog when the fog changed.
 fn draw_fog(
     game: Res<Game>,
-    materials: Res<TerrainMaterials>,
     mut drawn: Local<Option<u64>>,
-    mut tiles: Query<(&TileView, &mut MeshMaterial2d<ColorMaterial>)>,
+    mut chunks: Query<&mut terrain::TerrainChunk>,
+    mut meshes: ResMut<Assets<Mesh>>,
 ) {
     if *drawn == Some(game.fog.generation()) {
         return;
     }
     *drawn = Some(game.fog.generation());
-    for (tile, mut material) in &mut tiles {
-        let state = match game.fog.tile(tile.0) {
-            TileFog::Visible => 0,
-            TileFog::Explored => 1,
-            TileFog::Unexplored => 2,
-        };
-        let handle = &materials.0[tile.1][state];
-        if material.0 != *handle {
-            material.0 = handle.clone();
-        }
+    for mut chunk in &mut chunks {
+        chunk.show(&game.fog, &mut meshes);
     }
 }
 
@@ -586,41 +616,12 @@ pub(crate) fn unit_color(sim: &Sim, unit: &Unit) -> Color {
         (Some(ResourceKind::Wood), _) => Color::srgb(0.05, 0.3, 0.08),
         (Some(ResourceKind::Gold), _) => Color::srgb(0.95, 0.8, 0.1),
         (Some(ResourceKind::Stone), _) => Color::srgb(0.6, 0.6, 0.6),
-        (None, Some(p)) if unit.is_complete() => PLAYER_COLORS[usize::from(p.0)],
-        (None, Some(p)) => PLAYER_COLORS[usize::from(p.0)].with_alpha(0.35),
+        (None, Some(p)) if unit.is_complete() => {
+            PLAYER_COLORS[usize::from(p.0) % PLAYER_COLORS.len()]
+        }
+        (None, Some(p)) => PLAYER_COLORS[usize::from(p.0) % PLAYER_COLORS.len()].with_alpha(0.35),
         (None, None) => GAIA_COLOR,
     }
-}
-
-/// Tiles a ground texture repeats over, in each direction.
-const TEXTURE_TILES: i32 = 8;
-
-/// A tile's diamond with texture coordinates from its map position, so that
-/// textures repeat seamlessly across tiles.
-fn tile_mesh(ne: i32, se: i32) -> Mesh {
-    use bevy::asset::RenderAssetUsages;
-    use bevy::mesh::{Indices, PrimitiveTopology};
-    let corners = [(0, 0), (1, 0), (1, 1), (0, 1)];
-    let positions: Vec<[f32; 3]> = corners
-        .iter()
-        .map(|&(dn, ds)| {
-            let p = view::phys_to_screen(dn as f32 - 0.5, ds as f32 - 0.5);
-            [p.x, p.y, 0.0]
-        })
-        .collect();
-    let t = TEXTURE_TILES as f32;
-    let uvs: Vec<[f32; 2]> = corners
-        .iter()
-        .map(|&(dn, ds)| [(ne + dn) as f32 / t, (se + ds) as f32 / t])
-        .collect();
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::default(),
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; 4])
-    .with_inserted_indices(Indices::U32(vec![0, 2, 1, 0, 3, 2]))
 }
 
 fn spawn_world(
@@ -637,8 +638,7 @@ fn spawn_world(
         content::Origin::Converted(dir) => Some(dir.join("terrain")),
         content::Origin::Sandbox(_) => None,
     };
-    let unexplored = materials.add(Color::srgb(0.02, 0.02, 0.03));
-    let terrain_materials: Vec<[Handle<ColorMaterial>; 3]> = sim
+    let terrain_materials: Vec<Handle<ColorMaterial>> = sim
         .data()
         .terrains
         .iter()
@@ -648,48 +648,26 @@ fn spawn_world(
                 .zip(t.texture.as_ref())
                 .and_then(|(dir, name)| sprites::load_texture(&dir.join(format!("{name}.png"))))
                 .map(|image| images.add(image));
-            let (color, dimmed) = match &texture {
-                Some(_) => (Color::WHITE, Color::srgb(0.45, 0.45, 0.45)),
-                None => {
-                    let color = Color::srgb_u8(t.color[0], t.color[1], t.color[2]);
-                    (
-                        color,
-                        Color::Srgba((color.to_srgba() * 0.45).with_alpha(1.0)),
-                    )
-                }
+            // Fog dims through the vertex colours.
+            let color = match &texture {
+                Some(_) => Color::WHITE,
+                None => Color::srgb_u8(t.color[0], t.color[1], t.color[2]),
             };
-            let material = |color| ColorMaterial {
+            materials.add(ColorMaterial {
                 color,
-                texture: texture.clone(),
+                texture,
                 ..default()
-            };
-            [
-                materials.add(material(color)),
-                materials.add(material(dimmed)),
-                unexplored.clone(),
-            ]
+            })
         })
         .collect();
-    let mut tile_meshes = BTreeMap::new();
-    for se in 0..i32::from(map.height()) {
-        for ne in 0..i32::from(map.width()) {
-            let tile = oar_core::Tile::new(ne, se);
-            let terrain = map.get(tile).expect("tile on map");
-            let key = (ne.rem_euclid(TEXTURE_TILES), se.rem_euclid(TEXTURE_TILES));
-            let mesh = tile_meshes
-                .entry(key)
-                .or_insert_with(|| meshes.add(tile_mesh(key.0, key.1)))
-                .clone();
-            commands.spawn((
-                TileView(tile, usize::from(terrain.0)),
-                DespawnOnExit(AppState::Playing),
-                Mesh2d(mesh),
-                MeshMaterial2d(terrain_materials[usize::from(terrain.0)][2].clone()),
-                Transform::from_translation(view::screen_of(tile.center()).extend(0.0)),
-            ));
-        }
+    for chunk in terrain::chunks(map) {
+        let (material, bundle) = terrain::TerrainChunk::spawn(chunk, &game.fog, &mut meshes);
+        commands.spawn((
+            bundle,
+            MeshMaterial2d(terrain_materials[material].clone()),
+            DespawnOnExit(AppState::Playing),
+        ));
     }
-    commands.insert_resource(TerrainMaterials(terrain_materials));
 }
 
 /// Runs as many fixed ticks as real time demands, applying pending orders on
@@ -725,8 +703,11 @@ fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>) {
                         payload,
                     })
                     .collect();
-                if at.is_multiple_of(oar_ai::THINK_EVERY) {
-                    for &player in &game.ai {
+                if game.script {
+                    commands.extend(oar_bench::script(&game.sim, at, oar_bench::FIGHT_AT));
+                }
+                for &player in &game.ai {
+                    if oar_ai::thinks_at(player, at) {
                         let thoughts = oar_ai::think(&game.sim, player);
                         commands.extend(thoughts.into_iter().map(|payload| Command {
                             tick: at,
@@ -815,17 +796,20 @@ fn sync_views(
     mut cues: ResMut<audio::Cues>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
-    mut views: Query<(&mut UnitView, &mut MeshMaterial2d<ColorMaterial>)>,
+    // Every view counts, with sprites or a plain shape.
+    mut views: Query<(&mut UnitView, Option<&mut MeshMaterial2d<ColorMaterial>>)>,
 ) {
     let sim = &game.sim;
     let mut drawn = BTreeSet::new();
-    for (mut view, mut material) in &mut views {
+    for (mut view, material) in &mut views {
         drawn.insert(view.0);
         if let Some(unit) = sim.unit(view.0)
             && unit.is_complete() != view.1
         {
             view.1 = unit.is_complete();
-            material.0 = materials.add(unit_color(sim, unit));
+            if let Some(mut material) = material {
+                material.0 = materials.add(unit_color(sim, unit));
+            }
         }
     }
     for unit in sim.units().iter().filter(|u| !drawn.contains(&u.id)) {
@@ -939,7 +923,10 @@ fn draw_units(
         let to = view::screen_of(unit.pos);
         let p = from.lerp(to, alpha) + footprint_offset(&game.sim, unit);
         // Lower on screen is closer to the viewer.
-        transform.translation = p.extend(1.0 - p.y * 1e-5);
+        let translation = p.extend(1.0 - p.y * 1e-5);
+        if transform.translation != translation {
+            transform.translation = translation;
+        }
     }
 }
 
@@ -999,10 +986,11 @@ fn animate_sprites(
     time: Res<Time>,
     mut cache: ResMut<sprites::SheetCache>,
     mut images: ResMut<Assets<Image>>,
-    mut units: Query<(Entity, &UnitView, &mut Sprited)>,
-    mut part_sprites: Query<(&mut Sprite, &mut Transform), Without<UnitView>>,
+    mut units: Query<(Entity, &UnitView, &mut Sprited, &Transform, &Visibility)>,
+    mut part_sprites: Query<SpritePart, Without<UnitView>>,
     mut cues: ResMut<audio::Cues>,
     mut sound_frames: Local<HashMap<Entity, (String, u16)>>,
+    viewport: Res<view::Viewport>,
 ) {
     let Some(sheets) = &content.sprites else {
         return;
@@ -1010,10 +998,21 @@ fn animate_sprites(
     let sim = &game.sim;
     let sounds = content.sounds.as_deref();
     let mut seen = HashSet::new();
-    for (entity, view, mut sprited) in &mut units {
+    for (entity, view, mut sprited, place, shown) in &mut units {
         let Some(unit) = sim.unit(view.0) else {
             continue;
         };
+        // Units out of sight or off screen are not animated.
+        if *shown == Visibility::Hidden
+            || !viewport.shows(place.translation.truncate(), view::CULL_MARGIN)
+        {
+            for &part in &sprited.parts {
+                if let Ok((_, _, mut visibility)) = part_sprites.get_mut(part) {
+                    visibility.set_if_neq(Visibility::Hidden);
+                }
+            }
+            continue;
+        }
         let Some(graphics) = sheets.manifest.units.get(&sim.type_of(unit).name) else {
             continue;
         };
@@ -1066,7 +1065,7 @@ fn animate_sprites(
             sprited.parts.push(part);
         }
         for (i, &part) in sprited.parts.iter().enumerate() {
-            let Ok((mut sprite, mut transform)) = part_sprites.get_mut(part) else {
+            let Ok((mut sprite, mut transform, mut visibility)) = part_sprites.get_mut(part) else {
                 continue;
             };
             let shown = layers.get(i).and_then(|(name, dx, dy)| {
@@ -1108,27 +1107,43 @@ fn animate_sprites(
             }
             match shown {
                 Some((image, frame, dx, dy, ..)) => {
-                    sprite.image = image;
-                    sprite.rect = Some(Rect::new(
+                    let rect = Some(Rect::new(
                         frame.x as f32,
                         frame.y as f32,
                         (frame.x + frame.w) as f32,
                         (frame.y + frame.h) as f32,
                     ));
-                    sprite.color = Color::WHITE.with_alpha(alpha);
+                    let color = Color::WHITE.with_alpha(alpha);
+                    // Only changes count: a changed sprite is prepared again
+                    // for drawing.
+                    if sprite.image != image || sprite.rect != rect || sprite.color != color {
+                        sprite.image = image;
+                        sprite.rect = rect;
+                        sprite.color = color;
+                    }
                     let offset = sprites::frame_offset(&frame, dx, dy);
                     // Later parts in front; parts stay within the unit's depth slot.
-                    transform.translation = offset.extend(i as f32 * 1e-7);
-                    commands.entity(part).insert(Visibility::Inherited);
+                    let translation = offset.extend(i as f32 * 1e-7);
+                    if transform.translation != translation {
+                        transform.translation = translation;
+                    }
+                    visibility.set_if_neq(Visibility::Inherited);
                 }
                 None => {
-                    commands.entity(part).insert(Visibility::Hidden);
+                    visibility.set_if_neq(Visibility::Hidden);
                 }
             }
         }
     }
     sound_frames.retain(|part, _| seen.contains(part));
 }
+
+/// A sprite drawing part of a unit.
+type SpritePart = (
+    &'static mut Sprite,
+    &'static mut Transform,
+    &'static mut Visibility,
+);
 
 /// A sprite drawing part of a corpse.
 type CorpsePart = (&'static mut Sprite, &'static mut Transform);
@@ -1270,7 +1285,7 @@ mod tests {
     use bevy::text::EditableText;
     use bevy::ui_widgets::Activate;
 
-    use super::{AppState, Game, Launch, TileView, add_lifecycle};
+    use super::{AppState, Game, Launch, add_lifecycle};
     use crate::menu::{Action, Field, MenuButton, MenuStatus};
     use crate::net::Mode;
 
@@ -1300,9 +1315,10 @@ mod tests {
 
     fn tiles(app: &mut App) -> usize {
         app.world_mut()
-            .query::<&TileView>()
+            .query::<&crate::terrain::TerrainChunk>()
             .iter(app.world())
-            .count()
+            .map(|c| c.tiles.len())
+            .sum()
     }
 
     fn button(app: &mut App, action: Action) -> Entity {
@@ -1464,6 +1480,78 @@ mod tests {
         assert_eq!(state(&app), AppState::Menu);
         assert!(app.world().get_resource::<Game>().is_none());
         button(&mut app, Action::Play);
+    }
+
+    #[test]
+    fn eight_players_have_eight_colours() {
+        let data = oar_bench::sandbox_data();
+        let sim = oar_sim::Sim::new(
+            data.clone(),
+            &oar_bench::battle(&data, oar_bench::Size::FULL),
+        )
+        .unwrap();
+        let mut colours = Vec::new();
+        for p in 0..8 {
+            let unit = sim
+                .units()
+                .iter()
+                .find(|u| {
+                    u.owner == Some(oar_sim::PlayerId(p))
+                        && u.is_complete()
+                        && sim.type_of(u).supply.is_none()
+                })
+                .expect("a unit of every player");
+            let c = super::unit_color(&sim, unit).to_srgba().to_u8_array();
+            assert!(!colours.contains(&c), "player {p} has its own colour");
+            colours.push(c);
+        }
+    }
+
+    #[test]
+    fn each_unit_drawn_with_sprites_gets_one_view() {
+        use oar_data::{SpriteManifest, UnitGraphics};
+
+        let mut app = app(Mode::Offline);
+        let mut content = crate::content::sandbox(None);
+        let units = content
+            .data
+            .unit_types
+            .iter()
+            .map(|t| {
+                let graphics = UnitGraphics {
+                    idle: Some(format!("{}_idle", t.name)),
+                    walk: None,
+                    attack: None,
+                    death: None,
+                    annexes: Vec::new(),
+                    jobs: Default::default(),
+                };
+                (t.name.clone(), graphics)
+            })
+            .collect();
+        content.sprites = Some(std::sync::Arc::new(crate::content::Sprites {
+            dir: std::env::temp_dir(),
+            manifest: SpriteManifest {
+                units,
+                ..SpriteManifest::default()
+            },
+        }));
+        app.insert_resource(content);
+        app.add_systems(
+            Update,
+            super::sync_views.run_if(in_state(AppState::Playing)),
+        );
+        enter(&mut app, AppState::Playing);
+        for _ in 0..3 {
+            app.update();
+        }
+        let units = app.world().resource::<Game>().sim.units().len();
+        let views = app
+            .world_mut()
+            .query::<&super::UnitView>()
+            .iter(app.world())
+            .count();
+        assert_eq!(views, units, "one view per unit, however many frames pass");
     }
 
     #[test]

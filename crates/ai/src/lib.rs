@@ -10,6 +10,12 @@ use oar_sim::{CommandPayload, PlayerId, Sim, Task, Unit, UnitId};
 /// How many ticks pass between two calls of [`think`] in a game.
 pub const THINK_EVERY: u64 = 10;
 
+/// Whether `player` thinks at `tick`: every [`THINK_EVERY`] ticks, each
+/// player on its own tick, so no frame carries every player's thinking.
+pub fn thinks_at(player: PlayerId, tick: u64) -> bool {
+    (tick + u64::from(player.0)).is_multiple_of(THINK_EVERY)
+}
+
 /// The share of villagers each resource should have early on, in percent:
 /// food for more villagers, wood for houses.
 const OPENING: [(ResourceKind, i64); 4] = [
@@ -148,6 +154,8 @@ impl<'a> Mind<'a> {
             }
         }
         let total = villagers.len() as i64;
+        // Each kind's sites, listed the first time a villager needs one.
+        let mut sites: [Option<Vec<&Unit>>; 4] = Default::default();
         for v in villagers
             .iter()
             .filter(|v| v.task() == Task::Idle && !v.is_moving())
@@ -171,11 +179,16 @@ impl<'a> Mind<'a> {
             });
             order.sort_by_key(|&(kind, share)| -(share * total - counts[kind.index()] * 100));
             let site = order.iter().find_map(|&(kind, _)| {
-                self.sim
-                    .units()
+                sites[kind.index()]
+                    .get_or_insert_with(|| {
+                        self.sim
+                            .units()
+                            .iter()
+                            .filter(|u| self.gatherable(u))
+                            .filter(|u| self.sim.type_of(u).supply.is_some_and(|s| s.kind == kind))
+                            .collect()
+                    })
                     .iter()
-                    .filter(|u| self.gatherable(u))
-                    .filter(|u| self.sim.type_of(u).supply.is_some_and(|s| s.kind == kind))
                     .min_by_key(|u| (distance2(u.pos, v.pos), u.id))
                     .map(|u| (kind, u.id))
             });
@@ -434,7 +447,22 @@ mod tests {
     use oar_data::{CivId, GameData};
     use oar_sim::{Command, CommandPayload, GameSetup, Map, PlayerId, Sim, StartUnit};
 
-    use super::{THINK_EVERY, think};
+    use super::{THINK_EVERY, think, thinks_at};
+
+    #[test]
+    fn players_think_on_their_own_ticks() {
+        use oar_sim::PlayerId;
+
+        for p in 0..8 {
+            let ticks: Vec<u64> = (0..30).filter(|&t| thinks_at(PlayerId(p), t)).collect();
+            assert_eq!(ticks.len(), 3, "once every {THINK_EVERY} ticks");
+            assert!(ticks.windows(2).all(|w| w[1] - w[0] == THINK_EVERY));
+        }
+        for t in 0..THINK_EVERY {
+            let thinking = (0..8).filter(|&p| thinks_at(PlayerId(p), t)).count();
+            assert!(thinking <= 1, "tick {t}: {thinking} players think at once");
+        }
+    }
 
     fn data() -> GameData {
         GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap()
