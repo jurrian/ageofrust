@@ -166,7 +166,7 @@ fn write_png(
     let mut encoder = png::Encoder::new(BufWriter::new(file), width.max(1), height.max(1));
     encoder.set_color(color);
     encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_compression(png::Compression::Fast);
+    encoder.set_compression(png::Compression::Balanced);
     let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
     let channels = if color == png::ColorType::Rgba { 4 } else { 1 };
     let blank;
