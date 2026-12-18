@@ -122,6 +122,7 @@ fn add_game_systems(app: &mut App) {
         Update,
         (
             center_camera,
+            view::track_viewport,
             pointer_over_ui,
             minimap::click,
             (
@@ -196,6 +197,7 @@ struct StopAt(Option<u64>);
 fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
     app.insert_resource(content::sandbox(None))
         .init_resource::<MapChoice>()
+        .init_resource::<view::Viewport>()
         .init_resource::<AiChoice>()
         .insert_resource(StopAt(stop_at))
         .insert_state(initial)
@@ -939,7 +941,10 @@ fn draw_units(
         let to = view::screen_of(unit.pos);
         let p = from.lerp(to, alpha) + footprint_offset(&game.sim, unit);
         // Lower on screen is closer to the viewer.
-        transform.translation = p.extend(1.0 - p.y * 1e-5);
+        let translation = p.extend(1.0 - p.y * 1e-5);
+        if transform.translation != translation {
+            transform.translation = translation;
+        }
     }
 }
 
@@ -999,10 +1004,11 @@ fn animate_sprites(
     time: Res<Time>,
     mut cache: ResMut<sprites::SheetCache>,
     mut images: ResMut<Assets<Image>>,
-    mut units: Query<(Entity, &UnitView, &mut Sprited)>,
-    mut part_sprites: Query<(&mut Sprite, &mut Transform), Without<UnitView>>,
+    mut units: Query<(Entity, &UnitView, &mut Sprited, &Transform, &Visibility)>,
+    mut part_sprites: Query<SpritePart, Without<UnitView>>,
     mut cues: ResMut<audio::Cues>,
     mut sound_frames: Local<HashMap<Entity, (String, u16)>>,
+    viewport: Res<view::Viewport>,
 ) {
     let Some(sheets) = &content.sprites else {
         return;
@@ -1010,10 +1016,21 @@ fn animate_sprites(
     let sim = &game.sim;
     let sounds = content.sounds.as_deref();
     let mut seen = HashSet::new();
-    for (entity, view, mut sprited) in &mut units {
+    for (entity, view, mut sprited, place, shown) in &mut units {
         let Some(unit) = sim.unit(view.0) else {
             continue;
         };
+        // Units out of sight or off screen are not animated.
+        if *shown == Visibility::Hidden
+            || !viewport.shows(place.translation.truncate(), view::CULL_MARGIN)
+        {
+            for &part in &sprited.parts {
+                if let Ok((_, _, mut visibility)) = part_sprites.get_mut(part) {
+                    visibility.set_if_neq(Visibility::Hidden);
+                }
+            }
+            continue;
+        }
         let Some(graphics) = sheets.manifest.units.get(&sim.type_of(unit).name) else {
             continue;
         };
@@ -1066,7 +1083,7 @@ fn animate_sprites(
             sprited.parts.push(part);
         }
         for (i, &part) in sprited.parts.iter().enumerate() {
-            let Ok((mut sprite, mut transform)) = part_sprites.get_mut(part) else {
+            let Ok((mut sprite, mut transform, mut visibility)) = part_sprites.get_mut(part) else {
                 continue;
             };
             let shown = layers.get(i).and_then(|(name, dx, dy)| {
@@ -1108,27 +1125,43 @@ fn animate_sprites(
             }
             match shown {
                 Some((image, frame, dx, dy, ..)) => {
-                    sprite.image = image;
-                    sprite.rect = Some(Rect::new(
+                    let rect = Some(Rect::new(
                         frame.x as f32,
                         frame.y as f32,
                         (frame.x + frame.w) as f32,
                         (frame.y + frame.h) as f32,
                     ));
-                    sprite.color = Color::WHITE.with_alpha(alpha);
+                    let color = Color::WHITE.with_alpha(alpha);
+                    // Only changes count: a changed sprite is prepared again
+                    // for drawing.
+                    if sprite.image != image || sprite.rect != rect || sprite.color != color {
+                        sprite.image = image;
+                        sprite.rect = rect;
+                        sprite.color = color;
+                    }
                     let offset = sprites::frame_offset(&frame, dx, dy);
                     // Later parts in front; parts stay within the unit's depth slot.
-                    transform.translation = offset.extend(i as f32 * 1e-7);
-                    commands.entity(part).insert(Visibility::Inherited);
+                    let translation = offset.extend(i as f32 * 1e-7);
+                    if transform.translation != translation {
+                        transform.translation = translation;
+                    }
+                    visibility.set_if_neq(Visibility::Inherited);
                 }
                 None => {
-                    commands.entity(part).insert(Visibility::Hidden);
+                    visibility.set_if_neq(Visibility::Hidden);
                 }
             }
         }
     }
     sound_frames.retain(|part, _| seen.contains(part));
 }
+
+/// A sprite drawing part of a unit.
+type SpritePart = (
+    &'static mut Sprite,
+    &'static mut Transform,
+    &'static mut Visibility,
+);
 
 /// A sprite drawing part of a corpse.
 type CorpsePart = (&'static mut Sprite, &'static mut Transform);
