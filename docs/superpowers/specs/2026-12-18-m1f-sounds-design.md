@@ -47,7 +47,7 @@ Sixth part of milestone 1, after [1e](2026-12-18-m1e-terrain-design.md). The mai
   - positional audio and volume settings;
   - civilisation voice languages beyond what the events give.
 
-## Status: paused after task 1
+## Status: paused after task 1, then resumed
 
 Tracing real unit events changed the picture:
 
@@ -61,4 +61,22 @@ Tracing real unit events changed the picture:
 - **Build:** Bevy audio on Linux needs the ALSA development headers (`libasound2-dev`), which are not installed on the development machine; installing them needs the user's consent.
 
 Done and kept: reading AKPK packages, and converting Wwise Opus to Ogg Opus without re-encoding (task 1).
-Next, when the user agrees: the ww2ogg port with bundled codebooks, the event resolution above, and the ALSA headers.
+
+## Resumed: what was built
+
+The user asked for working sound, which settled both open questions.
+
+- **Vorbis:** `wwise/vorbis.rs` ports ww2ogg's setup and packet rebuilding for the one layout DE uses (0x42-byte `fmt`, 2-byte packet headers, modified packets, external codebooks). The aoTuV 6.03 codebook library is bundled with its BSD licence. Granule positions are computed from the block sizes, so files decode and seek normally. All 5,845 embedded Vorbis sounds convert; 63 prefetched ones embed only their start and are taken whole from the stream tables.
+- **PCM** media become plain WAV files. **Opus** media are not used by any unit sound and stay out; Bevy has no Opus decoder.
+- **Hierarchy:**
+  - Children are found by parent pointers, at offset 26 in sounds and 8 in containers. This replaced the body-scanning heuristic.
+  - Events hold 7 bytes, a count byte, then action ids. Play actions are type 0x0403.
+  - Switch containers list `(state, count, children)` entries. A state is the FNV-1 hash of a lowercased name, and DE switches voices by civilisation. Converted civilisation names match these states directly, in plural form, or through a two-entry alias table (`british` → `britons`, `french` → `franks`).
+- **Manifest:** `sounds.ron` gives, per unit type, selection, command, creation and death `SoundSet`s. Each set holds shared files and per-civilisation files. Death uses the unit's own event, else its dying graphic's. Arabia's conversion writes 2,294 files (36 MB) for 344 unit types in about 3 s.
+- **Game:**
+  - Bevy audio with the `vorbis` and `wav` features.
+  - Sounds play on selection, on orders, when the local player's unit is trained, and when the player sees a unit die. A unit counts as trained when its id comes after the start units and it is complete.
+  - Each occasion keeps a minimum gap between sounds.
+  - Files are picked with client-only random numbers.
+  - A civilisation without its own voice uses the shared files, then the British voice.
+- **Still out:** ambient sounds, music, attack and gathering sounds, positional audio and volume settings.
