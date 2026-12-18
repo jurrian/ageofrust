@@ -9,7 +9,7 @@ Sources, read 2026-12-18:
 - openage's ideas docs: `doc/ideas/`.
 - The openage blog ([blog.openage.dev](https://blog.openage.dev), source in [SFTtech/openage-blog](https://github.com/SFTtech/openage-blog)): devlogs from 2022-09 to 2025-06, and the design posts.
 
-**Caveat:** most mechanics notes measure *The Age of Kings* or *The Conquerors*, often from community videos. Treat every number as a starting point and check it against DE2's `.dat` and its behaviour before you rely on it.
+**DE is the reference.** ageofrust must behave as close to AoE2 DE as possible, quirks included (see `CLAUDE.md`). Most mechanics notes here measure *The Age of Kings* or *The Conquerors*, often from community videos. Every number and rule below is a lead to check against DE2's `.dat` and DE's behaviour. Where DE differs, DE wins.
 
 ## Summary
 
@@ -21,7 +21,7 @@ Sources, read 2026-12-18:
 | 4 | Full damage formula: armour classes, minimum 1, elevation | sim, combat | M | Yes: next combat feature | |
 | 5 | Build speed `3t / (n + 2)` | sim, economy | S | Yes: quick fix | |
 | 6 | Builders switch to gathering after building a drop site | sim, economy | S | Yes | |
-| 7 | Keep carried resources unless switching to a different resource | sim, economy | S | Yes, verify on DE | |
+| 7 | Keep carried resources unless switching to a different resource | sim, economy | S | Yes, as DE does it | |
 | 8 | Repair rates and costs | sim, economy | S | With repair | |
 | 9 | Garrison arrow formula, town bell, ram speed | sim | M | With garrisoning | |
 | 10 | Accuracy, stray damage, ballistics | sim, combat | M | With projectiles | |
@@ -35,7 +35,7 @@ Sources, read 2026-12-18:
 | 18 | One movement grid per movement type (land, water, air) | sim | M | With ships | |
 | 19 | Network: AoE2's turns, time sync, sender checks | net | M | Adaptive delay; check senders | |
 | 20 | Score categories | sim, UI | S | With an end-of-game screen | |
-| 21 | Interface ideas from openage | game | varies | Choose individually | |
+| 21 | Interface ideas from openage | game | varies | Only where DE has them | |
 
 Effort: S under a day, M a few days, L a week or more.
 
@@ -71,7 +71,7 @@ After optimising, a request takes 0.3 to 2 ms. The high-level A* then takes abou
 
 **ageofrust:** paths descend an 8-direction field and add a waypoint at every change of direction. A move at any other angle zigzags.
 
-**Suggestion:** yes. Players notice this, and it is cheaper than smoothing with string-pulling afterwards. If #1 is built, carry the flags through portals.
+**Suggestion:** yes, so that units move like they do in DE. It is also cheaper than smoothing with string-pulling afterwards. If #1 is built, carry the flags through portals.
 
 ### 18. One grid per movement type
 
@@ -103,7 +103,7 @@ damage = max(1, (max(0, melee - melee_armour)
 - Accuracy falls off with distance: 100 % up to 2 tiles, then towards a minimum (80 % for the measured longbowman). A miss lands within `distance × rand(0, accuracy_error_radius)` of the target, and larger targets are easier to hit.
 - Before *Ballistics*, units fire at where the target is now. After it, they fire at where it will be.
 - Only the onager hurts friendly units.
-- **Quirk:** damage is computed when the projectile hits, with the attacker's stats at that moment. A shot from a unit that has since died loses its elevation bonus, and a trebuchet that is packed up while its shot is in the air does 1 damage. **Decide whether to copy this.** Fixing the damage at firing time is simpler and fairer, but it breaks with how the game behaves.
+- **Quirk:** damage is computed when the projectile hits, with the attacker's stats at that moment. A shot from a unit that has since died loses its elevation bonus, and a trebuchet that is packed up while its shot is in the air does 1 damage. **Do what DE does:** measure whether DE still behaves this way, and copy it if it does.
 
 **Suggestion:** use with the projectiles feature. Every random draw must come from the simulation's random generator.
 
@@ -137,7 +137,7 @@ When builders finish a drop site, they switch to the resource it accepts and gat
 
 In HD and later, a villager loses what it carries only when sent to gather a *different* resource. Food stays food whether the villager was a shepherd, hunter, forager or farmer.
 
-**Suggestion:** yes, after checking that DE behaves the same.
+**Suggestion:** yes, matching DE exactly.
 
 ### 8. Repair
 
@@ -182,7 +182,7 @@ Buildings repair at 750 HP/min, and siege and ships at 25 % of that. Each villag
   - marching, the automatic formation for moves of more than 10 tiles: a narrow column that fits through gaps.
 - **Reading:** Dave Pottinger's two Gamasutra articles on coordinated unit movement.
 
-**Suggestion:** later. Do #2 and #3 first. Even a plain "same speed, same path" for groups would be a good first step.
+**Suggestion:** later, matching DE's formations, which may differ from these AoC notes. Do #2 and #3 first. A plain "same speed, same path" for groups would be a good first step.
 
 ### 15. Waypoints, selection and groups
 
@@ -241,9 +241,9 @@ The notes describe the AoE1 score in detail, in 5 categories: military, economy,
 
 ## Interface ideas from openage
 
-### 21. Ideas worth considering
+### 21. Ideas, only where DE has them
 
-openage's `doc/ideas/` lists improvements over the original game. The ones that fit ageofrust:
+openage's `doc/ideas/` lists improvements over the original game. ageofrust follows DE, so an idea is in only if DE already has it, and the rest stay out unless explicitly asked for. Check each against DE:
 
 - no low limit on selection size, and more than 10 control groups;
 - customisable hotkeys for everything, already on our list for the settings menu;

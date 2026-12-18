@@ -1,5 +1,13 @@
 # CLAUDE.md
 
+## AoE2 DE is the reference
+
+The game must behave as close to Age of Empires II: Definitive Edition as possible. DE's own data (`.dat`) and its behaviour in game decide every gameplay number, rule and quirk.
+
+- Other sources (openage's notes, which mostly describe *The Age of Kings*, *The Conquerors* or HD, as well as wikis and videos of older versions) are leads to check against DE, never the answer.
+- Don't choose a "fairer", "simpler" or "nicer" rule over what DE does. If DE's behaviour isn't known, say that it must be measured on DE, rather than picking one.
+- Features DE doesn't have stay out, unless the user asks for them.
+
 ## Parallel work: one feature, one branch, one worktree
 
 Several Claude Code sessions may work on this repo at the same time. To keep them from overwriting each other's files, git index or build output:
