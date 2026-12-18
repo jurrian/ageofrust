@@ -473,3 +473,50 @@ fn every_embedded_vorbis_sound_converts_and_decodes() {
     assert!(converted > 5000, "{converted} converted");
     assert!(failed.is_empty(), "{failed:#?}");
 }
+
+#[test]
+fn unit_sounds_export_per_civilisation() {
+    let Some(game) = game() else { return };
+    let dat = Dat::read(&inflate(&std::fs::read(game.join(DAT_PATH)).unwrap()).unwrap()).unwrap();
+    let strings = Strings::parse(
+        &std::fs::read_to_string(
+            game.join("resources/en/strings/key-value/key-value-strings-utf8.txt"),
+        )
+        .unwrap(),
+    );
+    let units = oar_convert::map::unit_names(&dat, &strings);
+    let out = std::env::temp_dir().join(format!("oar-sounds-{}", std::process::id()));
+    let mut report = oar_convert::map::Report::default();
+    let started = std::time::Instant::now();
+    let (manifest, files) =
+        oar_convert::sounds::export(&dat, &units, &game, &out, &mut report).unwrap();
+    println!(
+        "{files} files for {} units in {:.0?}",
+        manifest.units.len(),
+        started.elapsed()
+    );
+    println!("report: {report}");
+    for (what, f) in [("select", 0), ("command", 1), ("create", 2), ("death", 3)] {
+        let n = manifest
+            .units
+            .values()
+            .filter(|u| ![&u.select, &u.command, &u.create, &u.death][f].is_empty())
+            .count();
+        println!("{what}: {n}");
+    }
+    let villager = units[&83].clone();
+    let sounds = &manifest.units[&villager];
+    let british = sounds.select.for_civ("british");
+    let franks = sounds.select.for_civ("franks");
+    assert!(!british.is_empty() && !franks.is_empty());
+    assert!(
+        british.iter().all(|f| !franks.contains(f)),
+        "each speaks its own language"
+    );
+    assert!(!sounds.command.for_civ("british").is_empty());
+    for file in british.iter().chain(franks) {
+        assert!(out.join(file).is_file(), "{file}");
+    }
+    assert!(files > 1000, "{files} files");
+    std::fs::remove_dir_all(&out).unwrap();
+}

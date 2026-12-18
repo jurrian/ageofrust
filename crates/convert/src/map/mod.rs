@@ -152,6 +152,7 @@ fn terrains(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> Vec<Terrain> {
 }
 
 pub mod civs;
+pub use civs::civ_names;
 #[cfg(test)]
 pub(crate) mod sample;
 pub mod techs;

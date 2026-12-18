@@ -17,8 +17,8 @@ const UNIT_ENABLED: u8 = 2;
 /// The Dark Age technology, which every player has.
 const DARK_AGE: i16 = 104;
 
-/// Converts every civilisation but Gaia.
-pub fn convert_civs(dat: &Dat, units: &Units, techs: &Techs, report: &mut Report) -> Vec<Civ> {
+/// The names every civilisation but Gaia gets, in file order.
+pub fn civ_names(dat: &Dat) -> Vec<String> {
     let mut taken = BTreeSet::new();
     dat.civs
         .iter()
@@ -30,6 +30,19 @@ pub fn convert_civs(dat: &Dat, units: &Units, techs: &Techs, report: &mut Report
                 name = format!("{name}_{index}");
                 taken.insert(name.clone());
             }
+            name
+        })
+        .collect()
+}
+
+/// Converts every civilisation but Gaia.
+pub fn convert_civs(dat: &Dat, units: &Units, techs: &Techs, report: &mut Report) -> Vec<Civ> {
+    dat.civs
+        .iter()
+        .enumerate()
+        .skip(1)
+        .zip(civ_names(dat))
+        .map(|((index, civ), name)| {
             let mut disabled = Vec::new();
             let mut bonuses = Vec::new();
             let bundle = |id: i16| {

@@ -12,7 +12,7 @@ const PALETTE_PATH: &str = "resources/_common/palettes/original.pal";
 /// The English strings, relative to the game folder.
 const STRINGS_PATH: &str = "resources/en/strings/key-value/key-value-strings-utf8.txt";
 
-const USAGE: &str = "usage: oar-convert info [--game PATH]\n       oar-convert convert [--game PATH] [--out DIR] [--no-sprites | --sprites-only]";
+const USAGE: &str = "usage: oar-convert info [--game PATH]\n       oar-convert convert [--game PATH] [--out DIR] [--no-sprites | --sprites-only]\n\n--no-sprites leaves out sprites and sounds.";
 
 fn main() -> ExitCode {
     match run(std::env::args().skip(1).collect()) {
@@ -115,6 +115,21 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 "wrote {} sprite sheets ({} MB) in {:.0?}",
                 manifest.graphics.len(),
                 bytes / 1_000_000,
+                started.elapsed()
+            );
+            let started = std::time::Instant::now();
+            let (sounds, files) = oar_convert::sounds::export(
+                &dat,
+                &units,
+                &game_path,
+                &out.join("sounds"),
+                &mut report,
+            )?;
+            let ron = ron::ser::to_string(&sounds).map_err(|e| e.to_string())?;
+            std::fs::write(out.join("sounds.ron"), ron).map_err(|e| e.to_string())?;
+            println!(
+                "wrote {files} sounds for {} unit types in {:.0?}",
+                sounds.units.len(),
                 started.elapsed()
             );
         }

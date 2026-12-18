@@ -9,6 +9,7 @@ pub mod maps;
 pub mod paths;
 pub mod reader;
 pub mod sld;
+pub mod sounds;
 pub mod sprites;
 pub mod strings;
 pub mod wwise;
