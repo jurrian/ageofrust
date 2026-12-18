@@ -18,6 +18,10 @@ pub mod kind {
     pub const SWITCH: u8 = 6;
     pub const ACTOR_MIXER: u8 = 7;
     pub const LAYER: u8 = 9;
+    pub const MUSIC_SEGMENT: u8 = 10;
+    pub const MUSIC_TRACK: u8 = 11;
+    pub const MUSIC_SWITCH: u8 = 12;
+    pub const MUSIC_PLAYLIST: u8 = 13;
 }
 
 /// A sound bank's media and objects, by id.

@@ -14,6 +14,7 @@ path = "src/bin/viewer.rs"
 
 [dependencies]
 ron.workspace = true
+serde.workspace = true
 oar-core.workspace = true
 oar-data.workspace = true
 oar-sim.workspace = true
@@ -21,6 +22,7 @@ oar-net.workspace = true
 oar-maps.workspace = true
 oar-ai.workspace = true
 # Gamepads and Wayland stay off until the milestones that need them.
+rusty-opus = "1.2.1"
 bevy = { version = "0.20", default-features = false, features = [
     "default_app",
     "std",

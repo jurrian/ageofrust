@@ -488,8 +488,9 @@ fn unit_sounds_export_per_civilisation() {
     let out = std::env::temp_dir().join(format!("oar-sounds-{}", std::process::id()));
     let mut report = oar_convert::map::Report::default();
     let started = std::time::Instant::now();
+    let terrains = oar_convert::map::terrain_names(&dat, &strings);
     let (manifest, files) =
-        oar_convert::sounds::export(&dat, &units, &game, &out, &mut report).unwrap();
+        oar_convert::sounds::export(&dat, &units, &terrains, &game, &out, &mut report).unwrap();
     println!(
         "{files} files for {} units in {:.0?}",
         manifest.units.len(),
@@ -518,5 +519,52 @@ fn unit_sounds_export_per_civilisation() {
         assert!(out.join(file).is_file(), "{file}");
     }
     assert!(files > 1000, "{files} files");
+    for state in ["menu", "game", "victory", "defeat"] {
+        let tracks = manifest.music.get(state).map_or(0, Vec::len);
+        println!("music {state}: {tracks} tracks");
+        assert!(tracks > 0, "{state} music");
+    }
+    println!(
+        "{} events, {} terrains, {} graphics",
+        manifest.events.len(),
+        manifest.terrains.len(),
+        manifest.graphics.len()
+    );
+    for key in [
+        "button_select",
+        "age_up",
+        "under_attack",
+        "error",
+        "civ_jingle",
+    ] {
+        assert!(
+            manifest.events.get(key).is_some_and(|s| !s.is_empty()),
+            "{key}"
+        );
+    }
+    let jingle = &manifest.events["civ_jingle"];
+    println!(
+        "civ jingle: {} shared, {} civilisations",
+        jingle.any.len(),
+        jingle.civs.len()
+    );
+    assert!(!manifest.terrains.is_empty(), "terrain ambience");
+    let frames: Vec<u16> = manifest
+        .graphics
+        .values()
+        .flatten()
+        .map(|g| g.frame)
+        .collect();
+    println!(
+        "graphic sound frames: {:?}",
+        &frames[..frames.len().min(40)]
+    );
+    assert!(manifest.graphics.len() > 100, "graphic sounds");
+    let mut opus = 0;
+    for file in manifest.music.values().flatten() {
+        assert!(out.join(file).is_file(), "{file}");
+        opus += usize::from(file.ends_with(".opus"));
+    }
+    assert!(opus > 0, "music is Opus");
     std::fs::remove_dir_all(&out).unwrap();
 }

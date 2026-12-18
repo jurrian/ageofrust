@@ -36,6 +36,8 @@ pub struct Options {
     pub seed: Option<u64>,
     /// Whether the computer plays the other players in single player.
     pub ai: bool,
+    /// Whether the game starts silent, leaving the saved volumes alone.
+    pub mute: bool,
 }
 
 /// Which data to play.
@@ -50,7 +52,7 @@ pub enum Content {
 }
 
 /// How to use the options.
-pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--map NAME] [--seed N] [--no-ai] [--name NAME] [--exit-at TICK] [--screenshot PATH.png]";
+pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--map NAME] [--seed N] [--no-ai] [--mute] [--name NAME] [--exit-at TICK] [--screenshot PATH.png]";
 
 /// Parses the command-line arguments, without the program name.
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -63,6 +65,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
         map: "arabia".into(),
         seed: None,
         ai: true,
+        mute: false,
     };
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -77,6 +80,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
             "--name" => options.name = value()?,
             "--map" => options.map = value()?.to_lowercase(),
             "--no-ai" => options.ai = false,
+            "--mute" => options.mute = true,
             "--seed" => {
                 let seed = value()?;
                 options.seed = Some(seed.parse().map_err(|_| format!("bad seed {seed:?}"))?);
@@ -168,6 +172,7 @@ mod tests {
                 map: "arabia".into(),
                 seed: None,
                 ai: true,
+                mute: false,
             })
         );
         assert_eq!(args("--play").unwrap().mode, Some(Mode::Offline));
@@ -228,6 +233,8 @@ mod tests {
         assert_eq!((o.map.as_str(), o.seed), ("black_forest", Some(42)));
         assert!(args("--seed soon").is_err());
         assert!(!args("--no-ai").unwrap().ai);
+        assert!(args("--mute").unwrap().mute);
+        assert!(!args("--play").unwrap().mute);
     }
 
     #[test]

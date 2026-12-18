@@ -8,12 +8,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use oar_data::{SoundManifest, SoundSet, UnitSounds};
+use oar_data::{GraphicSound, SoundManifest, SoundSet, UnitSounds};
 
 use crate::dat::Dat;
 use crate::map::Report;
 use crate::wwise::akpk::Package;
-use crate::wwise::bank::Bank;
+use crate::wwise::bank::{Bank, kind};
 use crate::wwise::events::{Hierarchy, Resolved, fnv1};
 use crate::wwise::vorbis::{self, Codebooks};
 
@@ -24,6 +24,36 @@ const STATE_ALIASES: &[(&str, &str)] = &[("british", "britons"), ("french", "fra
 const VORBIS: u16 = 0xFFFF;
 const PCM: u16 = 0x0001;
 const PCM_EXTENSIBLE: u16 = 0xFFFE;
+const OPUS: u16 = 0x3041;
+
+/// The game's list of named interface and event sounds.
+const SOUNDS_JSON: &str = "resources/_common/dat/sounds.json";
+
+/// Music states of DE's music switch, and the names the manifest uses.
+const MUSIC_STATES: &[(&str, &str)] = &[
+    ("frontend", "menu"),
+    ("lobby", "game"),
+    ("map", "game"),
+    ("win", "victory"),
+    ("lose", "defeat"),
+];
+
+/// The (key, event name) pairs of `sounds.json`.
+pub fn sound_list(json: &str) -> Vec<(String, String)> {
+    // The string value after `"field"` and a colon, within one object.
+    let value = |object: &str, field: &str| -> Option<String> {
+        let at = object.find(&format!("\"{field}\""))? + field.len() + 2;
+        let rest = object[at..].trim_start().strip_prefix(':')?.trim_start();
+        let rest = rest.strip_prefix('"')?;
+        Some(rest[..rest.find('"')?].to_string())
+    };
+    json.split('{')
+        .filter_map(|chunk| {
+            let object = &chunk[..chunk.find('}').unwrap_or(chunk.len())];
+            Some((value(object, "key")?, value(object, "name")?))
+        })
+        .collect()
+}
 
 /// The Wwise switch states that stand for each civilisation, by state id.
 pub fn civ_states(civs: &[String]) -> BTreeMap<u32, String> {
@@ -103,16 +133,8 @@ fn unit_events(dat: &Dat, units: &BTreeMap<usize, String>) -> BTreeMap<String, [
             .action
             .as_ref()
             .map_or(0, |a| a.tail.wwise_command_sound_id);
-        let dying_graphic = usize::try_from(unit.object.head.dying_graphic)
-            .ok()
-            .and_then(|g| dat.graphics.get(g))
-            .and_then(Option::as_ref)
-            .map_or(0, |g| g.head.wwise_sound_id);
-        let death = if tail.wwise_dying_sound_id != 0 {
-            tail.wwise_dying_sound_id
-        } else {
-            dying_graphic
-        };
+        // A dying graphic's own sound plays through the graphic sounds.
+        let death = tail.wwise_dying_sound_id;
         let events = [
             tail.wwise_selection_sound_id,
             command,
@@ -150,15 +172,47 @@ fn convert_media(wem: &[u8], books: &Codebooks<'_>) -> Result<(&'static str, Vec
     match tag {
         VORBIS => Ok(("ogg", vorbis::wem_to_ogg(wem, books)?)),
         PCM | PCM_EXTENSIBLE => Ok(("wav", pcm_to_wav(wem)?)),
+        OPUS => Ok(("opus", crate::wwise::opus::wem_to_ogg(wem)?)),
         _ => Err(format!("format {tag:#06x}")),
     }
 }
 
-/// Exports the sounds of `units` (converted names by unit id) into `out`
-/// and returns their manifest and how many files were written.
+/// The sounds of a graphic as (frame, event): its attack sounds for the
+/// first angle, else its own sound at the first frame.
+fn graphic_events(graphic: &crate::dat::graphics::Graphic) -> Vec<(u16, u32)> {
+    let last = graphic.head.frame_count.saturating_sub(1);
+    let frame = |delay: i16| u16::try_from(delay).unwrap_or(0).min(last);
+    let attack: Vec<(u16, u32)> = graphic
+        .attack_sounds
+        .first()
+        .map(|a| {
+            [
+                (a.sound_delay0, a.wwise_sound0),
+                (a.sound_delay1, a.wwise_sound1),
+                (a.sound_delay2, a.wwise_sound2),
+            ]
+            .into_iter()
+            .filter(|&(_, e)| e != 0)
+            .map(|(d, e)| (frame(d), e))
+            .collect()
+        })
+        .unwrap_or_default();
+    if !attack.is_empty() {
+        attack
+    } else if graphic.head.wwise_sound_id != 0 {
+        vec![(0, graphic.head.wwise_sound_id)]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Exports the sounds of `units` and `terrains` (converted names by id),
+/// music and event sounds into `out`; returns their manifest and how many
+/// files were written.
 pub fn export(
     dat: &Dat,
     units: &BTreeMap<usize, String>,
+    terrains: &BTreeMap<usize, String>,
     game: &Path,
     out: &Path,
     report: &mut Report,
@@ -204,6 +258,50 @@ pub fn export(
             wanted.extend(set.states.values().flatten());
         }
         resolved.insert(name, sets);
+    }
+
+    let mut want = |r: Resolved| {
+        wanted.extend(&r.any);
+        wanted.extend(r.states.values().flatten());
+        r
+    };
+    let mut music: BTreeMap<&str, Resolved> = BTreeMap::new();
+    for switch in hierarchy.ids_of(kind::MUSIC_SWITCH) {
+        for (state, node) in hierarchy.music_states(switch) {
+            if let Some(&(_, name)) = MUSIC_STATES.iter().find(|(s, _)| fnv1(s) == state) {
+                let r = want(hierarchy.resolve(node, &BTreeSet::new()));
+                music.entry(name).or_default().any.extend(r.any);
+            }
+        }
+    }
+    let json = std::fs::read_to_string(game.join(SOUNDS_JSON)).unwrap_or_default();
+    let mut events = BTreeMap::new();
+    for (key, name) in sound_list(&json) {
+        events.insert(key, want(hierarchy.resolve(fnv1(&name), &state_ids)));
+    }
+    let mut ambience = BTreeMap::new();
+    for (&id, name) in terrains {
+        let event = dat
+            .terrain_block
+            .terrains
+            .get(id)
+            .map_or(0, |t| t.wwise_sound_id);
+        if event != 0 {
+            ambience.insert(name.clone(), want(hierarchy.resolve(event, &state_ids)));
+        }
+    }
+    let mut graphic_sounds: BTreeMap<String, Vec<(u16, Resolved)>> = BTreeMap::new();
+    for g in crate::sprites::graphics_of(dat, units) {
+        let Some(graphic) = dat.graphics[g].as_ref() else {
+            continue;
+        };
+        let sounds: Vec<(u16, Resolved)> = graphic_events(graphic)
+            .into_iter()
+            .map(|(frame, event)| (frame, want(hierarchy.resolve(event, &state_ids))))
+            .collect();
+        if !sounds.is_empty() {
+            graphic_sounds.insert(graphic.filename.clone(), sounds);
+        }
     }
 
     // Pass 2: convert the wanted media, streamed copies first since
@@ -273,7 +371,43 @@ pub fn export(
             })
             .collect(),
     };
+    let flat = |r: &Resolved| -> Vec<String> {
+        let mut media: BTreeSet<u32> = r.any.clone();
+        media.extend(r.states.values().flatten());
+        media.iter().filter_map(|m| files.get(m).cloned()).collect()
+    };
     let mut manifest = SoundManifest::default();
+    for (name, r) in &music {
+        let list = flat(r);
+        if !list.is_empty() {
+            manifest.music.insert(name.to_string(), list);
+        }
+    }
+    for (key, r) in &events {
+        let s = set(r);
+        if !s.is_empty() {
+            manifest.events.insert(key.clone(), s);
+        }
+    }
+    for (name, r) in &ambience {
+        let list = flat(r);
+        if !list.is_empty() {
+            manifest.terrains.insert(name.clone(), list);
+        }
+    }
+    for (name, sounds) in &graphic_sounds {
+        let list: Vec<GraphicSound> = sounds
+            .iter()
+            .map(|(frame, r)| GraphicSound {
+                frame: *frame,
+                files: set(r),
+            })
+            .filter(|g| !g.files.is_empty())
+            .collect();
+        if !list.is_empty() {
+            manifest.graphics.insert(name.clone(), list);
+        }
+    }
     for (name, [select, command, create, death]) in &resolved {
         let sounds = UnitSounds {
             select: set(select),
@@ -290,7 +424,31 @@ pub fn export(
 
 #[cfg(test)]
 mod tests {
-    use super::{civ_states, pcm_to_wav};
+    use super::{civ_states, pcm_to_wav, sound_list};
+
+    #[test]
+    fn the_sound_list_pairs_keys_with_event_names() {
+        let json = r#"{
+   "sound_list": [
+      {
+         "key": "button_select",
+         "name": "Play_Button_Select"
+      },
+      { "name": "Play_Age_Up", "key": "age_up" }
+   ]
+}"#;
+        assert_eq!(
+            sound_list(json),
+            vec![
+                (
+                    "button_select".to_string(),
+                    "Play_Button_Select".to_string()
+                ),
+                ("age_up".to_string(), "Play_Age_Up".to_string()),
+            ]
+        );
+        assert!(sound_list("not json").is_empty());
+    }
     use crate::wwise::events::fnv1;
 
     #[test]

@@ -121,6 +121,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
             let (sounds, files) = oar_convert::sounds::export(
                 &dat,
                 &units,
+                &oar_convert::map::terrain_names(&dat, &strings),
                 &game_path,
                 &out.join("sounds"),
                 &mut report,

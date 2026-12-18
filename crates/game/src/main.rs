@@ -8,12 +8,14 @@ mod input;
 mod menu;
 mod minimap;
 mod net;
+mod opus_audio;
 mod sandbox;
+mod settings;
 mod sprites;
 mod start;
 mod view;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -68,12 +70,33 @@ fn main() -> AppExit {
     .init_resource::<sprites::SheetCache>()
     .add_systems(Startup, spawn_camera)
     .add_systems(Update, present_by_focus);
+    if std::env::var_os("OAR_FPS").is_some() {
+        // Logs frames per second and frame time every second.
+        app.add_plugins((
+            bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(),
+            bevy::diagnostic::LogDiagnosticsPlugin::default(),
+        ));
+    }
     let initial = if options.mode.is_some() {
         AppState::Playing
     } else {
         AppState::Menu
     };
     add_lifecycle(&mut app, initial, options.exit_at);
+    audio::add_playback(&mut app);
+    let settings_file = settings::settings_path();
+    let mut volumes = settings_file
+        .as_deref()
+        .map(settings::load)
+        .unwrap_or_default()
+        .volumes;
+    if options.mute {
+        volumes.master = 0;
+    }
+    app.insert_resource(volumes)
+        .insert_resource(settings::SettingsFile(
+            settings_file.filter(|_| !options.mute),
+        ));
     let content = content::load(&options.content);
     match content.notice() {
         Some(notice) => {
@@ -119,7 +142,6 @@ fn add_game_systems(app: &mut App) {
             animate_corpses,
             draw_selection,
             draw_health,
-            audio::play_cues,
             minimap::draw,
             hud::draw,
             exit_at,
@@ -173,7 +195,6 @@ struct StopAt(Option<u64>);
 /// leaving [`AppState::Playing`].
 fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
     app.insert_resource(content::sandbox(None))
-        .init_resource::<audio::Cues>()
         .init_resource::<MapChoice>()
         .init_resource::<AiChoice>()
         .insert_resource(StopAt(stop_at))
@@ -184,6 +205,7 @@ fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
         )
         .add_systems(OnExit(AppState::Playing), end_game);
     menu::add(app);
+    audio::add(app);
 }
 
 /// Creates the game the [`Launch`] asks for. A connection that fails at
@@ -876,7 +898,11 @@ fn draw_units(
                 && *visibility != Visibility::Hidden
             {
                 let civ = audio::civ_of(&game.sim, &game.setup, *owner);
-                cues.push(unit_type, civ, audio::Occasion::Death);
+                cues.push_at(
+                    audio::Sound::Unit(unit_type.clone(), audio::Occasion::Death),
+                    civ,
+                    Some(transform.translation.truncate()),
+                );
             }
             // A player's unit that disappears has died: leave its corpse.
             match sprited.and_then(|mut s| {
@@ -975,11 +1001,15 @@ fn animate_sprites(
     mut images: ResMut<Assets<Image>>,
     mut units: Query<(Entity, &UnitView, &mut Sprited)>,
     mut part_sprites: Query<(&mut Sprite, &mut Transform), Without<UnitView>>,
+    mut cues: ResMut<audio::Cues>,
+    mut sound_frames: Local<HashMap<Entity, (String, u16)>>,
 ) {
     let Some(sheets) = &content.sprites else {
         return;
     };
     let sim = &game.sim;
+    let sounds = content.sounds.as_deref();
+    let mut seen = HashSet::new();
     for (entity, view, mut sprited) in &mut units {
         let Some(unit) = sim.unit(view.0) else {
             continue;
@@ -1045,17 +1075,39 @@ fn animate_sprites(
                     let v = Vec2::from_angle(a);
                     sprites::facing(v.x, v.y, graphic.angles)
                 });
-                let frame = graphic
-                    .frames
-                    .get(sprites::frame_index(graphic, angle, elapsed))?;
+                let index = sprites::frame_index(graphic, angle, elapsed);
+                let frame = graphic.frames.get(index)?;
                 if frame.w == 0 || frame.h == 0 {
                     return None;
                 }
                 let image = cache.get(&sheets.dir, name, player, &mut images)?;
-                Some((image, *frame, *dx, *dy))
+                let local = (index % usize::from(graphic.frames_per_angle.max(1))) as u16;
+                Some((image, *frame, *dx, *dy, name, local))
             });
+            if let (Some(sounds), Some((.., name, local))) = (sounds, &shown)
+                && game.fog.shows(sim, game.player, unit)
+            {
+                let last = sound_frames
+                    .get(&part)
+                    .filter(|(n, _)| n == *name)
+                    .map(|(_, f)| *f);
+                if last != Some(*local) {
+                    let civ = audio::civ_of(sim, &game.setup, unit.owner);
+                    audio::graphic_sounds(
+                        &mut cues,
+                        &sounds.manifest,
+                        name,
+                        last,
+                        *local,
+                        &civ,
+                        to,
+                    );
+                    sound_frames.insert(part, ((*name).clone(), *local));
+                }
+                seen.insert(part);
+            }
             match shown {
-                Some((image, frame, dx, dy)) => {
+                Some((image, frame, dx, dy, ..)) => {
                     sprite.image = image;
                     sprite.rect = Some(Rect::new(
                         frame.x as f32,
@@ -1075,22 +1127,33 @@ fn animate_sprites(
             }
         }
     }
+    sound_frames.retain(|part, _| seen.contains(part));
 }
 
+/// A sprite drawing part of a corpse.
+type CorpsePart = (&'static mut Sprite, &'static mut Transform);
+
 /// Plays each corpse's death graphic once, fades it, then removes it.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes its parameters as system params"
+)]
 fn animate_corpses(
     mut commands: Commands,
     content: Res<content::Content>,
     time: Res<Time>,
     mut cache: ResMut<sprites::SheetCache>,
     mut images: ResMut<Assets<Image>>,
-    corpses: Query<(Entity, &Corpse)>,
-    mut part_sprites: Query<(&mut Sprite, &mut Transform), Without<UnitView>>,
+    corpses: Query<(Entity, &Corpse, &Transform, &Visibility)>,
+    mut part_sprites: Query<CorpsePart, (Without<UnitView>, Without<Corpse>)>,
+    mut cues: ResMut<audio::Cues>,
+    mut sound_frames: Local<HashMap<Entity, u16>>,
 ) {
     let Some(sheets) = &content.sprites else {
         return;
     };
-    for (entity, corpse) in &corpses {
+    sound_frames.retain(|corpse, _| corpses.contains(*corpse));
+    for (entity, corpse, place, visibility) in &corpses {
         let elapsed = time.elapsed_secs() - corpse.started;
         let Some(graphic) = sheets.manifest.graphics.get(&corpse.graphic) else {
             commands.entity(entity).despawn();
@@ -1105,10 +1168,25 @@ fn animate_corpses(
             let v = Vec2::from_angle(a);
             sprites::facing(v.x, v.y, graphic.angles)
         });
-        let frame = graphic
-            .frames
-            .get(sprites::death_frame(graphic, angle, elapsed))
-            .copied();
+        let index = sprites::death_frame(graphic, angle, elapsed);
+        let frame = graphic.frames.get(index).copied();
+        let local = (index % usize::from(graphic.frames_per_angle.max(1))) as u16;
+        let last = sound_frames.get(&entity).copied();
+        if let Some(sounds) = content.sounds.as_deref()
+            && last != Some(local)
+            && *visibility != Visibility::Hidden
+        {
+            audio::graphic_sounds(
+                &mut cues,
+                &sounds.manifest,
+                &corpse.graphic,
+                last,
+                local,
+                "",
+                place.translation.truncate(),
+            );
+        }
+        sound_frames.insert(entity, local);
         let image = cache.get(&sheets.dir, &corpse.graphic, corpse.owner, &mut images);
         for (i, &part) in corpse.parts.iter().enumerate() {
             let Ok((mut sprite, mut transform)) = part_sprites.get_mut(part) else {
@@ -1392,7 +1470,7 @@ mod tests {
     fn a_trained_unit_announces_itself_and_start_units_do_not() {
         use oar_sim::{Command, CommandPayload, TICKS_PER_SECOND};
 
-        use crate::audio::{Cues, Occasion};
+        use crate::audio::{Cues, Occasion, Sound};
 
         let mut app = app(Mode::Offline);
         // Room to train: the sandbox starts at its population cap.
@@ -1407,9 +1485,21 @@ mod tests {
         );
         enter(&mut app, AppState::Playing);
         app.update();
+        let units_heard = |app: &App| -> Vec<crate::audio::Cue> {
+            let cues = &app.world().resource::<Cues>().0;
+            cues.iter()
+                .filter(|c| matches!(c.sound, Sound::Unit(..)))
+                .cloned()
+                .collect()
+        };
+        assert!(units_heard(&app).is_empty(), "start units are quiet");
         assert!(
-            app.world().resource::<Cues>().0.is_empty(),
-            "start units are quiet"
+            app.world()
+                .resource::<Cues>()
+                .0
+                .iter()
+                .any(|c| c.sound == Sound::Event("civ_jingle".into())),
+            "the civilisation's jingle opens the game"
         );
 
         let mut game = app.world_mut().resource_mut::<Game>();
@@ -1438,10 +1528,12 @@ mod tests {
             super::step(&mut game, &[]);
         }
         app.update();
-        let cues = &app.world().resource::<Cues>().0;
+        let cues = units_heard(&app);
         assert_eq!(cues.len(), 1, "{cues:?}");
-        assert_eq!(cues[0].unit_type, "villager");
-        assert_eq!(cues[0].occasion, Occasion::Create);
+        assert_eq!(
+            cues[0].sound,
+            Sound::Unit("villager".into(), Occasion::Create)
+        );
         assert!(
             !cues[0].civ.is_empty(),
             "spoken in the owner's civilisation"

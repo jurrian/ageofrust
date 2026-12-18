@@ -17,6 +17,8 @@ const SOUND_PARENT: usize = 26;
 const CONTAINER_PARENT: usize = 8;
 /// Where a sound's media id sits in its body.
 const SOUND_MEDIA: usize = 5;
+/// Where a music track's first media id sits in its body.
+const TRACK_MEDIA: usize = 9;
 /// The play action type.
 const PLAY: u16 = 0x0403;
 /// How deep resolution goes before giving up on a branch.
@@ -68,6 +70,62 @@ impl<'a> Hierarchy<'a> {
         }
     }
 
+    /// The ids of every object of `kind`.
+    pub fn ids_of(&self, kind: u8) -> Vec<u32> {
+        self.objects
+            .iter()
+            .filter(|(_, o)| o.kind == kind)
+            .map(|(&id, _)| id)
+            .collect()
+    }
+
+    /// A music switch's (state, node) entries, in order.
+    pub fn music_states(&self, switch: u32) -> Vec<(u32, u32)> {
+        let Some(object) = self.objects.get(&switch) else {
+            return Vec::new();
+        };
+        let body = object.body;
+        let music = |id: u32| {
+            self.objects.get(&id).is_some_and(|o| {
+                matches!(
+                    o.kind,
+                    kind::MUSIC_SEGMENT | kind::MUSIC_SWITCH | kind::MUSIC_PLAYLIST
+                )
+            }) && id != switch
+        };
+        let mut out = Vec::new();
+        let mut at = 0;
+        while at + 12 <= body.len() {
+            let state = word(body, at).expect("in bounds");
+            let node = word(body, at + 4).expect("in bounds");
+            if state != 0 && music(node) {
+                out.push((state, node));
+                at += 12;
+            } else {
+                at += 1;
+            }
+        }
+        out
+    }
+
+    /// The distinct ids in `body` of objects of one of `kinds`, other than `id`.
+    fn listed(&self, id: u32, body: &[u8], kinds: &[u8]) -> Vec<u32> {
+        let mut out = Vec::new();
+        for at in 0..body.len().saturating_sub(3) {
+            let v = word(body, at).expect("in bounds");
+            if v != id
+                && !out.contains(&v)
+                && self
+                    .objects
+                    .get(&v)
+                    .is_some_and(|o| kinds.contains(&o.kind))
+            {
+                out.push(v);
+            }
+        }
+        out
+    }
+
     /// The media `event` plays. Switch entries whose state is in `states`
     /// are kept apart; everything else counts for any state.
     pub fn resolve(&self, event: u32, states: &BTreeSet<u32>) -> Resolved {
@@ -116,6 +174,32 @@ impl<'a> Hierarchy<'a> {
                     && let Some(target) = word(body, 2)
                 {
                     self.walk(target, state, states, path, out);
+                }
+            }
+            kind::MUSIC_TRACK => {
+                if let Some(media) = word(body, TRACK_MEDIA) {
+                    match state {
+                        Some(s) => out.states.entry(s).or_default().insert(media),
+                        None => out.any.insert(media),
+                    };
+                }
+            }
+            kind::MUSIC_PLAYLIST => {
+                for child in self.listed(id, body, &[kind::MUSIC_SEGMENT, kind::MUSIC_PLAYLIST]) {
+                    self.walk(child, state, states, path, out);
+                }
+            }
+            kind::MUSIC_SEGMENT => {
+                for child in self.listed(id, body, &[kind::MUSIC_TRACK]) {
+                    self.walk(child, state, states, path, out);
+                }
+            }
+            kind::MUSIC_SWITCH => {
+                for (switch_state, node) in self.music_states(id) {
+                    let tagged = (state.is_none() && states.contains(&switch_state))
+                        .then_some(switch_state)
+                        .or(state);
+                    self.walk(node, tagged, states, path, out);
                 }
             }
             kind::SWITCH => {
@@ -283,6 +367,67 @@ mod tests {
             BTreeSet::from([134]),
             "states that are not civs"
         );
+    }
+
+    fn track(media: u32) -> Vec<u8> {
+        let mut b = vec![0; 40];
+        b[..4].copy_from_slice(&word(1));
+        b[4..8].copy_from_slice(&word(0x0014_0001));
+        b[8] = 1;
+        b[9..13].copy_from_slice(&word(media));
+        b
+    }
+
+    fn listing(ids: &[u32]) -> Vec<u8> {
+        let mut b = vec![0; 16];
+        b.extend(word(ids.len() as u32));
+        for id in ids {
+            b.extend(word(*id));
+        }
+        b
+    }
+
+    #[test]
+    fn playlists_reach_their_tracks_through_segments() {
+        let objects = vec![
+            (50, kind::MUSIC_PLAYLIST, listing(&[60, 61])),
+            (60, kind::MUSIC_SEGMENT, listing(&[70])),
+            (61, kind::MUSIC_SEGMENT, listing(&[71, 72])),
+            (70, kind::MUSIC_TRACK, track(170)),
+            (71, kind::MUSIC_TRACK, track(171)),
+            (72, kind::MUSIC_TRACK, track(172)),
+            (73, kind::MUSIC_TRACK, track(173)),
+        ];
+        let h = hierarchy(&objects);
+        assert_eq!(
+            h.resolve(50, &BTreeSet::new()).any,
+            BTreeSet::from([170, 171, 172])
+        );
+    }
+
+    #[test]
+    fn music_switches_name_their_playlists_by_state() {
+        let (menu, game) = (fnv1("frontend"), fnv1("lobby"));
+        let mut tree = vec![0; 30];
+        for (state, node) in [(menu, 50u32), (game, 51)] {
+            tree.extend(word(state));
+            tree.extend(word(node));
+            tree.extend(word(0x0064_0032));
+        }
+        let objects = vec![
+            (40, kind::MUSIC_SWITCH, tree),
+            (50, kind::MUSIC_PLAYLIST, listing(&[60])),
+            (51, kind::MUSIC_PLAYLIST, listing(&[61])),
+            (60, kind::MUSIC_SEGMENT, listing(&[70])),
+            (61, kind::MUSIC_SEGMENT, listing(&[71])),
+            (70, kind::MUSIC_TRACK, track(170)),
+            (71, kind::MUSIC_TRACK, track(171)),
+        ];
+        let h = hierarchy(&objects);
+        assert_eq!(h.music_states(40), vec![(menu, 50), (game, 51)]);
+        let resolved = h.resolve(40, &BTreeSet::from([menu, game]));
+        assert_eq!(resolved.states[&menu], BTreeSet::from([170]));
+        assert_eq!(resolved.states[&game], BTreeSet::from([171]));
     }
 
     #[test]
