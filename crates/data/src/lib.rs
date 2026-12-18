@@ -199,6 +199,11 @@ pub struct Attack {
     pub range: Fixed,
     /// Seconds between hits.
     pub reload: Fixed,
+    /// Seconds the attack animation plays after a hit, from the `.dat`'s attack
+    /// graphic (never more than `reload`). The attacker finishes it before it
+    /// chases a target that moved out of reach. 0 means it does not wait.
+    #[serde(default)]
+    pub swing: Fixed,
 }
 
 impl Attack {
@@ -890,7 +895,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 2;
+pub const DATA_FORMAT: u32 = 3;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

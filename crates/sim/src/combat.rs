@@ -14,6 +14,13 @@ use crate::pathfinding::find_path;
 use crate::sim::Sim;
 use crate::unit::{Task, UnitId};
 
+/// Whole ticks in `seconds`, rounded up.
+fn ticks(seconds: Fixed) -> u32 {
+    let ticks = seconds * Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
+    let whole = (ticks.raw() + (1 << Fixed::FRAC_BITS) - 1) >> Fixed::FRAC_BITS;
+    u32::try_from(whole).expect("fits u32 ticks")
+}
+
 /// The damage `attack` deals to `target`: for each class the attack lists,
 /// `max(0, attack - armor)`, with the parts of classes other than melee and
 /// pierce scaled by `1 - bonus_damage_resistance`; summed, rounded, at least 1.
@@ -83,17 +90,24 @@ impl Sim {
             self.idle(i);
             return;
         };
-        let range = self
+        let attack = self
             .type_of(&self.units[i])
             .attack
             .as_ref()
-            .expect("attackers have an attack")
-            .range;
+            .expect("attackers have an attack");
+        let (range, reload, swing) = (attack.range, ticks(attack.reload), ticks(attack.swing));
         if self.gap(i, j) <= range + contact() {
             self.units[i].path.clear();
             if self.units[i].cooldown == 0 {
                 self.hit(i, j);
             }
+            return;
+        }
+
+        // Still playing the animation of the last hit: it finishes before the
+        // attacker chases a target that moved out of reach.
+        if self.units[i].cooldown + swing > reload {
+            self.units[i].path.clear();
             return;
         }
 
@@ -173,13 +187,10 @@ impl Sim {
             .attack
             .as_ref()
             .expect("attackers have an attack");
-        let reload = attack.reload;
+        let reload = ticks(attack.reload);
         let damage = damage(data, attack, self.type_of(&self.units[j]));
         self.units[j].hp = self.units[j].hp.saturating_sub(damage);
-        let ticks =
-            reload * Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
-        let whole = (ticks.raw() + (1 << Fixed::FRAC_BITS) - 1) >> Fixed::FRAC_BITS;
-        self.units[i].cooldown = u32::try_from(whole).expect("reload fits u32 ticks");
+        self.units[i].cooldown = reload;
     }
 
     /// Gap between unit `i`'s edge and unit `j`'s edge or footprint, in tiles.
@@ -400,6 +411,53 @@ mod tests {
         // 25 hp at 4 per hit: 7 hits, one every 40 ticks starting at once.
         assert_eq!(hits, vec![0, 40, 80, 120, 160, 200, 240]);
         assert_eq!(sim.unit(UnitId(0)).unwrap().task(), Task::Idle);
+    }
+
+    #[test]
+    fn an_attacker_finishes_its_swing_before_chasing_a_target_that_walked_away() {
+        let mut data = GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap();
+        let militia = &mut data.unit_types[usize::from(MILITIA.0)];
+        militia.attack.as_mut().unwrap().swing = oar_core::Fixed::from_int(1); // 20 ticks of the 40 of a reload
+        let mut sim = sim_of(
+            Arc::new(data),
+            vec![
+                unit(Some(P0), MILITIA, 5, 5),
+                unit(Some(P1), VILLAGER, 6, 5),
+            ],
+        );
+        let start = sim.unit(UnitId(0)).unwrap().pos;
+        sim.step(&attack(&sim, &[0], 1)).unwrap();
+        assert!(hp(&sim, 1).unwrap() < 25, "hit on the first tick");
+        sim.step(&order(
+            &sim,
+            P1,
+            CommandPayload::Move {
+                units: vec![UnitId(1)],
+                target: Tile::new(15, 5).center(),
+            },
+        ))
+        .unwrap();
+        for _ in 0..15 {
+            sim.step(&[]).unwrap();
+        }
+        let villager = sim.unit(UnitId(1)).unwrap().pos;
+        assert!(
+            villager.ne > Tile::new(6, 5).center().ne + oar_core::Fixed::from_ratio(1, 2),
+            "the target walked off"
+        );
+        assert_eq!(
+            sim.unit(UnitId(0)).unwrap().pos,
+            start,
+            "still swinging, 16 ticks after the hit"
+        );
+        for _ in 0..10 {
+            sim.step(&[]).unwrap();
+        }
+        assert_ne!(
+            sim.unit(UnitId(0)).unwrap().pos,
+            start,
+            "the swing is over: it chases"
+        );
     }
 
     #[test]

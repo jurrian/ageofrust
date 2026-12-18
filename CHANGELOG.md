@@ -7,6 +7,14 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-18
+
+### Changed
+
+- **Attacks:** after a hit, a unit finishes its attack animation before it chases a target that has moved away (the animation's length comes from DE's data). Reconvert the game data to get it.
+- **Multiplayer:** the protocol number is 4, so 0.7 cannot play against older versions.
+- **Converted data:** the data format is now 3. Old data is refused with a message to reconvert.
+
 ## [0.6.0] - 2026-12-18
 
 ### Added

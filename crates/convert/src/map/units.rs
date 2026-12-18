@@ -8,6 +8,7 @@ use oar_data::{
 };
 
 use crate::dat::Dat;
+use crate::dat::graphics::Graphic;
 use crate::dat::units::{HitType, Unit};
 use crate::map::armor::class_name;
 use crate::map::{Report, VILLAGER};
@@ -133,6 +134,7 @@ pub fn convert_units(dat: &Dat, names: &mut Names<'_>, report: &mut Report) -> U
             unit_type(
                 source(dat, id).expect("selected units exist"),
                 name_of[&id].clone(),
+                &dat.graphics,
                 report,
             )
         })
@@ -339,7 +341,12 @@ fn hits(records: &[HitType], report: &mut Report) -> Vec<Hit> {
     out
 }
 
-fn unit_type(unit: &Unit, name: String, report: &mut Report) -> UnitType {
+fn unit_type(
+    unit: &Unit,
+    name: String,
+    graphics: &[Option<Graphic>],
+    report: &mut Report,
+) -> UnitType {
     let head = &unit.object.head;
     let hp = if head.hit_points < 1 {
         report.note(CLAMPED);
@@ -416,15 +423,28 @@ fn unit_type(unit: &Unit, name: String, report: &mut Report) -> UnitType {
     let (attack, armor, default_armor, bonus_damage_resistance) = match &unit.combat {
         Some(combat) => {
             let attack_hits = hits(&combat.attacks, report);
-            let attack = attack_hits.iter().any(|h| h.amount > 0).then(|| Attack {
-                hits: attack_hits,
-                ranged: combat.tail.projectile_id0 >= 0,
-                range: fixed(combat.tail.weapon_range_max).max(Fixed::ZERO),
-                reload: at_least(
+            let attack = attack_hits.iter().any(|h| h.amount > 0).then(|| {
+                let reload = at_least(
                     fixed(combat.tail.attack_speed),
                     Fixed::from_ratio(1, 10),
                     report,
-                ),
+                );
+                // The attack animation: its frames times the time of a frame.
+                let swing = usize::try_from(combat.tail.attack_sprite_id)
+                    .ok()
+                    .and_then(|id| graphics.get(id)?.as_ref())
+                    .map_or(Fixed::ZERO, |g| {
+                        Fixed::from_int(i32::from(g.head.frame_count))
+                            * fixed(g.head.frame_rate).max(Fixed::ZERO)
+                    })
+                    .min(reload);
+                Attack {
+                    hits: attack_hits,
+                    ranged: combat.tail.projectile_id0 >= 0,
+                    range: fixed(combat.tail.weapon_range_max).max(Fixed::ZERO),
+                    reload,
+                    swing,
+                }
             });
             (
                 attack,

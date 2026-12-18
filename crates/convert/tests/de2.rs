@@ -685,3 +685,27 @@ fn black_forest_is_mostly_forest_with_open_starts() {
         }
     }
 }
+
+#[test]
+fn attack_swings_come_from_the_attack_graphics() {
+    let Some(game) = game() else { return };
+    let data = converted(&game);
+    let mut with_swing = 0;
+    for t in &data.unit_types {
+        if let Some(a) = &t.attack {
+            assert!(a.swing <= a.reload, "{}: swing within the reload", t.name);
+            if a.swing > oar_core::Fixed::ZERO {
+                with_swing += 1;
+            }
+        }
+    }
+    eprintln!("{with_swing} attackers have a swing");
+    for name in ["militia", "archer", "knight"] {
+        if let Some(t) = data.unit_type_id(name).map(|id| data.unit_type(id)) {
+            let a = t.attack.as_ref().unwrap();
+            eprintln!("{name}: reload {:?} swing {:?}", a.reload, a.swing);
+        }
+    }
+    let militia = data.unit_type(data.unit_type_id("militia").unwrap());
+    assert!(militia.attack.as_ref().unwrap().swing > oar_core::Fixed::ZERO);
+}

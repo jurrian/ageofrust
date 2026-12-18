@@ -928,6 +928,7 @@ mod tests {
             ranged,
             range: oar_core::Fixed::from_int(range),
             reload: oar_core::Fixed::from_int(2),
+            swing: oar_core::Fixed::ZERO,
         }
     }
 
