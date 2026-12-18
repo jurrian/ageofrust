@@ -26,7 +26,6 @@ Things the user asked for that are not done yet. Remove an item when it is done.
 - Batched unit rendering: one draw per sprite sheet instead of one entity per sprite part. Only worth it if a real low-spec machine needs it: the CPU side is about 2.5 ms per frame on the fast machine.
 - A low graphics setting for weak machines (lower render resolution, no smooth zoom).
 - Measure on a real i5-8250U / UHD 620 laptop, the reference machine. The Radeon 610M with 8 cores is only a stand-in.
-- Check that CI runs the simulation benchmark step on all three systems.
 
 ## Left over from versioning
 
