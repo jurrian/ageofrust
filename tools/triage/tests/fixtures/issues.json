@@ -1,0 +1,204 @@
+[
+ {
+  "number": 1,
+  "title": "Ticket 1",
+  "labels": [
+   {
+    "name": "triaged"
+   },
+   {
+    "name": "p0"
+   },
+   {
+    "name": "bug"
+   }
+  ],
+  "createdAt": "2026-01-05T00:00:00Z",
+  "reactionGroups": []
+ },
+ {
+  "number": 2,
+  "title": "Ticket 2",
+  "labels": [
+   {
+    "name": "triaged"
+   },
+   {
+    "name": "p1"
+   }
+  ],
+  "createdAt": "2026-01-03T00:00:00Z",
+  "reactionGroups": [
+   {
+    "content": "THUMBS_UP",
+    "users": {
+     "totalCount": 5
+    }
+   }
+  ]
+ },
+ {
+  "number": 3,
+  "title": "Ticket 3",
+  "labels": [
+   {
+    "name": "triaged"
+   },
+   {
+    "name": "p1"
+   }
+  ],
+  "createdAt": "2026-01-01T00:00:00Z",
+  "reactionGroups": [
+   {
+    "content": "THUMBS_UP",
+    "users": {
+     "totalCount": 2
+    }
+   }
+  ]
+ },
+ {
+  "number": 4,
+  "title": "Ticket 4",
+  "labels": [
+   {
+    "name": "triaged"
+   },
+   {
+    "name": "p2"
+   }
+  ],
+  "createdAt": "2026-01-10T00:00:00Z",
+  "reactionGroups": [
+   {
+    "content": "THUMBS_UP",
+    "users": {
+     "totalCount": 1
+    }
+   }
+  ]
+ },
+ {
+  "number": 5,
+  "title": "Ticket 5",
+  "labels": [
+   {
+    "name": "triaged"
+   },
+   {
+    "name": "p2"
+   }
+  ],
+  "createdAt": "2026-01-02T00:00:00Z",
+  "reactionGroups": [
+   {
+    "content": "THUMBS_UP",
+    "users": {
+     "totalCount": 1
+    }
+   }
+  ]
+ },
+ {
+  "number": 6,
+  "title": "Ticket 6",
+  "labels": [
+   {
+    "name": "triaged"
+   },
+   {
+    "name": "p3"
+   }
+  ],
+  "createdAt": "2026-01-01T00:00:00Z",
+  "reactionGroups": []
+ },
+ {
+  "number": 7,
+  "title": "Ticket 7",
+  "labels": [
+   {
+    "name": "triaged"
+   },
+   {
+    "name": "p0"
+   }
+  ],
+  "createdAt": "2026-01-01T00:00:00Z",
+  "reactionGroups": []
+ },
+ {
+  "number": 8,
+  "title": "Ticket 8",
+  "labels": [
+   {
+    "name": "p1"
+   }
+  ],
+  "createdAt": "2026-01-01T00:00:00Z",
+  "reactionGroups": []
+ },
+ {
+  "number": 9,
+  "title": "Ticket 9",
+  "labels": [
+   {
+    "name": "triaged"
+   },
+   {
+    "name": "p1"
+   },
+   {
+    "name": "needs-answer"
+   }
+  ],
+  "createdAt": "2026-01-01T00:00:00Z",
+  "reactionGroups": []
+ },
+ {
+  "number": 10,
+  "title": "Ticket 10",
+  "labels": [
+   {
+    "name": "triaged"
+   },
+   {
+    "name": "p1"
+   },
+   {
+    "name": "measure-on-de"
+   }
+  ],
+  "createdAt": "2026-01-01T00:00:00Z",
+  "reactionGroups": []
+ },
+ {
+  "number": 11,
+  "title": "Ticket 11",
+  "labels": [
+   {
+    "name": "triaged"
+   },
+   {
+    "name": "p2"
+   },
+   {
+    "name": "duplicate"
+   }
+  ],
+  "createdAt": "2026-01-01T00:00:00Z",
+  "reactionGroups": []
+ },
+ {
+  "number": 12,
+  "title": "Ticket 12",
+  "labels": [
+   {
+    "name": "triaged"
+   }
+  ],
+  "createdAt": "2026-01-01T00:00:00Z",
+  "reactionGroups": []
+ }
+]
