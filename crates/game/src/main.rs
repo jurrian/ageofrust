@@ -16,6 +16,7 @@ mod settings;
 mod sprites;
 mod start;
 mod terrain;
+mod version;
 mod view;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -55,6 +56,10 @@ const PLAYER_COLORS: [Color; 8] = [
 const GAIA_COLOR: Color = Color::srgb(0.1, 0.35, 0.1);
 
 fn main() -> AppExit {
+    if std::env::args().skip(1).any(|a| a == "--version") {
+        println!("oar-game {}", version::full());
+        return AppExit::Success;
+    }
     let options = match net::parse(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(e) => {
@@ -66,7 +71,7 @@ fn main() -> AppExit {
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
-            title: "ageofrust".into(),
+            title: format!("ageofrust {}", version::full()),
             // Benchmarks measure the target resolution.
             resolution: if options.bench.is_some() {
                 bevy::window::WindowResolution::new(1920, 1080)

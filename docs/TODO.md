@@ -13,3 +13,9 @@ Things the user asked for that are not done yet. Remove an item when it is done.
 - A low graphics setting for weak machines (lower render resolution, no smooth zoom).
 - Measure on a real i5-8250U / UHD 620 laptop, the reference machine. The Radeon 610M with 8 cores is only a stand-in.
 - Check that CI runs the simulation benchmark step on all three systems.
+
+## Left over from versioning
+
+- The lobby only compares `PROTOCOL_VERSION`. It should also refuse a player on a different game version (`major.minor.patch`), and show both versions in the error. Lockstep needs identical simulations, so a patch release can break compatibility too.
+- Converted data has no format number: after a schema change old data fails with a parse error. Add one (written by the converter, checked on load) so the game can say "reconvert" for the right reason.
+- Show the version in the start menu. `menu.rs` is being reworked in `m1k-de-interface`, so wait for that branch to merge.

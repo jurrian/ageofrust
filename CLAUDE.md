@@ -27,6 +27,24 @@ Several Claude Code sessions may work on this repo at the same time. To keep the
 - Each worktree has its own `target/`, so its first build is a full build. The main `target/` is about 56 GB, so check free disk space before you start several worktrees. Don't point `CARGO_TARGET_DIR` at a shared directory: Cargo locks it, and branches would keep recompiling each other's output.
 - Converted game assets are stored outside the repo, under the home directory (see `crates/convert/src/main.rs`), and are found through the `OAR_*` environment variables. They work the same in every worktree, so there is nothing to copy.
 
+## Versioning
+
+- **Version:** `major.minor.patch` in `[workspace.package] version` of the root `Cargo.toml`, the one place; every crate inherits it. The game shows it in its window title and with `oar-game --version`.
+- **Build number:** the commits behind the build and the short hash, added as SemVer build metadata, such as `0.1.0+142.8525149`. `crates/game/build.rs` makes it at build time from git; `OAR_BUILD` in the environment overrides it. Never write it into a file.
+- **When to bump** (before 1.0, as long as the game is not a complete playable AoE2 DE):
+  - **minor:** a feature or the next part of a milestone, and any change that breaks old replays, the network protocol or converted data;
+  - **patch:** a fix, or a small change that doesn't add a feature;
+  - **none:** docs, CI, tests or refactors that change nothing the player sees. They get no changelog entry either.
+  - **major:** `1.0.0` is the first release where AoE2 DE matches can be played online across Windows, macOS and Ubuntu.
+- **Changelog:** `CHANGELOG.md`, newest first. Add one line per change under *Unreleased* as you work, in words a player understands, under *Added*, *Changed*, *Fixed* or *Removed*.
+- **The version bump is the last step of a branch,** after you have merged `main` into it and before the fast-forward merge:
+  1. Pick the bump from `main`'s current version, not the version the branch started from. Two parallel branches would otherwise claim the same number; whoever merges second re-bumps.
+  2. Set the new version in the root `Cargo.toml`, and run `cargo check` so `Cargo.lock` follows.
+  3. Move the *Unreleased* entries under a new `## [x.y.z] - YYYY-MM-DD` heading.
+  4. Run the tests: `version::tests::the_changelog_matches_the_version` fails if the changelog's newest version and the Cargo version differ.
+- **Tag** the merge on `main` as `vX.Y.Z` (`git tag vX.Y.Z`), only from `main`.
+- **Format numbers:** `REPLAY_FORMAT` (`crates/sim/src/replay.rs`) and `PROTOCOL_VERSION` (`crates/net/src/message.rs`) are bumped by 1 whenever a change makes old replays or other players incompatible, together with at least a minor version bump, and the changelog says so.
+
 ## Models: spend tokens where they matter
 
 When starting a subagent, set its `model` to the cheapest one that does the job well:
