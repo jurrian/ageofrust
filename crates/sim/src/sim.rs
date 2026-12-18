@@ -132,6 +132,10 @@ pub struct Sim {
     next_id: u32,
     /// Tiles covered by unit footprints, row-major as [`Map::index`].
     blocked: Vec<bool>,
+    /// Path fields shared within a tick; not part of the game state.
+    fields: crate::pathfinding::FieldCache,
+    /// Units by area during a tick; not part of the game state.
+    pub(crate) buckets: crate::buckets::Buckets,
 }
 
 impl Sim {
@@ -192,6 +196,8 @@ impl Sim {
             next_id: u32::try_from(units.len()).expect("fewer than 2^32 start units"),
             units,
             blocked: Vec::new(),
+            fields: crate::pathfinding::FieldCache::default(),
+            buckets: crate::buckets::Buckets::default(),
         };
         sim.rebuild_blocked();
         Ok(sim)
@@ -211,11 +217,12 @@ impl Sim {
             }
         }
         self.blocked = blocked;
+        self.fields.clear();
     }
 
     /// Walkable tiles, with unit footprints blocked.
     pub fn grid(&self) -> Grid<'_> {
-        Grid::new(&self.map, &self.data, &self.blocked)
+        Grid::new(&self.map, &self.data, &self.blocked).with_fields(&self.fields)
     }
 
     /// The tick that the next `step` simulates.
@@ -321,6 +328,7 @@ impl Sim {
             self.validate(c)?;
         }
         self.rejections.clear();
+        self.fields.new_tick();
 
         let mut ordered: Vec<&Command> = commands.iter().collect();
         ordered.sort_by_key(|c| c.player);
@@ -442,7 +450,27 @@ impl Sim {
     }
 
     /// Advances every unit by one tick, in ID order, then removes exhausted sites.
+    /// Puts every unit in its bucket, for the tick's looks around.
+    pub(crate) fn index_units(&mut self) {
+        let extent = self
+            .data
+            .unit_types
+            .iter()
+            .map(|t| i32::from(t.footprint.unwrap_or(0)).max(crate::buckets::tiles_up(t.radius)))
+            .max()
+            .unwrap_or(0);
+        self.buckets = crate::buckets::Buckets::new(
+            self.map.width(),
+            self.map.height(),
+            extent,
+            self.units.iter().map(|u| u.pos.tile()),
+        );
+    }
+
     fn update_units(&mut self) {
+        // Units neither appear nor leave until the first loop ends, so
+        // their indices hold.
+        self.index_units();
         for i in 0..self.units.len() {
             self.units[i].cooldown = self.units[i].cooldown.saturating_sub(1);
             self.seek_enemy(i);
@@ -504,6 +532,8 @@ impl Sim {
                 unit.pos = unit.pos + delta.scale(step / distance);
             }
         }
+        let tile = self.units[i].pos.tile();
+        self.buckets.moved(i, tile);
     }
 }
 

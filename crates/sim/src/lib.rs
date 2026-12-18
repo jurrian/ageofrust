@@ -5,6 +5,7 @@
 
 #![deny(clippy::float_arithmetic)]
 
+mod buckets;
 pub mod build;
 pub mod civ;
 pub mod combat;

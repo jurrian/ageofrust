@@ -727,8 +727,8 @@ fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>) {
                         payload,
                     })
                     .collect();
-                if at.is_multiple_of(oar_ai::THINK_EVERY) {
-                    for &player in &game.ai {
+                for &player in &game.ai {
+                    if oar_ai::thinks_at(player, at) {
                         let thoughts = oar_ai::think(&game.sim, player);
                         commands.extend(thoughts.into_iter().map(|payload| Command {
                             tick: at,

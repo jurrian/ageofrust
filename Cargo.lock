@@ -3538,6 +3538,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oar-bench"
+version = "0.1.0"
+dependencies = [
+ "oar-ai",
+ "oar-core",
+ "oar-data",
+ "oar-sim",
+ "ron",
+ "serde",
+]
+
+[[package]]
 name = "oar-convert"
 version = "0.1.0"
 dependencies = [
