@@ -125,7 +125,14 @@ impl Sim {
             .gatherer
             .as_ref()
             .expect("validated gatherer");
-        let rate = gatherer.rate(kind).expect("validated gather rate");
+        let site_type = self.type_of(&self.units[j]);
+        // Meat from a carcass comes at the hunter's rate.
+        let carcass = site_type.lifetime.is_some();
+        let rate = gatherer
+            .hunt_rate
+            .filter(|_| carcass)
+            .or_else(|| gatherer.rate(kind))
+            .expect("validated gather rate");
         let capacity =
             Fixed::from_int(i32::try_from(gatherer.capacity).expect("capacity fits i32"));
         let per_tick =

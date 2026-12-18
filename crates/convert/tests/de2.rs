@@ -717,7 +717,7 @@ fn felled_trees_leave_a_stump_that_decays() {
     let trees: Vec<_> = data
         .unit_types
         .iter()
-        .filter(|t| t.leaves.is_some())
+        .filter(|t| t.leaves.is_some() && t.animal.is_none())
         .collect();
     assert!(trees.len() >= 10, "{} trees leave something", trees.len());
     let mut left = std::collections::BTreeMap::new();
@@ -733,4 +733,167 @@ fn felled_trees_leave_a_stump_that_decays() {
     eprintln!("what trees leave: {left:?}");
     let stump = data.unit_type(data.unit_type_id("stump").expect("the stump is converted"));
     assert_eq!(stump.lifetime, Some(oar_core::Fixed::from_int(180)));
+}
+
+#[test]
+fn animals_leave_carcasses_with_the_food_and_villagers_hunt() {
+    let Some(game) = game() else { return };
+    let data = converted(&game);
+    let mut seen = std::collections::BTreeMap::new();
+    for t in data.unit_types.iter().filter(|t| t.animal.is_some()) {
+        assert!(
+            t.supply.is_none(),
+            "{}: a live animal holds no food",
+            t.name
+        );
+        let carcass = data.unit_type(t.leaves_id.unwrap_or_else(|| panic!("{} leaves", t.name)));
+        let food = carcass
+            .supply
+            .unwrap_or_else(|| panic!("{} holds food", carcass.name));
+        assert_eq!(food.kind, oar_data::ResourceKind::Food);
+        assert!(carcass.lifetime.is_some(), "{} decays", carcass.name);
+        assert!(carcass.footprint.is_none(), "a carcass does not block");
+        seen.insert(
+            t.name.clone(),
+            (
+                t.animal,
+                t.hp,
+                carcass.name.clone(),
+                food.amount,
+                carcass.lifetime,
+            ),
+        );
+    }
+    eprintln!("animals: {seen:#?}");
+    let own_food = |name: &str| {
+        data.unit_type(data.unit_type_id(name).unwrap())
+            .carcass_food
+    };
+    assert_eq!(own_food("deer"), Some(140));
+    assert!(
+        own_food("hare_a") < own_food("deer"),
+        "a hare is less than a deer"
+    );
+    let deer = seen
+        .values()
+        .find(|v| v.1 == 5 && v.3 == 140)
+        .expect("a deer of 5 hp with 140 food");
+    assert_eq!(deer.0, Some(oar_data::Animal::Flees));
+    assert_eq!(
+        deer.4,
+        Some(oar_core::Fixed::from_int(300)),
+        "a deer carcass lasts 300 s"
+    );
+    let boar = data
+        .unit_types
+        .iter()
+        .find(|t| t.animal == Some(oar_data::Animal::FightsBack) && t.hp == 75)
+        .expect("a boar of 75 hp");
+    assert_eq!(boar.carcass_food, Some(340));
+    assert_eq!(
+        data.unit_type(boar.leaves_id.unwrap()).lifetime,
+        Some(oar_core::Fixed::from_int(300))
+    );
+    // The hunter: DE's hunting villager shoots from range 3.
+    let villager = data.unit_type(data.unit_type_id("villager").unwrap());
+    let g = villager.gatherer.as_ref().unwrap();
+    let hunt = g.hunt.as_ref().expect("the villager hunts");
+    assert!(hunt.ranged);
+    assert_eq!(hunt.range, oar_core::Fixed::from_int(3));
+    assert_eq!(hunt.reload, oar_core::Fixed::from_int(2));
+    let rate = g.hunt_rate.expect("a meat rate").raw();
+    assert!(
+        (rate - oar_core::Fixed::from_ratio(41, 100).raw()).abs() <= 2,
+        "0.41 a second"
+    );
+    // Two shots kill a deer: what the data's damage and armour give.
+    let deer_type = data
+        .unit_types
+        .iter()
+        .find(|t| t.animal == Some(oar_data::Animal::Flees) && t.hp == 5)
+        .unwrap();
+    let hit = oar_sim::combat::damage(&data, hunt, deer_type);
+    eprintln!(
+        "a hunter's arrow deals {hit} to a deer of {} hp",
+        deer_type.hp
+    );
+    assert!((1..5).contains(&hit), "more than one shot, as a deer needs");
+}
+
+#[test]
+fn a_villager_hunts_a_deer_on_arabia_and_brings_the_meat_home() {
+    let Some(game) = game() else { return };
+    let dat = Dat::read(&inflate(&std::fs::read(game.join(DAT_PATH)).unwrap()).unwrap()).unwrap();
+    let strings = Strings::parse(
+        &std::fs::read_to_string(
+            game.join("resources/en/strings/key-value/key-value-strings-utf8.txt"),
+        )
+        .unwrap(),
+    );
+    let data = converted(&game);
+    let ids = oar_convert::map::map_ids(&dat, &strings);
+    let dir = game.join(oar_convert::maps::SCRIPTS_DIR);
+    let text = format!(
+        "#include_drs random_map.def\n{}",
+        std::fs::read_to_string(dir.join("Arabia.rms")).unwrap()
+    );
+    let loader = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+    let script = oar_maps::script::Script::parse(
+        &text,
+        &oar_maps::script::Context::standard(2),
+        &mut oar_core::Rng::new(1),
+        &loader,
+    )
+    .unwrap();
+    let g =
+        oar_maps::generate::generate(&script, &ids, &data, 2, &mut oar_core::Rng::new(1)).unwrap();
+    // DE's Arabia hunt differs by seed (elk, boar, javelina); put a deer
+    // near the first start so that there is prey that flees.
+    let deer_type = data.unit_type_id("deer").expect("a deer");
+    let start = g.starts[0];
+    let mut units = g.units.clone();
+    units.push(oar_sim::StartUnit {
+        owner: None,
+        unit_type: deer_type,
+        pos: oar_core::Tile::new(start.ne + 7, start.se + 5).center(),
+    });
+    let setup = oar_sim::GameSetup {
+        seed: 1,
+        players: 2,
+        resources: [200; 4],
+        civs: vec![oar_data::CivId(0), oar_data::CivId(1)],
+        map: g.map.clone(),
+        units,
+    };
+    let mut sim = oar_sim::Sim::new(std::sync::Arc::new(data.clone()), &setup).unwrap();
+    let p0 = oar_sim::PlayerId(0);
+    let villager = sim
+        .units()
+        .iter()
+        .find(|u| u.owner == Some(p0) && sim.type_of(u).gatherer.is_some())
+        .map(|u| u.id)
+        .expect("a villager");
+    let deer = sim.units().last().expect("the deer").id;
+    assert_eq!(sim.unit(deer).unwrap().unit_type, deer_type);
+    let food_before = sim.stockpile(p0)[0];
+    let order = oar_sim::Command {
+        tick: sim.tick(),
+        player: p0,
+        payload: oar_sim::CommandPayload::Gather {
+            units: vec![villager],
+            target: deer,
+        },
+    };
+    sim.step(&[order]).unwrap();
+    let mut killed_at = None;
+    for _ in 0..6000 {
+        sim.step(&[]).unwrap();
+        if killed_at.is_none() && sim.unit(deer).is_none() {
+            killed_at = Some(sim.tick());
+        }
+    }
+    let killed_at = killed_at.expect("the deer was killed");
+    let food = sim.stockpile(p0)[0];
+    eprintln!("deer dead at tick {killed_at}; food {food_before} -> {food}");
+    assert!(food > food_before, "the meat reached the town centre");
 }

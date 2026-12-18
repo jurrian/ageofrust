@@ -248,6 +248,33 @@ pub fn order(
             building,
         });
         walk = rest;
+    } else if let Some(animal) = pick_animal(&game.sim, &game.fog, game.player, target) {
+        // Hunters hunt it; other fighters attack it; the rest walk.
+        let (hunters, rest): (Vec<UnitId>, Vec<UnitId>) =
+            game.selected.iter().copied().partition(|&id| {
+                game.sim.unit(id).is_some_and(|u| {
+                    game.sim
+                        .type_of(u)
+                        .gatherer
+                        .as_ref()
+                        .is_some_and(|g| g.hunt.is_some())
+                })
+            });
+        let rest: BTreeSet<UnitId> = rest.into_iter().collect();
+        let attack;
+        (attack, walk) = split_attackers(&game.sim, &rest);
+        if !hunters.is_empty() {
+            game.pending.push(CommandPayload::Gather {
+                units: hunters,
+                target: animal,
+            });
+        }
+        if !attack.is_empty() {
+            game.pending.push(CommandPayload::Attack {
+                units: attack,
+                target: animal,
+            });
+        }
     } else if let Some(enemy) = pick_enemy(&game.sim, &game.fog, game.player, target) {
         let attack;
         (attack, walk) = split_attackers(&game.sim, &game.selected);
@@ -287,6 +314,22 @@ pub fn pick_target(sim: &Sim, fog: &Fog, player: PlayerId, at: Phys2) -> Option<
         .find(|u| {
             let size = sim.type_of(u).footprint.unwrap_or(1);
             footprint_tiles(u.pos.tile(), size).any(|t| t == tile)
+        })
+        .map(|u| u.id)
+}
+
+/// A live animal of gaia's the player sees under `at`.
+pub fn pick_animal(sim: &Sim, fog: &Fog, player: PlayerId, at: Phys2) -> Option<UnitId> {
+    sim.units()
+        .iter()
+        .filter(|u| {
+            u.owner.is_none()
+                && u.hp > 0
+                && sim.type_of(u).animal.is_some()
+                && fog.shows(sim, player, u)
+        })
+        .find(|u| {
+            (u.pos - at).length() <= sim.type_of(u).radius.max(oar_core::Fixed::from_ratio(1, 2))
         })
         .map(|u| u.id)
 }

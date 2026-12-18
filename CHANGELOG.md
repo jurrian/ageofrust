@@ -7,6 +7,19 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-18
+
+### Added
+
+- **Hunting:** right-click a deer, gazelle, boar, elk or another wild animal with villagers to hunt it. The villager shoots from range 3 (a small arrow flies; it is only for show until projectiles come), the animal dies into a carcass that holds the food, and the villager gathers it at DE's meat rate (0.41 a second) and takes it to a drop site. Carcasses rot away after the time in DE's data (5 minutes for a deer). Soldiers can attack animals too.
+- **Wild animals:** a hit deer, gazelle or other prey runs away from the shooter; a hit boar or elk fights back (DE's data gives them an attack). Live animals hold no food, as in DE. Which direction, how far and for how long prey runs, and whether a boar gives up, are not in DE's data and have not been measured: 8 tiles straight away is a stand-in.
+
+### Changed
+
+- **Wild food:** animals are no longer piles of food that villagers gather from at once, so the AI does not gather them either, until it learns to hunt. Sheep, pigs and other herd animals still are, for now.
+- **Multiplayer:** the protocol number is 6, so 0.10 cannot play against older versions.
+- **Converted data:** the data format is now 5. The game converts it again by itself at the next start.
+
 ## [0.9.0] - 2026-12-18
 
 ### Added

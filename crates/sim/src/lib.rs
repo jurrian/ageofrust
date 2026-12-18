@@ -13,6 +13,7 @@ pub mod command;
 pub mod garrison;
 pub mod gather;
 pub mod grid;
+mod hunting;
 pub mod map;
 pub mod pathfinding;
 pub mod replay;
