@@ -74,11 +74,15 @@ fn main() -> AppExit {
             center_camera,
             pointer_over_ui,
             minimap::click,
-            input::camera,
-            input::hotkeys,
-            input::select,
-            input::place,
-            input::order,
+            (
+                input::camera,
+                input::hotkeys,
+                input::select,
+                input::place,
+                input::order,
+            )
+                .chain()
+                .run_if(|game: Res<Game>| !game.menu_open),
             advance_simulation,
             update_fog,
             draw_fog,
@@ -170,6 +174,7 @@ fn start_game(
         selected: BTreeSet::new(),
         placing: None,
         feedback: None,
+        menu_open: false,
     });
 }
 
@@ -349,6 +354,15 @@ pub struct Game {
     pub placing: Option<UnitTypeId>,
     /// The latest refusal of a local order, and the real time it is still shown.
     pub(crate) feedback: Option<(String, Duration)>,
+    /// Whether the in-game menu is open.
+    pub menu_open: bool,
+}
+
+impl Game {
+    /// Whether the simulation waits: a single-player game with its menu open.
+    pub fn paused(&self) -> bool {
+        self.menu_open && matches!(self.net, Net::Offline)
+    }
 }
 
 /// How long the reason for a refused order stays on screen.
@@ -544,6 +558,10 @@ fn spawn_world(
 /// Runs as many fixed ticks as real time demands, applying pending orders on
 /// the first; in a network game, only ticks every player's input arrived for.
 fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>) {
+    if game.paused() {
+        game.accumulator = Duration::ZERO;
+        return;
+    }
     game.accumulator += time.delta();
     if let Err(e) = start_network_game(&mut game) {
         game.net = Net::Ended(e.to_string());
@@ -782,6 +800,7 @@ mod tests {
             .init_asset::<Mesh>()
             .init_asset::<ColorMaterial>()
             .init_asset::<Image>()
+            .init_resource::<ButtonInput<KeyCode>>()
             .insert_resource(Launch {
                 mode: launch,
                 name: "test".into(),
@@ -882,6 +901,88 @@ mod tests {
             app.world().get::<Window>(window).unwrap().present_mode,
             PresentMode::AutoVsync
         );
+    }
+
+    /// Presses and releases a key over one frame.
+    fn tap(app: &mut App, key: KeyCode) {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+        app.update();
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(key);
+        keys.clear();
+    }
+
+    fn playing(launch: Mode) -> App {
+        let mut app = app(launch);
+        app.add_systems(
+            Update,
+            super::advance_simulation.run_if(in_state(AppState::Playing)),
+        );
+        enter(&mut app, AppState::Playing);
+        app
+    }
+
+    fn tick_after_a_while(app: &mut App) -> u64 {
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        app.update();
+        app.world().resource::<Game>().sim.tick()
+    }
+
+    #[test]
+    fn the_game_menu_pauses_single_player() {
+        let mut app = playing(Mode::Offline);
+        tap(&mut app, KeyCode::F10);
+        assert!(app.world().resource::<Game>().menu_open);
+        button(&mut app, Action::Resume);
+        let paused_at = app.world().resource::<Game>().sim.tick();
+        assert_eq!(tick_after_a_while(&mut app), paused_at, "paused");
+        press(&mut app, Action::Resume);
+        assert!(!app.world().resource::<Game>().menu_open);
+        tick_after_a_while(&mut app);
+        assert!(tick_after_a_while(&mut app) > paused_at, "running again");
+    }
+
+    #[test]
+    fn escape_cancels_placing_before_opening_the_menu() {
+        let mut app = playing(Mode::Offline);
+        let house = app
+            .world()
+            .resource::<Game>()
+            .sim
+            .data()
+            .unit_type_id("house");
+        app.world_mut().resource_mut::<Game>().placing = house;
+        tap(&mut app, KeyCode::Escape);
+        assert!(!app.world().resource::<Game>().menu_open);
+        app.world_mut().resource_mut::<Game>().placing = None;
+        tap(&mut app, KeyCode::Escape);
+        assert!(app.world().resource::<Game>().menu_open);
+        tap(&mut app, KeyCode::Escape);
+        assert!(
+            !app.world().resource::<Game>().menu_open,
+            "Esc closes it again"
+        );
+    }
+
+    #[test]
+    fn network_games_do_not_pause() {
+        let mut app = playing(Mode::Host(0));
+        tap(&mut app, KeyCode::F10);
+        let game = app.world().resource::<Game>();
+        assert!(game.menu_open && !game.paused());
+    }
+
+    #[test]
+    fn leaving_returns_to_the_start_screen() {
+        let mut app = playing(Mode::Offline);
+        tap(&mut app, KeyCode::F10);
+        press(&mut app, Action::Leave);
+        app.update();
+        assert_eq!(state(&app), AppState::Menu);
+        assert!(app.world().get_resource::<Game>().is_none());
+        button(&mut app, Action::Play);
     }
 
     #[test]

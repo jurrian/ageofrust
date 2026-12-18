@@ -1,13 +1,15 @@
-//! The start screen: play alone, host or join a game, or quit.
+//! The menus: the start screen to play alone, host or join a game, and the
+//! in-game menu to resume, leave or quit.
 
 use bevy::input_focus::AutoFocus;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::{EditableText, TextCursorStyle};
+use bevy::ui::RelativeCursorPosition;
 use bevy::ui_widgets::{Activate, Button, TextInput};
 
 use crate::net::{Choice, menu_mode};
-use crate::{AppState, Launch};
+use crate::{AppState, Game, HudNode, Launch};
 
 /// The port offered for hosting.
 pub const DEFAULT_PORT: u16 = 47000;
@@ -30,6 +32,10 @@ pub enum Action {
     Join,
     /// Close the game.
     Quit,
+    /// Close the in-game menu.
+    Resume,
+    /// End the game and return to the start screen.
+    Leave,
 }
 
 /// A button of the menus.
@@ -51,6 +57,10 @@ pub enum Field {
 #[derive(Resource, Default, Debug)]
 pub struct MenuStatus(pub String);
 
+/// The in-game menu panel.
+#[derive(Component)]
+struct GameMenu;
+
 /// The status line's text.
 #[derive(Component)]
 struct StatusLine;
@@ -62,6 +72,13 @@ pub fn add(app: &mut App) {
         .add_systems(
             Update,
             (show_status, hover).run_if(in_state(AppState::Menu)),
+        )
+        .add_systems(
+            Update,
+            (toggle, show_game_menu, hover)
+                .chain()
+                .before(crate::input::hotkeys)
+                .run_if(in_state(AppState::Playing)),
         )
         .add_observer(activate);
 }
@@ -172,11 +189,16 @@ fn button(panel: &mut ChildSpawnerCommands, action: Action, text: &str) {
 }
 
 /// Carries out a pressed menu button.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a Bevy observer takes its parameters as system params"
+)]
 fn activate(
     event: On<Activate>,
     buttons: Query<&MenuButton>,
     fields: Query<(&Field, &EditableText)>,
     mut launch: ResMut<Launch>,
+    game: Option<ResMut<Game>>,
     mut status: ResMut<MenuStatus>,
     mut next: ResMut<NextState<AppState>>,
     mut exit: MessageWriter<AppExit>,
@@ -197,6 +219,16 @@ fn activate(
         Action::Join => Choice::Join,
         Action::Quit => {
             exit.write(AppExit::Success);
+            return;
+        }
+        Action::Resume => {
+            if let Some(mut game) = game {
+                game.menu_open = false;
+            }
+            return;
+        }
+        Action::Leave => {
+            next.set(AppState::Menu);
             return;
         }
     };
@@ -232,5 +264,72 @@ fn hover(
         } else {
             BUTTON
         };
+    }
+}
+
+/// F10 opens and closes the in-game menu, and so does Esc when it is not
+/// cancelling a placement.
+pub fn toggle(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
+    let escape = keys.just_pressed(KeyCode::Escape) && game.placing.is_none();
+    if keys.just_pressed(KeyCode::F10) || escape {
+        game.menu_open = !game.menu_open;
+    }
+}
+
+/// Shows the in-game menu while it is open.
+fn show_game_menu(mut commands: Commands, game: Res<Game>, shown: Query<Entity, With<GameMenu>>) {
+    match (game.menu_open, shown.single()) {
+        (true, Err(_)) => {
+            let title = if game.paused() {
+                "Paused"
+            } else {
+                "Menu (the game goes on)"
+            };
+            commands
+                .spawn((
+                    GameMenu,
+                    HudNode,
+                    RelativeCursorPosition::default(),
+                    DespawnOnExit(AppState::Playing),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: percent(100.0),
+                        height: percent(100.0),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.5)),
+                    GlobalZIndex(10),
+                ))
+                .with_children(|root| {
+                    root.spawn((
+                        Node {
+                            flex_direction: FlexDirection::Column,
+                            row_gap: px(10.0),
+                            padding: px(24.0).all(),
+                            width: px(320.0),
+                            ..default()
+                        },
+                        BackgroundColor(PANEL),
+                    ))
+                    .with_children(|panel| {
+                        panel.spawn((
+                            Text::new(title),
+                            TextFont::from_font_size(24.0),
+                            Node {
+                                align_self: AlignSelf::Center,
+                                margin: px(8.0).bottom(),
+                                ..default()
+                            },
+                        ));
+                        button(panel, Action::Resume, "Resume");
+                        button(panel, Action::Leave, "Leave game");
+                        button(panel, Action::Quit, "Quit");
+                    });
+                });
+        }
+        (false, Ok(menu)) => commands.entity(menu).despawn(),
+        _ => {}
     }
 }
