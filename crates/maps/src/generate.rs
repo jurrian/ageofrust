@@ -207,7 +207,26 @@ impl Generator<'_> {
         })
     }
 
-    fn land(&mut self, command: &Command, at: Tile, owner: u16) {
+    /// `players` is how many lands share `land_percent`: DE divides the
+    /// percentage of player lands among the players (its scripting guide:
+    /// 20% for two players is 10% each).
+    /// How many tiles a land grows to: `number_of_tiles` as it is, or each
+    /// land's share of `land_percent`.
+    fn land_target(&self, command: &Command, players: i64) -> i64 {
+        let tiles = command
+            .attribute("number_of_tiles")
+            .and_then(|a| a.args.first())
+            .and_then(Value::number)
+            .map(whole);
+        let percent = command
+            .attribute("land_percent")
+            .and_then(|a| a.args.first())
+            .and_then(Value::number)
+            .map(|p| whole(p) * self.tiles() / 100 / players.max(1));
+        tiles.or(percent).unwrap_or(0)
+    }
+
+    fn land(&mut self, command: &Command, at: Tile, owner: u16, players: i64) {
         let arg = |name: &str| {
             command
                 .attribute(name)
@@ -226,7 +245,7 @@ impl Generator<'_> {
                 seeds.push(Tile::new(at.ne + dn as i32, at.se + ds as i32));
             }
         }
-        let target = self.count(command, "").unwrap_or(0).max(seeds.len() as i64);
+        let target = self.land_target(command, players).max(seeds.len() as i64);
         let region = self.grow(seeds, target, &|g, t| {
             g.index(t)
                 .is_some_and(|i| g.land[i].is_none_or(|l| l == owner))
@@ -249,8 +268,9 @@ impl Generator<'_> {
             match command.name.as_str() {
                 "base_terrain" => {}
                 "create_player_lands" => {
+                    let players = self.starts.len() as i64;
                     for (p, start) in self.starts.clone().into_iter().enumerate() {
-                        self.land(command, start, p as u16);
+                        self.land(command, start, p as u16, players);
                     }
                 }
                 "create_land" => {
@@ -271,7 +291,7 @@ impl Generator<'_> {
                             self.below(i64::from(self.size)) as i32,
                         ),
                     };
-                    self.land(command, at, next_land);
+                    self.land(command, at, next_land, 1);
                     next_land += 1;
                 }
                 other => self.skip(other),
@@ -285,6 +305,127 @@ impl Generator<'_> {
                     self.skip(format!("{}.{}", command.name, a.name));
                 }
             }
+        }
+    }
+
+    /// `CONNECTION_GENERATION`: for `create_connect_all_players_land`, the
+    /// cheapest path between the players' start tiles (by `terrain_cost`),
+    /// widened by `terrain_size` and laid in `replace_terrain`'s terrain, as
+    /// DE's scripting guide describes. How DE breaks ties, what an unlisted
+    /// terrain costs (taken as 1 here) and how it picks the pairs are not
+    /// documented: they have to be measured on DE.
+    fn connections(&mut self, script: &Script) {
+        let Some(section) = script.section("CONNECTION_GENERATION") else {
+            return;
+        };
+        for command in &section.commands {
+            if command.name != "create_connect_all_players_land" {
+                self.skip(command.name.clone());
+                continue;
+            }
+            // Each player joins the nearest player already joined.
+            let starts = self.starts.clone();
+            let mut joined = vec![0usize];
+            while joined.len() < starts.len() {
+                let distance = |a: Tile, b: Tile| {
+                    i64::from(a.ne - b.ne).pow(2) + i64::from(a.se - b.se).pow(2)
+                };
+                let (from, to) = (0..starts.len())
+                    .filter(|p| !joined.contains(p))
+                    .flat_map(|p| joined.iter().map(move |&q| (q, p)))
+                    .min_by_key(|&(q, p)| (distance(starts[q], starts[p]), q, p))
+                    .expect("a player is left");
+                self.connect(command, starts[from], starts[to]);
+                joined.push(to);
+            }
+        }
+    }
+
+    fn connect(&mut self, command: &Command, from: Tile, to: Tile) {
+        let pairs = |name: &str| -> Vec<(u32, Vec<i64>)> {
+            command
+                .attributes
+                .iter()
+                .filter(|a| a.name == name)
+                .filter_map(|a| {
+                    let mut numbers = a.args.iter().filter_map(Value::number).map(whole);
+                    let terrain = u32::try_from(numbers.next()?).ok()?;
+                    Some((terrain, numbers.collect()))
+                })
+                .collect()
+        };
+        let cost: BTreeMap<u32, i64> = pairs("terrain_cost")
+            .into_iter()
+            .filter_map(|(t, v)| Some((t, *v.first()?)))
+            .collect();
+        let replace: BTreeMap<u32, u32> = pairs("replace_terrain")
+            .into_iter()
+            .filter_map(|(t, v)| Some((t, u32::try_from(*v.first()?).ok()?)))
+            .collect();
+        let size: BTreeMap<u32, (i64, i64)> = pairs("terrain_size")
+            .into_iter()
+            .filter_map(|(t, v)| Some((t, (*v.first()?, v.get(1).copied().unwrap_or(0)))))
+            .collect();
+        let (Some(start), Some(goal)) = (self.index(from), self.index(to)) else {
+            return;
+        };
+        let side = self.size as usize;
+        let mut best = vec![i64::MAX; self.ground.len()];
+        let mut before = vec![usize::MAX; self.ground.len()];
+        let mut queue = std::collections::BinaryHeap::new();
+        best[start] = 0;
+        queue.push(std::cmp::Reverse((0i64, start)));
+        while let Some(std::cmp::Reverse((so_far, i))) = queue.pop() {
+            if i == goal {
+                break;
+            }
+            if so_far > best[i] {
+                continue;
+            }
+            let (x, y) = (i % side, i / side);
+            let next = [
+                (x > 0).then(|| i - 1),
+                (x + 1 < side).then(|| i + 1),
+                (y > 0).then(|| i - side),
+                (y + 1 < side).then(|| i + side),
+            ];
+            for j in next.into_iter().flatten() {
+                let step = cost.get(&self.ground[j]).copied().unwrap_or(1).max(0);
+                if so_far + step < best[j] {
+                    best[j] = so_far + step;
+                    before[j] = i;
+                    queue.push(std::cmp::Reverse((best[j], j)));
+                }
+            }
+        }
+        if before[goal] == usize::MAX {
+            self.skip("connections without a path");
+            return;
+        }
+        let mut path = vec![goal];
+        while *path.last().expect("not empty") != start {
+            path.push(before[*path.last().expect("not empty")]);
+        }
+        let mut laid = Vec::new();
+        for &i in &path {
+            let (radius, variance) = size.get(&self.ground[i]).copied().unwrap_or((1, 0));
+            let width = (radius + self.below(2 * variance + 1) - variance).max(1);
+            let half = (width / 2) as i32;
+            let (x, y) = ((i % side) as i32, (i / side) as i32);
+            for dn in -half..=half {
+                for ds in -half..=half {
+                    if let Some(j) = self.index(Tile::new(x + dn, y + ds))
+                        && let Some(&terrain) = replace.get(&self.ground[j])
+                    {
+                        laid.push((j, terrain));
+                    }
+                }
+            }
+        }
+        // Replacements apply after the path is chosen, so a widened stretch
+        // does not change what the rest of it replaces.
+        for (j, terrain) in laid {
+            self.ground[j] = terrain;
         }
     }
 
@@ -696,6 +837,7 @@ pub fn generate(
             "PLAYER_SETUP",
             "LAND_GENERATION",
             "TERRAIN_GENERATION",
+            "CONNECTION_GENERATION",
             "OBJECTS_GENERATION",
         ];
         if !handled.contains(&section.name.as_str()) {
@@ -704,6 +846,7 @@ pub fn generate(
     }
     g.lands(script);
     g.terrains(script);
+    g.connections(script);
     g.trees();
     g.objects(script);
     // The finished map: tiles whose terrain was not converted, such as
@@ -827,6 +970,96 @@ mod tests {
             g.map.get(g.starts[0]),
             data.terrain_id("dirt"),
             "player land around the start"
+        );
+    }
+
+    fn from_script(text: &str, seed: u64) -> Generated {
+        let script = Script::parse(
+            text,
+            &Context::standard(2),
+            &mut Rng::new(seed),
+            &|_: &str| None,
+        )
+        .unwrap();
+        generate(&script, &ids(), &data(), 2, &mut Rng::new(seed)).unwrap()
+    }
+
+    fn tiles_of(g: &Generated, terrain: &str) -> Vec<Tile> {
+        let id = data().terrain_id(terrain).unwrap();
+        let side = i32::from(g.map.width());
+        (0..side)
+            .flat_map(|se| (0..side).map(move |ne| Tile::new(ne, se)))
+            .filter(|&t| g.map.get(t) == Some(id))
+            .collect()
+    }
+
+    #[test]
+    fn player_land_percent_is_divided_among_the_players() {
+        // DE's scripting guide: 20% for player lands is 10% each for two
+        // players, so 40% of a 40 by 40 map is 320 tiles each.
+        let g = from_script(
+            "override_map_size 40
+            <PLAYER_SETUP> random_placement
+            <LAND_GENERATION>
+            base_terrain 0
+            create_player_lands { terrain_type 6 base_size 1 land_percent 40 }",
+            3,
+        );
+        let dirt = tiles_of(&g, "dirt").len();
+        assert!((600..=640).contains(&dirt), "{dirt} tiles of player land");
+    }
+
+    #[test]
+    fn connections_cut_a_path_through_the_forest_between_the_players() {
+        let text = |connection: &str| {
+            format!(
+                "override_map_size 40
+                <PLAYER_SETUP> random_placement
+                <LAND_GENERATION>
+                base_terrain 10
+                create_player_lands {{ terrain_type 6 base_size 1 number_of_tiles 0 }}
+                <CONNECTION_GENERATION>
+                {connection}"
+            )
+        };
+        let connected = |g: &Generated| {
+            let dirt: std::collections::BTreeSet<Tile> = tiles_of(g, "dirt").into_iter().collect();
+            let mut seen = std::collections::BTreeSet::from([g.starts[0]]);
+            let mut open = vec![g.starts[0]];
+            while let Some(t) = open.pop() {
+                for (dn, ds) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let n = Tile::new(t.ne + dn, t.se + ds);
+                    if dirt.contains(&n) && seen.insert(n) {
+                        open.push(n);
+                    }
+                }
+            }
+            seen.contains(&g.starts[1])
+        };
+        let without = from_script(&text(""), 5);
+        assert!(!connected(&without), "separate lands in a forest");
+        let with = from_script(
+            &text(
+                "create_connect_all_players_land {
+                    replace_terrain 10 6
+                    terrain_cost 10 5
+                    terrain_cost 6 1
+                    terrain_size 10 3 1
+                }",
+            ),
+            5,
+        );
+        assert!(connected(&with), "a clearing joins the two starts");
+        assert_eq!(
+            from_script(
+                &text("create_connect_all_players_land { replace_terrain 10 6 }"),
+                5
+            ),
+            from_script(
+                &text("create_connect_all_players_land { replace_terrain 10 6 }"),
+                5
+            ),
+            "same seed, same map"
         );
     }
 

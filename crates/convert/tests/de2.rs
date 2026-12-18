@@ -614,3 +614,74 @@ fn de_matchups_follow_the_formula() {
 #[test]
 #[ignore = "unconfirmed in DE: measure in the scenario editor (spec table)"]
 fn de_measured_matchups() {}
+
+#[test]
+fn black_forest_is_mostly_forest_with_open_starts() {
+    let Some(game) = game() else { return };
+    let dat = Dat::read(&inflate(&std::fs::read(game.join(DAT_PATH)).unwrap()).unwrap()).unwrap();
+    let strings = Strings::parse(
+        &std::fs::read_to_string(
+            game.join("resources/en/strings/key-value/key-value-strings-utf8.txt"),
+        )
+        .unwrap(),
+    );
+    let data = converted(&game);
+    let ids = oar_convert::map::map_ids(&dat, &strings);
+    let dir = game.join(oar_convert::maps::SCRIPTS_DIR);
+    let text = format!(
+        "#include_drs random_map.def\n{}",
+        std::fs::read_to_string(dir.join("Black_Forest.rms")).unwrap()
+    );
+    let loader = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+    for seed in 1..=6u64 {
+        let generate = || {
+            let script = oar_maps::script::Script::parse(
+                &text,
+                &oar_maps::script::Context::standard(2),
+                &mut oar_core::Rng::new(seed),
+                &loader,
+            )
+            .unwrap();
+            oar_maps::generate::generate(&script, &ids, &data, 2, &mut oar_core::Rng::new(seed))
+                .unwrap()
+        };
+        let g = generate();
+        assert_eq!(generate(), g, "seed {seed}: same seed, same map");
+        let trees = g
+            .units
+            .iter()
+            .filter(|u| u.owner.is_none() && data.unit_type(u.unit_type).name.contains("tree"))
+            .count();
+        let tiles = usize::from(g.map.width()) * usize::from(g.map.height());
+        // DE: the whole map is forest but for the players' lands, which are
+        // 44% of the map shared between the players.
+        assert!(
+            trees * 100 / tiles >= 45,
+            "seed {seed}: {trees} trees on {tiles} tiles"
+        );
+        for p in 0..2u8 {
+            let town_centers = g
+                .units
+                .iter()
+                .filter(|u| {
+                    u.owner.map(|o| o.0) == Some(p)
+                        && data.unit_type(u.unit_type).name == "town_center"
+                })
+                .count();
+            assert_eq!(town_centers, 1, "seed {seed}: player {p}");
+        }
+        let setup = oar_sim::GameSetup {
+            seed,
+            players: 2,
+            resources: [200; 4],
+            civs: vec![oar_data::CivId(0), oar_data::CivId(1)],
+            map: g.map.clone(),
+            units: g.units.clone(),
+        };
+        let mut sim =
+            oar_sim::Sim::new(std::sync::Arc::new(data.clone()), &setup).expect("a valid start");
+        for _ in 0..100 {
+            sim.step(&[]).unwrap();
+        }
+    }
+}

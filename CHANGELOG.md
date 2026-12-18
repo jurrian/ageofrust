@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Added
+
+- Black Forest, a random map of dense forest with clearings for the players: start with `--map black_forest`.
+
 ## [0.4.0] - 2026-12-18
 
 ### Added
