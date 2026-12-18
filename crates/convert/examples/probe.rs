@@ -1,6 +1,6 @@
 //! Reads a real .dat file section by section and reports where each ends.
 
-use oar_convert::dat::{self, graphics, world};
+use oar_convert::dat::{self, graphics, units, world};
 use oar_convert::reader::Reader;
 
 fn main() {
@@ -44,11 +44,46 @@ fn main() {
         &named[..3.min(named.len())]
     );
     let block = world::read_terrain_block(&mut r).unwrap();
-    let names: Vec<_> = block.terrains.iter().filter(|t| t.enabled != 0).map(|t| t.internal_name.as_str()).take(5).collect();
-    println!("terrains e.g. {names:?}, tile {}x{}, at {}", block.tile_width, block.tile_height, r.offset());
+    let names: Vec<_> = block
+        .terrains
+        .iter()
+        .filter(|t| t.enabled != 0)
+        .map(|t| t.internal_name.as_str())
+        .take(5)
+        .collect();
+    println!(
+        "terrains e.g. {names:?}, tile {}x{}, at {}",
+        block.tile_width,
+        block.tile_height,
+        r.offset()
+    );
     let maps = world::read_random_maps(&mut r).unwrap();
-    println!("{} random maps, ids {:?}, at {}", maps.len(), maps.iter().map(|m| m.info.map_id).take(8).collect::<Vec<_>>(), r.offset());
+    println!(
+        "{} random maps, ids {:?}, at {}",
+        maps.len(),
+        maps.iter()
+            .map(|m| m.info.map_id)
+            .take(8)
+            .collect::<Vec<_>>(),
+        r.offset()
+    );
     let effects = world::read_effect_bundles(&mut r).unwrap();
-    println!("{} effect bundles, e.g. {:?}, at {}", effects.len(), effects.iter().map(|e| e.name.as_str()).filter(|n| !n.is_empty()).take(5).collect::<Vec<_>>(), r.offset());
+    println!(
+        "{} effect bundles, e.g. {:?}, at {}",
+        effects.len(),
+        effects
+            .iter()
+            .map(|e| e.name.as_str())
+            .filter(|n| !n.is_empty())
+            .take(5)
+            .collect::<Vec<_>>(),
+        r.offset()
+    );
+    let headers = units::read_unit_headers(&mut r).unwrap();
+    println!("{} unit headers ({} present), at {}", headers.len(), headers.iter().flatten().count(), r.offset());
+    let civs = units::read_civs(&mut r).unwrap();
+    println!("{} civs: {:?}", civs.len(), civs.iter().map(|c| c.name.as_str()).collect::<Vec<_>>());
+    let v = civs[1].units[83].as_ref().unwrap();
+    println!("civ 1 unit 83: {} type {} hp {} speed {:?}, at {}", v.object.tail.name, v.unit_type, v.object.head.hit_points, v.speed, r.offset());
     println!("next: {:?}", &bytes[r.offset()..r.offset() + 32]);
 }
