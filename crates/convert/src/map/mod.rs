@@ -123,6 +123,11 @@ fn note_class_effects(
     }
 }
 
+/// The converted names of the civilisations but Gaia.
+pub fn civ_name_list(dat: &Dat) -> Vec<String> {
+    civs::civ_names(dat)
+}
+
 /// The panel style of each civilisation but Gaia, by converted civ name.
 pub fn civ_styles(dat: &Dat) -> BTreeMap<String, String> {
     civs::civ_names(dat)

@@ -257,6 +257,7 @@ fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
         .add_systems(OnExit(AppState::Playing), end_game);
     menu::add(app);
     action_ui::add(app);
+    app.add_observer(de_hud::on_panel_button);
     audio::add(app);
 }
 

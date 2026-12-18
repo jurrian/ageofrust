@@ -2,6 +2,7 @@
 //! They are plain PNG files under `widgetui/textures`; the game finds them
 //! under the same relative path in the converted data's `ui` folder.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::map::Report;
@@ -32,7 +33,7 @@ pub const WANTED: &[(&str, &[&str])] = &[
         ],
     ),
     ("ingame/staticons", &[]),
-    ("ingame/icons", &["pop", "minimap_"]),
+    ("ingame/icons", &["pop", "minimap_", "menu_"]),
     ("ingame/icons", &["age-", "icon_overlay", "idle-villager"]),
     ("backgrounds", &["popup_menu_bg"]),
 ];
@@ -57,6 +58,66 @@ pub fn style_for(icon_set: i8) -> &'static str {
         13 => "NORD",
         _ => "WEST",
     }
+}
+
+/// Where DE keeps the tech tree button of each civ, under `TEXTURES`.
+const CRESTS: &str = "ingame/icons/civ_techtree_buttons";
+
+/// The file stem of the crest of the civ `civ` among the stems DE has, which
+/// are named a little differently (`britons` for `british`).
+pub fn crest_stem(civ: &str, stems: &BTreeSet<String>) -> Option<String> {
+    let alias = match civ {
+        "british" => "britons",
+        "french" => "franks",
+        "hindustanis" => "indians",
+        other => other,
+    };
+    let plural = format!("{civ}s");
+    let singular = civ.strip_suffix('s').unwrap_or(civ).to_string();
+    [civ, alias, plural.as_str(), singular.as_str()]
+        .into_iter()
+        .find(|c| stems.contains(*c))
+        .map(str::to_string)
+}
+
+/// Copies each civ's tech tree button, in its three states, to
+/// `<out>/crests/<civ>.png`, `_hover.png` and `_pressed.png`; returns how
+/// many civs have one.
+pub fn export_crests(
+    game: &Path,
+    out: &Path,
+    civs: &[String],
+    report: &mut Report,
+) -> Result<usize, String> {
+    let from = game.join(TEXTURES).join(CRESTS);
+    let stems: BTreeSet<String> = std::fs::read_dir(&from)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let stem = name.strip_suffix(".png")?.strip_prefix("menu_techtree_")?;
+            (!stem.ends_with("_hover") && !stem.ends_with("_pressed")).then(|| stem.to_string())
+        })
+        .collect();
+    let to = out.join("crests");
+    let mut found = 0;
+    for civ in civs {
+        let Some(stem) = crest_stem(civ, &stems) else {
+            report.note("civilisations without a tech tree button");
+            continue;
+        };
+        std::fs::create_dir_all(&to).map_err(|e| format!("cannot create {}: {e}", to.display()))?;
+        for suffix in ["", "_hover", "_pressed"] {
+            let source = from.join(format!("menu_techtree_{stem}{suffix}.png"));
+            if source.is_file() {
+                std::fs::copy(&source, to.join(format!("{civ}{suffix}.png")))
+                    .map_err(|e| format!("cannot copy {}: {e}", source.display()))?;
+            }
+        }
+        found += 1;
+    }
+    Ok(found)
 }
 
 /// Copies the wanted interface textures from `game` to `out`, keeping their
@@ -106,7 +167,9 @@ pub fn export(game: &Path, out: &Path, report: &mut Report) -> Result<usize, Str
 
 #[cfg(test)]
 mod tests {
-    use super::{TEXTURES, export, style_for};
+    use std::collections::BTreeSet;
+
+    use super::{CRESTS, TEXTURES, crest_stem, export, export_crests, style_for};
     use crate::map::Report;
 
     fn game(tag: &str) -> std::path::PathBuf {
@@ -187,6 +250,60 @@ mod tests {
             !out.join("ingame/panels/ASIA/notes.txt").exists(),
             "only PNG files"
         );
+        std::fs::remove_dir_all(&game).ok();
+    }
+
+    #[test]
+    fn crests_are_found_under_the_names_de_gives_them() {
+        let stems: BTreeSet<String> = [
+            "britons",
+            "franks",
+            "berber",
+            "byzantines",
+            "inca",
+            "indians",
+            "mayans",
+            "aztecs",
+            "turks",
+        ]
+        .map(String::from)
+        .into();
+        let find = |civ: &str| crest_stem(civ, &stems);
+        assert_eq!(find("aztecs").as_deref(), Some("aztecs"));
+        assert_eq!(find("british").as_deref(), Some("britons"));
+        assert_eq!(find("french").as_deref(), Some("franks"));
+        assert_eq!(find("berbers").as_deref(), Some("berber"), "DE drops the s");
+        assert_eq!(
+            find("byzantine").as_deref(),
+            Some("byzantines"),
+            "DE adds the s"
+        );
+        assert_eq!(find("incas").as_deref(), Some("inca"));
+        assert_eq!(find("hindustanis").as_deref(), Some("indians"));
+        assert_eq!(find("mayan").as_deref(), Some("mayans"));
+        assert_eq!(find("martians"), None);
+    }
+
+    #[test]
+    fn each_civ_gets_its_crest_in_three_states_under_its_own_name() {
+        let game = game("crests");
+        for file in [
+            "menu_techtree_britons.png",
+            "menu_techtree_britons_hover.png",
+            "menu_techtree_britons_pressed.png",
+        ] {
+            let path = game.join(TEXTURES).join(CRESTS).join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"png").unwrap();
+        }
+        let out = game.join("out");
+        let mut report = Report::default();
+        let civs = ["british".to_string(), "martians".to_string()];
+        assert_eq!(export_crests(&game, &out, &civs, &mut report).unwrap(), 1);
+        for name in ["british.png", "british_hover.png", "british_pressed.png"] {
+            assert!(out.join("crests").join(name).is_file(), "{name}");
+        }
+        assert_eq!(report.count("civilisations without a tech tree button"), 1);
         std::fs::remove_dir_all(&game).ok();
     }
 

@@ -125,6 +125,12 @@ pub struct Skin {
     /// The minimap's corner buttons: flare, player scores, colour mode and
     /// filter, in that order.
     pub minimap_buttons: [ButtonArt; 4],
+    /// The menu panel's buttons: menu, settings, diplomacy, chat, objectives.
+    pub menu_buttons: [ButtonArt; 5],
+    /// The tech tree button of a civ without a crest of its own.
+    pub techtree: ButtonArt,
+    /// The folder of the civs' tech tree buttons.
+    pub crests: std::path::PathBuf,
 }
 
 /// The panel style a civ without an entry gets.
@@ -143,6 +149,8 @@ pub struct StyleArt {
     pub selection_panel: Handle<Image>,
     /// The frame of the minimap, bottom right.
     pub map_panel: Handle<Image>,
+    /// The panel of the menu buttons, top right.
+    pub menu_panel: Handle<Image>,
     /// The age shield for each age, in order.
     pub shields: [ButtonArt; 4],
 }
@@ -231,8 +239,8 @@ impl Skin {
             0.0,
         );
         let population = icon("pop.png".into())?;
-        let mut mini = |name: &str| {
-            let mut state = |s: &str| icon(format!("minimap_{name}_{s}.png"));
+        let mut art_of = |prefix: &str| {
+            let mut state = |s: &str| icon(format!("{prefix}_{s}.png"));
             let normal = state("normal")?;
             Some(ButtonArt::new(
                 normal.clone(),
@@ -243,11 +251,29 @@ impl Skin {
             ))
         };
         let minimap_buttons = [
-            mini("flare")?,
-            mini("playerstats")?,
-            mini("mode_color")?,
-            mini("filter_all")?,
+            art_of("minimap_flare")?,
+            art_of("minimap_playerstats")?,
+            art_of("minimap_mode_color")?,
+            art_of("minimap_filter_all")?,
         ];
+        let menu_buttons = [
+            art_of("menu_menu")?,
+            art_of("menu_settings")?,
+            art_of("menu_diplomacy")?,
+            art_of("menu_chat")?,
+            art_of("menu_objectives")?,
+        ];
+        let techtree = {
+            let mut state = |s: &str| icon(format!("menu_techtree_{s}.png"));
+            let normal = state("normal")?;
+            ButtonArt::new(
+                normal.clone(),
+                state("hover")?,
+                state("active")?,
+                normal,
+                0.0,
+            )
+        };
         let styles = std::fs::read_to_string(dir.join("civ_styles.ron"))
             .ok()
             .and_then(|text| ron::from_str(&text).ok())
@@ -264,6 +290,9 @@ impl Skin {
             population,
             stats,
             minimap_buttons,
+            menu_buttons,
+            techtree,
+            crests: dir.join("crests"),
         })
     }
 }
@@ -306,6 +335,7 @@ impl Skin {
         let command_panel = load("command-panel_extended.png")?;
         let selection_panel = load("single-selection-panel.png")?;
         let map_panel = load("map-panel.png")?;
+        let menu_panel = load("menu-panel.png")?;
         let shield = |age: crate::de_hud::Age,
                       load: &mut dyn FnMut(&str) -> Option<Handle<Image>>| {
             let mut state = |s: &str| load(&crate::de_hud::shield_file(age, &style, s));
@@ -325,6 +355,7 @@ impl Skin {
             command_panel,
             selection_panel,
             map_panel,
+            menu_panel,
             shields: [
                 shield(a, &mut load)?,
                 shield(b, &mut load)?,
@@ -332,6 +363,27 @@ impl Skin {
                 shield(e, &mut load)?,
             ],
         })
+    }
+}
+
+impl Skin {
+    /// The tech tree button of the civ named `civ`: its crest, or the plain
+    /// button without one.
+    pub fn crest_art(&self, civ: &str, images: &mut Assets<Image>) -> ButtonArt {
+        let mut load = |file: String| {
+            crate::sprites::load_png(&self.crests.join(file)).map(|image| images.add(image))
+        };
+        let art = (|| {
+            let normal = load(format!("{civ}.png"))?;
+            Some(ButtonArt::new(
+                normal.clone(),
+                load(format!("{civ}_hover.png"))?,
+                load(format!("{civ}_pressed.png"))?,
+                normal,
+                0.0,
+            ))
+        })();
+        art.unwrap_or_else(|| self.techtree.clone())
     }
 }
 

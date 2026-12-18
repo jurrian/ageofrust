@@ -552,6 +552,8 @@ pub fn spawn(
         crate::de_hud::spawn_top_bar(&mut commands, skin, &art);
         crate::de_hud::spawn_bottom_left(&mut commands, skin, &art);
         crate::de_hud::spawn_bottom_right(&mut commands, skin, &art, minimap.single().ok());
+        let crest = skin.crest_art(civ, &mut images);
+        crate::de_hud::spawn_top_right(&mut commands, skin, &art, crest);
         commands.insert_resource(crate::de_hud::DeStyle(art));
     } else {
         panel(&mut commands, None, TopBar, top);

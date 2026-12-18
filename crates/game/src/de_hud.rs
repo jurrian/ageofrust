@@ -632,6 +632,81 @@ pub fn spawn_bottom_right(
     }
 }
 
+/// What a button of the menu panel does.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelAction {
+    /// Opens or closes the game menu.
+    Menu,
+    /// Nothing yet.
+    Later,
+}
+
+/// The menu buttons' positions in DE's menu panel, their names and sizes.
+const MENU_BUTTONS: [(f32, &str); 5] = [
+    (673.0, "Menu (F10)"),
+    (586.0, "Settings"),
+    (500.0, "Diplomacy"),
+    (413.0, "Chat"),
+    (325.0, "Objectives"),
+];
+
+/// The menu panel at the top right: the menu button, which works, the
+/// settings, diplomacy, chat and objectives buttons, and the civ's tech tree
+/// button, which are placeholders.
+pub fn spawn_top_right(commands: &mut Commands, skin: &Skin, art: &StyleArt, crest: ButtonArt) {
+    commands
+        .spawn((
+            HudNode,
+            DespawnOnExit(AppState::Playing),
+            RelativeCursorPosition::default(),
+            ImageNode::new(art.menu_panel.clone()),
+            Node {
+                position_type: PositionType::Absolute,
+                right: px(0.0),
+                top: px(0.0),
+                width: d(756.0),
+                height: d(276.0),
+                ..default()
+            },
+        ))
+        .with_children(|panel| {
+            for (n, (x, tip)) in MENU_BUTTONS.into_iter().enumerate() {
+                let (action, tip) = if n == 0 {
+                    (PanelAction::Menu, tip.to_string())
+                } else {
+                    (
+                        PanelAction::Later,
+                        format!("{tip}: {}", NOT_IMPLEMENTED.to_lowercase()),
+                    )
+                };
+                panel.spawn((
+                    action,
+                    skin_art_button(skin.menu_buttons[n].clone()),
+                    place(x, 56.0, 64.0, 64.0, Align::CentreCentre),
+                    Tooltip(tip),
+                ));
+            }
+            panel.spawn((
+                PanelAction::Later,
+                skin_art_button(crest),
+                place(166.0, 56.0, 104.0, 104.0, Align::CentreCentre),
+                Tooltip(format!("Tech tree: {}", NOT_IMPLEMENTED.to_lowercase())),
+            ));
+        });
+}
+
+/// A click on a button of the menu panel.
+pub fn on_panel_button(
+    event: On<bevy::ui_widgets::Activate>,
+    buttons: Query<&PanelAction>,
+    game: Option<ResMut<Game>>,
+) {
+    let (Ok(PanelAction::Menu), Some(mut game)) = (buttons.get(event.entity), game) else {
+        return;
+    };
+    game.menu_open = !game.menu_open;
+}
+
 /// What [`update_selection`] changes of the selection panel.
 type SelTexts<'w, 's> = Query<'w, 's, (&'static SelPart, &'static mut Text)>;
 
