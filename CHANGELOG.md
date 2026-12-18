@@ -7,6 +7,25 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-18
+
+### Added
+
+- **DE's interface:** the HUD is built from DE's own art in the style of your civilisation: the top bar with resource slots, population, idle villagers and the age shield and bar; the command panel and the parchment selection panel; the minimap in its frame with the four corner buttons; and the menu buttons with your civilisation's tech tree crest. Buttons that DE has and the game does not yet are there with the tooltip "Not implemented yet". Text uses DE's Century font. Reconvert to get the art and fonts (`oar-convert convert --no-sprites`).
+- **Clickable buttons:** build, train and research buttons with DE's icons, hotkeys and costs, dimmed when you cannot afford them or have not unlocked them; the full build menu in pages; a button to reseed an emptied farm; a row of icons for a building's queue.
+- **Click to look:** a click on anything you see, such as an enemy, an animal, a tree or a mine, shows its figures in the selection panel.
+- **Economy:** emptied farms stay and can be reseeded for their price, and the computer reseeds its own. The idle villager button and the `.` key select the next idle villager.
+- **Chopped trees fall** and fade instead of vanishing.
+- **Single player options:** `--civ NAME` picks your civilisation and `--enemy NAME[:COUNT]` puts enemy units next to your town centre.
+- **Version:** shown on the start screen.
+- **Converted data has a format number** (`format.txt`): data of another format is refused with a message to reconvert.
+
+### Fixed
+
+- A town centre vanished from the screen while it was shooting.
+- On DE's random maps each player's villagers and scout were scattered across the map; they now start next to the town centre, as in DE.
+- Villagers whose site ran out could walk to the enemy's farms.
+
 ## [0.2.0] - 2026-12-18
 
 ### Added

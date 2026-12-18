@@ -73,6 +73,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
             let ron = ron::ser::to_string_pretty(&data, ron::ser::PrettyConfig::default())
                 .map_err(|e| e.to_string())?;
             std::fs::write(out.join("data.ron"), ron).map_err(|e| e.to_string())?;
+            std::fs::write(out.join("format.txt"), oar_data::format_text())
+                .map_err(|e| e.to_string())?;
             let maps = out.join("maps");
             let scripts = oar_convert::maps::copy_scripts(&game_path, &maps)?;
             let ids = ron::ser::to_string(&oar_convert::map::map_ids(&dat, &strings))

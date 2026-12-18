@@ -849,8 +849,35 @@ impl StateHash for UnitTypeId {
     }
 }
 
+/// The number of the converted data's format. The converter writes it to
+/// `format.txt` next to `data.ron`, and the game refuses data with another
+/// number. Raise it whenever a change makes old converted data wrong, even if
+/// it still parses.
+pub const DATA_FORMAT: u32 = 1;
+
+/// The text of `format.txt` for the current format.
+pub fn format_text() -> String {
+    format!("{DATA_FORMAT}\n")
+}
+
+/// The format number in the text of a `format.txt`, `None` if it is not one.
+pub fn parse_format(text: &str) -> Option<u32> {
+    text.trim().parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
+    use super::{DATA_FORMAT, format_text, parse_format};
+
+    #[test]
+    fn the_format_number_survives_its_file() {
+        assert_eq!(parse_format(&format_text()), Some(DATA_FORMAT));
+        assert_eq!(parse_format(" 7 \n"), Some(7));
+        assert_eq!(parse_format("seven"), None);
+        assert_eq!(parse_format(""), None);
+        assert_eq!(parse_format("-1"), None);
+    }
+
     use super::{CivId, DataError, GameData, ResourceKind, Supply, TerrainId, UnitTypeId};
     use oar_core::Fixed;
 

@@ -194,6 +194,28 @@ pub fn load_from(dir: Option<PathBuf>) -> Content {
         Ok(text) => text,
         Err(_) => return sandbox(Some(format!("no converted data in {}", dir.display()))),
     };
+    // Data converted since format numbers exist says which one it has; older
+    // folders have no file and are tried as they are.
+    if let Ok(found) = std::fs::read_to_string(dir.join("format.txt")) {
+        match oar_data::parse_format(&found) {
+            Some(n) if n == oar_data::DATA_FORMAT => {}
+            Some(n) => {
+                return sandbox(Some(format!(
+                    "the converted data in {} has format {n}, this game needs format {}; run oar-convert convert again",
+                    dir.display(),
+                    oar_data::DATA_FORMAT
+                )));
+            }
+            None => {
+                return sandbox(Some(format!(
+                    "the format file in {} is unreadable ({:?}), this game needs format {}; run oar-convert convert again",
+                    dir.display(),
+                    found.trim(),
+                    oar_data::DATA_FORMAT
+                )));
+            }
+        }
+    }
     let data = match GameData::from_ron(&text) {
         Ok(data) => data,
         Err(e) => {
@@ -298,6 +320,48 @@ mod tests {
         };
         assert!(reason.contains("data.ron"), "{reason}");
         assert!(reason.contains("run oar-convert convert again"), "{reason}");
+    }
+
+    #[test]
+    fn data_of_the_current_format_loads_and_an_old_folder_without_one_still_does() {
+        let d = dir("format-ok");
+        std::fs::write(d.join("data.ron"), SANDBOX).unwrap();
+        assert!(
+            matches!(load_from(Some(d.clone())).origin, Origin::Converted(_)),
+            "converted before format numbers existed"
+        );
+        std::fs::write(d.join("format.txt"), oar_data::format_text()).unwrap();
+        assert!(matches!(load_from(Some(d)).origin, Origin::Converted(_)));
+    }
+
+    #[test]
+    fn data_of_another_format_is_refused_with_both_numbers_and_what_to_do() {
+        let d = dir("format-other");
+        std::fs::write(d.join("data.ron"), SANDBOX).unwrap();
+        std::fs::write(d.join("format.txt"), "999\n").unwrap();
+        let Origin::Sandbox(Some(reason)) = load_from(Some(d)).origin else {
+            panic!("data of format 999 must not load")
+        };
+        assert!(reason.contains("999"), "the data's number: {reason}");
+        assert!(
+            reason.contains(&oar_data::DATA_FORMAT.to_string()),
+            "the game's number: {reason}"
+        );
+        assert!(
+            reason.contains("oar-convert convert"),
+            "what to run: {reason}"
+        );
+    }
+
+    #[test]
+    fn a_format_file_that_is_not_a_number_is_refused_too() {
+        let d = dir("format-garbled");
+        std::fs::write(d.join("data.ron"), SANDBOX).unwrap();
+        std::fs::write(d.join("format.txt"), "banana").unwrap();
+        let Origin::Sandbox(Some(reason)) = load_from(Some(d)).origin else {
+            panic!("an unreadable format file must not load")
+        };
+        assert!(reason.contains("format"), "{reason}");
     }
 
     #[test]
