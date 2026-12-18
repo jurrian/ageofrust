@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 /// Raise it in any release that changes a message, adds a command, or changes
 /// what the simulation does: peers on different releases would start together
 /// and then drift apart. 2: `Reseed`, and gatherers keep to sites they may use.
-pub const PROTOCOL_VERSION: u32 = 2;
+/// 3: `Garrison` and `Ungarrison`.
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// A message between peers.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
