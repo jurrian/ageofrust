@@ -11,6 +11,8 @@ pub struct Grid<'a> {
     map: &'a Map,
     data: &'a GameData,
     blocked: &'a [bool],
+    /// Fields already computed for these costs, if searches may share them.
+    pub(crate) fields: Option<&'a crate::pathfinding::FieldCache>,
 }
 
 impl<'a> Grid<'a> {
@@ -24,7 +26,21 @@ impl<'a> Grid<'a> {
             usize::from(map.width()) * usize::from(map.height()),
             "one blocked flag per tile"
         );
-        Grid { map, data, blocked }
+        Grid {
+            map,
+            data,
+            blocked,
+            fields: None,
+        }
+    }
+
+    /// The same grid, with searches sharing the fields kept in `fields`.
+    /// The cache must be emptied whenever the costs change.
+    pub fn with_fields(self, fields: &'a crate::pathfinding::FieldCache) -> Grid<'a> {
+        Grid {
+            fields: Some(fields),
+            ..self
+        }
     }
 
     /// The map.

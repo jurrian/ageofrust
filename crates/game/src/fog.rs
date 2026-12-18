@@ -30,6 +30,8 @@ pub struct Fog {
     seen: BTreeSet<UnitId>,
     /// Whether the player sees everything, as when defeated.
     all: bool,
+    /// Set by [`Fog::reveal_all`]: sees everything whatever the game says.
+    revealed: bool,
     generation: u64,
 }
 
@@ -44,13 +46,14 @@ impl Fog {
             visible: vec![false; tiles],
             seen: BTreeSet::new(),
             all: false,
+            revealed: false,
             generation: 0,
         }
     }
 
     /// Recomputes what `player` sees in `sim`.
     pub fn update(&mut self, sim: &Sim, player: PlayerId) {
-        let all = sim.is_defeated(player);
+        let all = sim.is_defeated(player) || self.revealed;
         let mut visible = vec![all; self.visible.len()];
         if !all {
             for unit in sim.units().iter().filter(|u| u.owner == Some(player)) {
@@ -122,9 +125,9 @@ impl Fog {
             || (is_static(sim, unit) && self.seen.contains(&unit.id))
     }
 
-    /// Shows the whole map, for tests.
-    #[cfg(test)]
+    /// Shows the whole map, for tests and benchmarks.
     pub fn reveal_all(&mut self) {
+        self.revealed = true;
         self.all = true;
     }
 
@@ -200,6 +203,22 @@ mod tests {
         let mut fog = Fog::new(40, 40);
         fog.update(sim, ME);
         fog
+    }
+
+    #[test]
+    fn a_revealed_map_stays_revealed_after_the_fog_updates() {
+        let sim = sim(vec![
+            unit(Some(ME), VILLAGER, 10, 10),
+            unit(Some(THEM), MILITIA, 30, 30),
+        ]);
+        let enemy = sim.units().iter().find(|u| u.owner == Some(THEM)).unwrap();
+        let mut fog = Fog::new(40, 40);
+        fog.reveal_all();
+        for _ in 0..3 {
+            fog.update(&sim, ME);
+        }
+        assert!(fog.shows(&sim, ME, enemy), "an enemy far from my units");
+        assert_eq!(fog.tile(Tile::new(30, 30)), TileFog::Visible);
     }
 
     #[test]

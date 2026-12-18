@@ -98,14 +98,7 @@ pub fn select(
         .iter()
         .filter(|u| u.owner == Some(game.player));
     let picked: Vec<_> = if rect.width().max(rect.height()) < CLICK_SLOP {
-        let clicked = view::phys_of(pos);
-        own.filter(|u| {
-            let radius = game.sim.type_of(u).radius;
-            (u.pos - clicked).length() <= radius
-        })
-        .map(|u| u.id)
-        .take(1)
-        .collect()
+        pick_own(&game.sim, game.player, pos).into_iter().collect()
     } else {
         own.filter(|u| rect.contains(view::screen_of(u.pos)))
             .map(|u| u.id)
@@ -118,7 +111,7 @@ pub fn select(
 }
 
 /// Queues `unit`'s sound for `occasion`, in its owner's voice.
-fn voice(
+pub(crate) fn voice(
     cues: &mut crate::audio::Cues,
     game: &Game,
     unit: UnitId,
@@ -129,6 +122,43 @@ fn voice(
         cues.push(&game.sim.type_of(unit).name, civ, occasion);
     }
 }
+
+/// The player's own unit drawn under the screen position `at`, if any.
+///
+/// A unit is clicked on its body, which stands above its position on the
+/// ground; a building on any tile of its footprint. A unit in front of a
+/// building wins, and of several units the one nearest the click.
+pub fn pick_own(sim: &Sim, player: PlayerId, at: Vec2) -> Option<UnitId> {
+    let tile = view::phys_of(at).tile();
+    sim.units()
+        .iter()
+        .filter(|u| u.owner == Some(player))
+        .filter_map(|u| {
+            let feet = view::screen_of(u.pos);
+            match sim.type_of(u).footprint {
+                Some(size) => footprint_tiles(u.pos.tile(), size)
+                    .any(|t| t == tile)
+                    .then_some((u.id, f32::MAX)),
+                None => {
+                    let d = at - feet;
+                    let on_body =
+                        d.x.abs() <= BODY_HALF_WIDTH && (-BODY_BELOW..=BODY_ABOVE).contains(&d.y);
+                    on_body.then(|| {
+                        let middle = Vec2::new(0.0, BODY_ABOVE / 2.0);
+                        (u.id, (d - middle).length_squared())
+                    })
+                }
+            }
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(id, _)| id)
+}
+
+/// How far a unit's body reaches, in screen pixels at normal zoom: half its
+/// width, and below and above its position on the ground.
+const BODY_HALF_WIDTH: f32 = 20.0;
+const BODY_BELOW: f32 = 10.0;
+const BODY_ABOVE: f32 = 60.0;
 
 /// Right click on a resource site sends the selected gatherers there and the
 /// other selected units next to it; elsewhere it orders a move.
@@ -263,6 +293,10 @@ pub fn key_name(key: KeyCode) -> String {
 /// Build keys enter placement for the selected builders; train keys queue a unit
 /// in every selected building that trains it.
 pub fn hotkeys(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
+    // Nothing to do on most frames.
+    if keys.get_just_pressed().next().is_none() {
+        return;
+    }
     let game = &mut *game;
     let data = game.sim.data().clone();
     for (key, name) in BUILD_KEYS {
@@ -436,12 +470,15 @@ mod tests {
     use oar_data::GameData;
     use oar_sim::{Sim, UnitId};
 
+    use bevy::math::Vec2;
+
     use super::{
-        Ability, able_to, pick_enemy, pick_target, placement_anchor, research_options,
+        Ability, able_to, pick_enemy, pick_own, pick_target, placement_anchor, research_options,
         split_attackers, split_gatherers,
     };
     use crate::fog::Fog;
     use crate::sandbox;
+    use crate::view;
 
     fn sim() -> Sim {
         let data =
@@ -472,6 +509,78 @@ mod tests {
             pick_enemy(&sim, &revealed(&sim), sandbox::LOCAL_PLAYER, at),
             Some(militia)
         );
+    }
+
+    fn own(sim: &Sim, name: &str) -> UnitId {
+        sim.units()
+            .iter()
+            .find(|u| {
+                u.owner == Some(sandbox::LOCAL_PLAYER)
+                    && sim.data().unit_type(u.unit_type).name == name
+            })
+            .unwrap_or_else(|| panic!("an own {name}"))
+            .id
+    }
+
+    #[test]
+    fn clicking_a_unit_s_body_selects_it() {
+        let sim = sim();
+        let villager = own(&sim, "villager");
+        let feet = view::screen_of(sim.unit(villager).unwrap().pos);
+        // The sprite stands above the unit's position: chest height, and just
+        // beside it.
+        for offset in [
+            Vec2::new(0.0, 0.0),
+            Vec2::new(0.0, 30.0),
+            Vec2::new(12.0, 45.0),
+        ] {
+            assert_eq!(
+                pick_own(&sim, sandbox::LOCAL_PLAYER, feet + offset),
+                Some(villager),
+                "{offset}"
+            );
+        }
+    }
+
+    #[test]
+    fn clicking_beside_or_far_above_a_unit_selects_nothing() {
+        let sim = sim();
+        let villager = own(&sim, "villager");
+        let feet = view::screen_of(sim.unit(villager).unwrap().pos);
+        for offset in [
+            Vec2::new(60.0, 20.0),
+            Vec2::new(0.0, 120.0),
+            Vec2::new(0.0, -60.0),
+        ] {
+            assert_ne!(
+                pick_own(&sim, sandbox::LOCAL_PLAYER, feet + offset),
+                Some(villager),
+                "{offset}"
+            );
+        }
+    }
+
+    #[test]
+    fn clicking_inside_a_building_selects_it() {
+        let sim = sim();
+        let town_center = own(&sim, "town_center");
+        let t = sim.unit(town_center).unwrap();
+        let size = f32::from(sim.type_of(t).footprint.unwrap());
+        // The middle of the footprint, as the building is drawn.
+        let middle =
+            view::phys_to_screen((size - 1.0) / 2.0, (size - 1.0) / 2.0) + view::screen_of(t.pos);
+        assert_eq!(
+            pick_own(&sim, sandbox::LOCAL_PLAYER, middle),
+            Some(town_center)
+        );
+    }
+
+    #[test]
+    fn other_players_units_are_not_picked() {
+        let sim = sim();
+        let enemy = named(&sim, "militia");
+        let at = view::screen_of(sim.unit(enemy).unwrap().pos) + Vec2::new(0.0, 20.0);
+        assert_ne!(pick_own(&sim, sandbox::LOCAL_PLAYER, at), Some(enemy));
     }
 
     fn named(sim: &Sim, name: &str) -> UnitId {

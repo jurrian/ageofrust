@@ -28,6 +28,11 @@ pub fn screen_of(p: Phys2) -> Vec2 {
 /// Simulation position of a screen position, rounded down to the fixed-point grid.
 pub fn phys_of(screen: Vec2) -> Phys2 {
     let (ne, se) = screen_to_phys(screen);
+    phys_at(ne, se)
+}
+
+/// The simulation position at `ne`, `se` tiles, rounded down to the fixed-point grid.
+pub fn phys_at(ne: f32, se: f32) -> Phys2 {
     let fixed = |v: f32| {
         Fixed::from_raw((f64::from(v) * f64::from(1u32 << Fixed::FRAC_BITS)).floor() as i64)
     };
@@ -36,6 +41,22 @@ pub fn phys_of(screen: Vec2) -> Phys2 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_viewport_shows_what_is_on_screen_and_near_it() {
+        let v = super::Viewport {
+            center: bevy::math::Vec2::new(100.0, 0.0),
+            half: bevy::math::Vec2::new(50.0, 20.0),
+        };
+        assert!(v.shows(bevy::math::Vec2::new(140.0, 10.0), 0.0));
+        assert!(!v.shows(bevy::math::Vec2::new(160.0, 0.0), 0.0));
+        assert!(
+            v.shows(bevy::math::Vec2::new(160.0, 0.0), 20.0),
+            "within the margin"
+        );
+        assert!(!v.shows(bevy::math::Vec2::new(100.0, -50.0), 20.0));
+        assert!(super::Viewport::default().shows(bevy::math::Vec2::new(1e9, -1e9), 0.0));
+    }
+
     use super::{TILE_W, phys_to_screen, screen_to_phys};
     use bevy::math::Vec2;
 
@@ -59,5 +80,62 @@ mod tests {
                 "{ne},{se} -> {a},{b}"
             );
         }
+    }
+}
+
+/// How far beyond the screen's edge, in world units, sprites are still
+/// animated, so tall sprites standing just outside do not pop in.
+pub const CULL_MARGIN: f32 = 256.0;
+
+/// What the camera shows: the view's centre and half size in world units.
+#[derive(bevy::prelude::Resource, Clone, Copy, Debug, PartialEq)]
+pub struct Viewport {
+    pub center: Vec2,
+    pub half: Vec2,
+}
+
+impl Default for Viewport {
+    /// Everything, until the camera has been seen.
+    fn default() -> Self {
+        Viewport {
+            center: Vec2::ZERO,
+            half: Vec2::splat(f32::MAX),
+        }
+    }
+}
+
+impl Viewport {
+    /// Whether `p` is on screen or within `margin` of its edge.
+    pub fn shows(&self, p: Vec2, margin: f32) -> bool {
+        let d = (p - self.center).abs();
+        d.x <= self.half.x + margin && d.y <= self.half.y + margin
+    }
+}
+
+/// Keeps [`Viewport`] on what the 2D camera shows.
+pub fn track_viewport(
+    windows: bevy::prelude::Query<&bevy::window::Window>,
+    camera: bevy::prelude::Query<
+        (&bevy::prelude::Transform, &bevy::prelude::Projection),
+        bevy::prelude::With<bevy::prelude::Camera2d>,
+    >,
+    mut viewport: bevy::prelude::ResMut<Viewport>,
+) {
+    let Ok((transform, projection)) = camera.single() else {
+        return;
+    };
+    let scale = match projection {
+        bevy::prelude::Projection::Orthographic(ortho) => ortho.scale,
+        _ => 1.0,
+    };
+    let Some(size) = windows.iter().next().map(|w| w.size()) else {
+        return;
+    };
+    let wanted = Viewport {
+        center: transform.translation.truncate(),
+        half: (size * scale / 2.0).max(Vec2::splat(1.0)),
+    };
+    if *viewport != wanted {
+        *viewport = wanted;
     }
 }

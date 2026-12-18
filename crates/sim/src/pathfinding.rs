@@ -7,6 +7,7 @@
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+use std::sync::Mutex;
 
 use oar_core::{Phys2, Tile};
 
@@ -31,12 +32,47 @@ const NEIGHBOURS: [(i32, i32); 8] = [
 pub fn find_path(grid: &Grid, from: Phys2, to: Phys2) -> Option<Vec<Phys2>> {
     let target = to.tile();
     grid.cost(target)?;
-    if from.tile() == target {
+    if from.tile() == target || clear_line(grid, from, to) {
         return Some(vec![to]);
     }
     let (mut waypoints, _) = descend(grid, from.tile(), &[target])?;
     waypoints.push(to);
     Some(waypoints)
+}
+
+/// Samples per tile along a straight line.
+const LINE_SAMPLES_PER_TILE: i64 = 8;
+
+/// Whether the straight line from `from` to `to` crosses only passable
+/// tiles of the same cost as `from`'s, never squeezing diagonally between
+/// two impassable corners. Such a line is the best path.
+fn clear_line(grid: &Grid, from: Phys2, to: Phys2) -> bool {
+    let Some(cost) = grid.cost(from.tile()) else {
+        return false;
+    };
+    let delta = to - from;
+    let length = delta.length();
+    let samples = ((length.raw() * LINE_SAMPLES_PER_TILE) >> oar_core::Fixed::FRAC_BITS) + 1;
+    let mut last = from.tile();
+    for i in 1..=samples {
+        let tile = (from + delta.scale(oar_core::Fixed::from_ratio(i, samples))).tile();
+        if tile == last {
+            continue;
+        }
+        if grid.cost(tile) != Some(cost) {
+            return false;
+        }
+        // A diagonal step needs both tiles beside it open.
+        if tile.ne != last.ne
+            && tile.se != last.se
+            && (grid.cost(Tile::new(tile.ne, last.se)) != Some(cost)
+                || grid.cost(Tile::new(last.ne, tile.se)) != Some(cost))
+        {
+            return false;
+        }
+        last = tile;
+    }
+    true
 }
 
 /// Finds a path from `from` to the centre of a passable tile next to a square
@@ -74,8 +110,120 @@ fn descend(grid: &Grid, start: Tile, goals: &[Tile]) -> Option<(Vec<Phys2>, Tile
         return None;
     }
     grid.cost(start)?;
+    match grid.fields {
+        Some(cache) => {
+            if !cache.connects(grid, start, goals) {
+                return None;
+            }
+            cache.walk(grid, goals, start)
+        }
+        None => walk_down(grid, start, &integrate(grid, goals, Some(start))),
+    }
+}
+
+/// Most goal sets a cache remembers between two emptyings.
+const CACHED_GOALS: usize = 64;
+
+/// Searches shared by units heading for the same goals, such as an army
+/// sent at one building or villagers sent to one tree. A shared search
+/// carries on only as far as each new unit needs: the costs it has settled
+/// are final, so every unit walks the path it would find alone.
+///
+/// It also knows which passable tiles connect, so a search for goals walled
+/// off from its start gives up at once instead of filling the whole map.
+#[derive(Default)]
+pub struct FieldCache(Mutex<Cached>);
+
+#[derive(Default)]
+struct Cached {
+    /// Goals, their search and when it was last used.
+    searches: Vec<(Vec<Tile>, Search, u64)>,
+    /// Counts uses, to know which search is the stalest.
+    uses: u64,
+    /// Each tile's connected region; `u32::MAX` where impassable.
+    regions: Option<Vec<u32>>,
+}
+
+impl FieldCache {
+    /// Forgets the searches, keeping what connects; for a new tick, so
+    /// memory stays bounded.
+    pub fn new_tick(&self) {
+        self.0.lock().expect("not poisoned").searches.clear();
+    }
+
+    /// Forgets everything, for when the costs have changed.
+    pub fn clear(&self) {
+        *self.0.lock().expect("not poisoned") = Cached::default();
+    }
+
+    /// Whether a search for `goals` is kept.
+    pub fn remembers(&self, goals: &[Tile]) -> bool {
+        let cached = self.0.lock().expect("not poisoned");
+        cached.searches.iter().any(|(g, ..)| g == goals)
+    }
+
+    /// Whether the regions have been worked out since the last emptying.
+    pub fn knows_regions(&self) -> bool {
+        self.0.lock().expect("not poisoned").regions.is_some()
+    }
+
+    /// Whether any goal lies in `start`'s region.
+    fn connects(&self, grid: &Grid, start: Tile, goals: &[Tile]) -> bool {
+        let mut cached = self.0.lock().expect("not poisoned");
+        let regions = cached.regions.get_or_insert_with(|| regions(grid));
+        let map = grid.map();
+        let region = |t: Tile| map.index(t).map_or(u32::MAX, |i| regions[i]);
+        let own = region(start);
+        own != u32::MAX && goals.iter().any(|&g| region(g) == own)
+    }
+
+    /// Walks down from `start` to `goals` on the shared search.
+    fn walk(&self, grid: &Grid, goals: &[Tile], start: Tile) -> Option<(Vec<Phys2>, Tile)> {
+        let mut cached = self.0.lock().expect("not poisoned");
+        cached.uses += 1;
+        let now = cached.uses;
+        let searches = &mut cached.searches;
+        let at = match searches.iter().position(|(g, ..)| g == goals) {
+            Some(at) => at,
+            None if searches.len() < CACHED_GOALS => {
+                searches.push((goals.to_vec(), Search::new(grid, goals), now));
+                searches.len() - 1
+            }
+            None => {
+                // The stalest search makes room.
+                let stalest = (0..searches.len())
+                    .min_by_key(|&k| searches[k].2)
+                    .expect("the cache is full");
+                searches[stalest] = (goals.to_vec(), Search::new(grid, goals), now);
+                stalest
+            }
+        };
+        searches[at].2 = now;
+        let search = &mut searches[at].1;
+        if !search.has_settled(grid, start) {
+            search.run(grid, Some(start));
+        }
+        walk_down(grid, start, &search.field)
+    }
+}
+
+impl Clone for FieldCache {
+    /// A copy starts empty: fields are only a shortcut.
+    fn clone(&self) -> Self {
+        FieldCache::default()
+    }
+}
+
+impl std::fmt::Debug for FieldCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FieldCache")
+    }
+}
+
+/// Walks down `field` from `start` to a goal: the waypoints where the
+/// direction changes (not including the end) and the goal tile reached.
+fn walk_down(grid: &Grid, start: Tile, field: &[u32]) -> Option<(Vec<Phys2>, Tile)> {
     let map = grid.map();
-    let field = integrate(grid, goals);
     let at = |t: Tile| map.index(t).map_or(u32::MAX, |i| field[i]);
     if at(start) == u32::MAX {
         return None;
@@ -98,39 +246,119 @@ fn descend(grid: &Grid, start: Tile, goals: &[Tile]) -> Option<(Vec<Phys2>, Tile
 }
 
 /// Every tile's cost to reach the nearest goal; `u32::MAX` where unreachable.
-fn integrate(grid: &Grid, goals: &[Tile]) -> Vec<u32> {
-    let map = grid.map();
-    let width = i32::from(map.width());
-    let tile_of = |i: u32| {
-        let i = i32::try_from(i).expect("map index fits i32");
-        Tile::new(i % width, i / width)
-    };
-    let index =
-        |t: Tile| u32::try_from(map.index(t).expect("tile on map")).expect("map index fits u32");
+///
+/// With `until`, it stops once that tile's cost is final. Every tile
+/// cheaper than it is final by then, and walking down from it only visits
+/// cheaper tiles, so the path is the same as on the complete field.
+fn integrate(grid: &Grid, goals: &[Tile], until: Option<Tile>) -> Vec<u32> {
+    let mut search = Search::new(grid, goals);
+    search.run(grid, until);
+    search.field
+}
 
-    let mut field = vec![u32::MAX; usize::from(map.width()) * usize::from(map.height())];
-    let mut open = BinaryHeap::new();
-    for &goal in goals {
-        field[index(goal) as usize] = 0;
-        open.push(Reverse((0u32, index(goal))));
-    }
-    while let Some(Reverse((dist, i))) = open.pop() {
-        if dist > field[i as usize] {
-            continue;
+/// A cost field being filled outward from its goals, cheapest tile first,
+/// which can stop at any tile and later carry on.
+struct Search {
+    field: Vec<u32>,
+    /// Tiles whose cost is final.
+    settled: Vec<bool>,
+    open: BinaryHeap<Reverse<(u32, u32)>>,
+}
+
+impl Search {
+    fn new(grid: &Grid, goals: &[Tile]) -> Search {
+        let map = grid.map();
+        let tiles = usize::from(map.width()) * usize::from(map.height());
+        let mut search = Search {
+            field: vec![u32::MAX; tiles],
+            settled: vec![false; tiles],
+            open: BinaryHeap::new(),
+        };
+        for &goal in goals {
+            let i = map.index(goal).expect("goals are on the map");
+            search.field[i] = 0;
+            search
+                .open
+                .push(Reverse((0, u32::try_from(i).expect("map index fits u32"))));
         }
-        let tile = tile_of(i);
-        // A unit on `n` reaches `tile` by leaving `n`, so the move pays `n`'s cost.
-        for (n, step) in steps(grid, tile) {
-            let weight = if step.0 != 0 && step.1 != 0 { 14 } else { 10 };
-            let d = dist + weight * grid.cost(n).expect("steps only yields passable tiles");
-            let j = index(n);
-            if d < field[j as usize] {
-                field[j as usize] = d;
-                open.push(Reverse((d, j)));
+        search
+    }
+
+    /// Whether `t`'s cost is final.
+    fn has_settled(&self, grid: &Grid, t: Tile) -> bool {
+        grid.map().index(t).is_some_and(|i| self.settled[i]) || self.open.is_empty()
+    }
+
+    /// Settles tiles until `until` is settled, or all of them.
+    fn run(&mut self, grid: &Grid, until: Option<Tile>) {
+        let map = grid.map();
+        let width = i32::from(map.width());
+        let tile_of = |i: u32| {
+            let i = i32::try_from(i).expect("map index fits i32");
+            Tile::new(i % width, i / width)
+        };
+        let stop = until.and_then(|t| map.index(t));
+        if stop.is_some_and(|i| self.settled[i]) {
+            return;
+        }
+        while let Some(Reverse((dist, i))) = self.open.pop() {
+            if self.settled[i as usize] {
+                continue;
+            }
+            self.settled[i as usize] = true;
+            let tile = tile_of(i);
+            // A unit on `n` reaches `tile` by leaving `n`, so the move pays `n`'s cost.
+            for (n, step) in steps(grid, tile) {
+                let weight = if step.0 != 0 && step.1 != 0 { 14 } else { 10 };
+                let d = dist + weight * grid.cost(n).expect("steps only yields passable tiles");
+                let j = map.index(n).expect("steps stay on the map");
+                if d < self.field[j] {
+                    self.field[j] = d;
+                    self.open
+                        .push(Reverse((d, u32::try_from(j).expect("map index fits u32"))));
+                }
+            }
+            if stop == Some(i as usize) {
+                return;
             }
         }
     }
-    field
+}
+
+/// Labels the passable tiles by connected region. Steps never cut corners,
+/// so a diagonal step joins tiles already joined through a side: regions
+/// only need the four side neighbours.
+fn regions(grid: &Grid) -> Vec<u32> {
+    let map = grid.map();
+    let (width, height) = (i32::from(map.width()), i32::from(map.height()));
+    let mut labels = vec![u32::MAX; usize::from(map.width()) * usize::from(map.height())];
+    let mut next = 0;
+    let mut stack = Vec::new();
+    for se in 0..height {
+        for ne in 0..width {
+            let t = Tile::new(ne, se);
+            let i = map.index(t).expect("on the map");
+            if labels[i] != u32::MAX || grid.cost(t).is_none() {
+                continue;
+            }
+            labels[i] = next;
+            stack.push(t);
+            while let Some(t) = stack.pop() {
+                for (dne, dse) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let n = Tile::new(t.ne + dne, t.se + dse);
+                    if let Some(j) = map.index(n)
+                        && labels[j] == u32::MAX
+                        && grid.cost(n).is_some()
+                    {
+                        labels[j] = next;
+                        stack.push(n);
+                    }
+                }
+            }
+            next += 1;
+        }
+    }
+    labels
 }
 
 /// Passable neighbours reachable in one step, without cutting corners.
@@ -155,6 +383,169 @@ mod tests {
     const GRASS: TerrainId = TerrainId(0);
     const FOREST: TerrainId = TerrainId(2);
     const WATER: TerrainId = TerrainId(4);
+
+    #[test]
+    fn a_clear_straight_line_is_walked_at_any_angle() {
+        let map = Map::new(20, 20, GRASS);
+        assert_eq!(path(&map, c(1, 1), c(15, 6)), Some(vec![c(15, 6)]));
+    }
+
+    #[test]
+    fn a_line_blocked_or_over_other_terrain_is_searched_instead() {
+        let mut map = Map::new(20, 20, GRASS);
+        map.set(Tile::new(8, 3), FOREST);
+        let around = path(&map, c(1, 1), c(15, 6)).unwrap();
+        assert!(
+            around.len() > 1,
+            "the forest tile is on the line: {around:?}"
+        );
+        let mut map = Map::new(20, 20, GRASS);
+        map.set(Tile::new(8, 3), TerrainId(3));
+        let costly = path(&map, c(1, 1), c(15, 6)).unwrap();
+        assert!(
+            costly.len() > 1,
+            "costlier terrain is not crossed blindly: {costly:?}"
+        );
+    }
+
+    #[test]
+    fn a_diagonal_line_does_not_squeeze_between_blocked_corners() {
+        let mut map = Map::new(10, 10, GRASS);
+        map.set(Tile::new(3, 2), FOREST);
+        map.set(Tile::new(2, 3), FOREST);
+        let p = path(&map, c(1, 1), c(5, 5)).unwrap();
+        assert!(p.len() > 1, "goes around: {p:?}");
+    }
+
+    /// Every path search on a random map of walls and costly terrain gives
+    /// the same path as walking down the complete field.
+    #[test]
+    fn stopping_the_field_at_the_start_changes_no_path() {
+        use super::{descend, integrate, walk_down};
+
+        let data = data();
+        let mut map = Map::new(40, 40, GRASS);
+        let mut seed = 7u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            seed >> 16
+        };
+        for _ in 0..500 {
+            let t = Tile::new((next() % 40) as i32, (next() % 40) as i32);
+            map.set(t, [FOREST, WATER, TerrainId(3)][(next() % 3) as usize]);
+        }
+        let mut blocked = open(&map);
+        for _ in 0..80 {
+            blocked[(next() % 1600) as usize] = true;
+        }
+        let grid = Grid::new(&map, &data, &blocked);
+        let mut compared = 0;
+        for _ in 0..300 {
+            let from = Tile::new((next() % 40) as i32, (next() % 40) as i32);
+            let goals = [Tile::new((next() % 40) as i32, (next() % 40) as i32)];
+            if grid.cost(from).is_none() || grid.cost(goals[0]).is_none() {
+                continue;
+            }
+            let full = integrate(&grid, &goals, None);
+            assert_eq!(
+                descend(&grid, from, &goals),
+                walk_down(&grid, from, &full),
+                "from {from:?} to {goals:?}"
+            );
+            compared += 1;
+        }
+        assert!(compared > 100, "enough searches compared: {compared}");
+    }
+
+    /// Searches sharing a cache, many to the same goals, find the paths
+    /// they find alone.
+    #[test]
+    fn shared_fields_change_no_path() {
+        use super::{FieldCache, find_path_next_to};
+
+        let data = data();
+        let mut map = Map::new(30, 30, GRASS);
+        for se in 3..27 {
+            map.set(Tile::new(15, se), FOREST);
+        }
+        let blocked = open(&map);
+        let alone = Grid::new(&map, &data, &blocked);
+        let cache = FieldCache::default();
+        let shared = alone.with_fields(&cache);
+        for round in 0..3 {
+            for ne in 0..10 {
+                let from = c(ne, (ne * 3 + round) % 30);
+                assert_eq!(
+                    find_path(&shared, from, c(25, 10)),
+                    find_path(&alone, from, c(25, 10))
+                );
+                let area = (Tile::new(22, 20), 3);
+                assert_eq!(
+                    find_path_next_to(&shared, from, area),
+                    find_path_next_to(&alone, from, area)
+                );
+            }
+        }
+    }
+
+    /// Many one-off searches do not push out a search an army keeps using.
+    #[test]
+    fn a_busy_search_keeps_its_place_in_the_cache() {
+        use super::{CACHED_GOALS, FieldCache};
+
+        let data = data();
+        let mut map = Map::new(60, 60, GRASS);
+        // A wall with a gap, so no path is a straight line.
+        for se in 0..55 {
+            map.set(Tile::new(30, se), FOREST);
+        }
+        let blocked = open(&map);
+        let cache = FieldCache::default();
+        let grid = Grid::new(&map, &data, &blocked).with_fields(&cache);
+        let target = c(58, 2);
+        let one_off = |i: i32| c(i % 25 + 33, i / 25 + 5);
+        // The cache fills with one-off goals first, as villagers sent to
+        // their own trees fill it.
+        for i in 0..CACHED_GOALS as i32 {
+            find_path(&grid, c(1, 1), one_off(i));
+        }
+        for i in 0..CACHED_GOALS as i32 * 2 {
+            if i % 8 == 0 {
+                find_path(&grid, c(0, i % 50), target);
+            }
+            find_path(&grid, c(1, 1), one_off(CACHED_GOALS as i32 + i));
+        }
+        assert!(
+            cache.remembers(&[target.tile()]),
+            "the army's goal stays cached"
+        );
+    }
+
+    /// A goal walled off from the start has no path, with or without
+    /// shared fields, and the cache knows it from the regions alone.
+    #[test]
+    fn walled_off_goals_have_no_path() {
+        use super::{FieldCache, find_path_next_to};
+
+        let data = data();
+        let mut map = Map::new(30, 30, GRASS);
+        for t in 0..30 {
+            map.set(Tile::new(15, t), WATER);
+        }
+        let blocked = open(&map);
+        let alone = Grid::new(&map, &data, &blocked);
+        let cache = FieldCache::default();
+        let shared = alone.with_fields(&cache);
+        for grid in [alone, shared] {
+            assert_eq!(find_path(&grid, c(2, 2), c(25, 25)), None);
+            assert_eq!(
+                find_path_next_to(&grid, c(2, 2), (Tile::new(22, 20), 2)),
+                None
+            );
+            assert!(find_path(&grid, c(2, 2), c(10, 25)).is_some());
+        }
+        assert!(cache.knows_regions(), "the regions were worked out");
+    }
 
     fn data() -> GameData {
         GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap()

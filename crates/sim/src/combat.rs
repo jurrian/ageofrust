@@ -127,20 +127,42 @@ impl Sim {
     pub(crate) fn seek_enemy(&mut self, i: usize) {
         let a = &self.units[i];
         let t = self.type_of(a);
-        let Some(owner) = a.owner else {
-            return;
-        };
-        if a.task != Task::Idle || t.attack.is_none() || t.gatherer.is_some() {
+        if a.owner.is_none() || a.task != Task::Idle || t.attack.is_none() || t.gatherer.is_some() {
             return;
         }
-        let nearest = (0..self.units.len())
-            .filter(|&j| self.units[j].owner.is_some_and(|o| o != owner) && self.units[j].hp > 0)
-            .map(|j| (self.gap(i, j), self.units[j].id))
-            .filter(|&(gap, _)| gap <= t.line_of_sight)
-            .min();
-        if let Some((_, target)) = nearest {
+        if let Some(target) = self.nearest_enemy(i) {
             self.units[i].task = Task::Attack { target };
         }
+    }
+
+    /// The nearest living enemy in unit `i`'s line of sight, ties to the
+    /// lower ID. Only units in the buckets around it are checked: an
+    /// enemy in sight stands within sight, the unit's radius and the
+    /// largest footprint or radius of it, along both axes.
+    pub(crate) fn nearest_enemy(&self, i: usize) -> Option<UnitId> {
+        let a = &self.units[i];
+        let owner = a.owner?;
+        let t = self.type_of(a);
+        let sight = t.line_of_sight;
+        let enemy =
+            |j: usize| self.units[j].owner.is_some_and(|o| o != owner) && self.units[j].hp > 0;
+        let in_sight = |j: usize| (self.gap(i, j), self.units[j].id);
+        let nearest = if self.buckets.hold(self.units.len()) {
+            let reach = crate::buckets::tiles_up(sight + t.radius) + self.buckets.extent + 1;
+            self.buckets
+                .near(a.pos.tile(), reach)
+                .filter(|&j| enemy(j))
+                .map(in_sight)
+                .filter(|&(gap, _)| gap <= sight)
+                .min()
+        } else {
+            (0..self.units.len())
+                .filter(|&j| enemy(j))
+                .map(in_sight)
+                .filter(|&(gap, _)| gap <= sight)
+                .min()
+        };
+        nearest.map(|(_, id)| id)
     }
 
     /// Unit `i` hits unit `j` and starts reloading.
@@ -264,6 +286,53 @@ mod tests {
 
     fn sim(units: Vec<StartUnit>) -> Sim {
         sim_of(data_with(&[]), units)
+    }
+
+    /// On random battles of units and buildings, the enemy a unit finds in
+    /// sight through the buckets is the one a look at every unit finds.
+    #[test]
+    fn the_nearest_enemy_in_sight_is_found_through_the_buckets() {
+        let data = data_with(&[]);
+        let mut seed = 3u32;
+        let mut next = |n: u32| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) % n
+        };
+        for _ in 0..20 {
+            let mut units = Vec::new();
+            for _ in 0..60 {
+                let owner = Some(PlayerId(next(2) as u8));
+                let unit_type = [MILITIA, ARCHER, SCOUT, VILLAGER][next(4) as usize];
+                units.push(unit(owner, unit_type, next(60) as i32, next(60) as i32));
+            }
+            for _ in 0..6 {
+                let owner = Some(PlayerId(next(2) as u8));
+                units.push(unit(owner, HOUSE, next(58) as i32, next(58) as i32));
+            }
+            let setup = GameSetup {
+                seed: 11,
+                players: 2,
+                resources: [0; 4],
+                civs: vec![CivId(0); 2],
+                map: Map::new(60, 60, TerrainId(0)),
+                units,
+            };
+            let mut sim = Sim::new(data.clone(), &setup).unwrap();
+            sim.index_units();
+            for i in 0..sim.units.len() {
+                let sight = sim.type_of(&sim.units[i]).line_of_sight;
+                let Some(owner) = sim.units[i].owner else {
+                    continue;
+                };
+                let everyone = (0..sim.units.len())
+                    .filter(|&j| sim.units[j].owner.is_some_and(|o| o != owner))
+                    .map(|j| (sim.gap(i, j), sim.units[j].id))
+                    .filter(|&(gap, _)| gap <= sight)
+                    .min()
+                    .map(|(_, id)| id);
+                assert_eq!(sim.nearest_enemy(i), everyone, "unit {i}");
+            }
+        }
     }
 
     fn order(sim: &Sim, player: PlayerId, payload: CommandPayload) -> Vec<Command> {

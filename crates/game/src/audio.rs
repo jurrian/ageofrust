@@ -329,32 +329,19 @@ impl Default for Hearing {
 /// ears at the view's left and right edges.
 pub fn listen(
     mut commands: Commands,
-    windows: Query<&Window>,
+    viewport: Res<crate::view::Viewport>,
     mut hearing: ResMut<Hearing>,
-    mut camera: Query<
-        (
-            Entity,
-            &Transform,
-            &Projection,
-            Option<&mut SpatialListener>,
-        ),
-        With<Camera2d>,
-    >,
+    mut camera: Query<(Entity, &Transform, Option<&mut SpatialListener>), With<Camera2d>>,
 ) {
-    let Ok((entity, transform, projection, listener)) = camera.single_mut() else {
+    let Ok((entity, transform, listener)) = camera.single_mut() else {
         return;
     };
-    let scale = match projection {
-        Projection::Orthographic(ortho) => ortho.scale,
-        _ => 1.0,
-    };
-    let size = windows
-        .iter()
-        .next()
-        .map_or(Vec2::new(1280.0, 720.0), |w| w.size());
-    let half = (size * scale / 2.0).max(Vec2::splat(1.0));
+    if viewport.half.x == f32::MAX {
+        return;
+    }
+    let half = viewport.half;
     *hearing = Hearing {
-        center: transform.translation.truncate(),
+        center: viewport.center,
         half,
         depth: transform.translation.z,
     };

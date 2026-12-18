@@ -28,6 +28,8 @@ pub struct Options {
     /// Save the window to this PNG: at the `exit_at` tick in a game, or
     /// after a second on the start screen.
     pub screenshot: Option<std::path::PathBuf>,
+    /// Where `--bench` writes its frame-time figures.
+    pub bench: Option<std::path::PathBuf>,
     /// Which data to play.
     pub content: Content,
     /// The random map script for converted data, such as `arabia`.
@@ -52,7 +54,7 @@ pub enum Content {
 }
 
 /// How to use the options.
-pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--map NAME] [--seed N] [--no-ai] [--mute] [--name NAME] [--exit-at TICK] [--screenshot PATH.png]";
+pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--map NAME] [--seed N] [--no-ai] [--mute] [--name NAME] [--exit-at TICK] [--screenshot PATH.png] [--bench FILE]";
 
 /// Parses the command-line arguments, without the program name.
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -61,6 +63,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
         name: "player".into(),
         exit_at: None,
         screenshot: None,
+        bench: None,
         content: Content::Default,
         map: "arabia".into(),
         seed: None,
@@ -91,6 +94,10 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
             "--sandbox" => options.content = Content::Sandbox,
             "--data" => options.content = Content::Dir(value()?.into()),
             "--screenshot" => options.screenshot = Some(value()?.into()),
+            "--bench" => {
+                options.bench = Some(value()?.into());
+                options.mode.get_or_insert(Mode::Offline);
+            }
             "--exit-at" => {
                 let tick = value()?;
                 options.exit_at = Some(tick.parse().map_err(|_| format!("bad tick {tick:?}"))?);
@@ -168,6 +175,7 @@ mod tests {
                 name: "player".into(),
                 exit_at: None,
                 screenshot: None,
+                bench: None,
                 content: Content::Default,
                 map: "arabia".into(),
                 seed: None,
@@ -196,6 +204,14 @@ mod tests {
     #[test]
     fn a_stop_tick_starts_the_sandbox() {
         assert_eq!(args("--exit-at 100").unwrap().mode, Some(Mode::Offline));
+    }
+
+    #[test]
+    fn a_benchmark_plays_alone_and_names_its_report() {
+        let o = args("--bench frames.ron").unwrap();
+        assert_eq!(o.bench, Some("frames.ron".into()));
+        assert_eq!(o.mode, Some(Mode::Offline));
+        assert!(args("--bench").is_err());
     }
 
     #[test]
