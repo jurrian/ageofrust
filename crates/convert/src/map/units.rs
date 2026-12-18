@@ -1,0 +1,472 @@
+//! Which units are converted, and their fields.
+
+use std::collections::BTreeMap;
+
+use oar_core::Fixed;
+use oar_data::{
+    Armor, Attack, Cost, DamageKind, GatherRate, Gatherer, ResourceKind, Supply, UnitType,
+};
+
+use crate::dat::Dat;
+use crate::dat::units::{HitType, Unit};
+use crate::map::{Report, VILLAGER};
+use crate::strings::Names;
+
+/// The villager variants whose work rates and drop sites are the villager's
+/// for each resource.
+pub const GATHERERS: [(usize, ResourceKind); 4] = [
+    (120, ResourceKind::Food),
+    (123, ResourceKind::Wood),
+    (579, ResourceKind::Gold),
+    (124, ResourceKind::Stone),
+];
+
+/// The villager variant buildings name as their train location.
+pub const BUILDER: usize = 118;
+
+/// Gaia unit classes that hold resources: berry bushes, stone mines, prey,
+/// trees, gold mines and herdables.
+const RESOURCE_CLASSES: [i16; 6] = [7, 8, 9, 15, 32, 58];
+
+const MELEE_CLASS: i16 = 4;
+const PIERCE_CLASS: i16 = 3;
+
+/// Resource storage kinds for population taken and provided.
+const POP_COST: i16 = 11;
+const POP_SPACE: i16 = 4;
+
+const CLAMPED: &str = "values out of range, clamped";
+
+/// The converted unit types, and the name given to each source unit id.
+pub struct Units {
+    pub types: Vec<UnitType>,
+    pub names: BTreeMap<usize, String>,
+}
+
+/// A `.dat` float as a fixed-point number, to 1/65536; NaN becomes zero.
+pub fn fixed(v: f32) -> Fixed {
+    if v.is_nan() {
+        return Fixed::ZERO;
+    }
+    // The cast saturates at the i64 range.
+    Fixed::from_raw((f64::from(v) * 65536.0).round() as i64)
+}
+
+/// AoE2's resource numbers: 0 food, 1 wood, 2 stone, 3 gold.
+fn resource(kind: i16) -> Option<ResourceKind> {
+    match kind {
+        0 => Some(ResourceKind::Food),
+        1 => Some(ResourceKind::Wood),
+        2 => Some(ResourceKind::Stone),
+        3 => Some(ResourceKind::Gold),
+        _ => None,
+    }
+}
+
+/// The copy of unit `id` to convert: civilisation 1's, else the first
+/// civilisation's that has it.
+fn source(dat: &Dat, id: usize) -> Option<&Unit> {
+    fn has(c: &crate::dat::units::Civ, id: usize) -> Option<&Unit> {
+        c.units.get(id).and_then(Option::as_ref)
+    }
+    dat.civs
+        .get(1)
+        .and_then(|c| has(c, id))
+        .or_else(|| dat.civs.iter().find_map(|c| has(c, id)))
+}
+
+/// The ids to convert: tech tree units and buildings, the villager, and gaia resources.
+fn selected(dat: &Dat) -> Vec<usize> {
+    let tree = &dat.tech_tree;
+    let mut ids: Vec<usize> = tree
+        .units
+        .iter()
+        .map(|u| u.id)
+        .chain(tree.buildings.iter().map(|b| b.id))
+        .filter_map(|id| usize::try_from(id).ok())
+        .chain([VILLAGER])
+        .filter(|&id| source(dat, id).is_some())
+        .collect();
+    if let Some(gaia) = dat.civs.first() {
+        ids.extend(gaia.units.iter().enumerate().filter_map(|(id, u)| {
+            let u = u.as_ref()?;
+            let holds = u
+                .object
+                .head
+                .resource_storage
+                .iter()
+                .any(|s| resource(s.kind).is_some() && s.amount > 0.0);
+            (RESOURCE_CLASSES.contains(&u.object.head.unit_class) && holds).then_some(id)
+        }));
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// Converts the selected units.
+pub fn convert_units(dat: &Dat, names: &mut Names<'_>, report: &mut Report) -> Units {
+    let ids = selected(dat);
+    let mut name_of = BTreeMap::new();
+    for &id in &ids {
+        let unit = source(dat, id).expect("selected units exist");
+        name_of.insert(
+            id,
+            names.name(
+                unit.object.head.language_dll_name,
+                &unit.object.tail.name,
+                id,
+            ),
+        );
+    }
+    let mut types: Vec<UnitType> = ids
+        .iter()
+        .map(|&id| {
+            unit_type(
+                source(dat, id).expect("selected units exist"),
+                name_of[&id].clone(),
+                report,
+            )
+        })
+        .collect();
+    let index: BTreeMap<usize, usize> = ids.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+
+    // Gathering and drop sites come from the villager's per-task variants.
+    if let Some(&v) = index.get(&VILLAGER) {
+        let villager = source(dat, VILLAGER).expect("selected units exist");
+        let mut rates = Vec::new();
+        for (variant, kind) in GATHERERS {
+            let Some(action) = source(dat, variant).and_then(|u| u.action.as_ref()) else {
+                continue;
+            };
+            if action.head.work_rate > 0.0 {
+                rates.push(GatherRate {
+                    kind,
+                    rate: fixed(action.head.work_rate),
+                });
+            }
+            for &site in &action.drop_sites {
+                if let Some(&b) = usize::try_from(site).ok().and_then(|s| index.get(&s))
+                    && !types[b].dropsite.contains(&kind)
+                {
+                    types[b].dropsite.push(kind);
+                }
+            }
+        }
+        let capacity = u32::try_from(villager.object.head.resource_capacity).unwrap_or(0);
+        if !rates.is_empty() && capacity > 0 {
+            types[v].gatherer = Some(Gatherer { capacity, rates });
+        }
+    }
+    for t in &mut types {
+        t.dropsite.sort();
+    }
+
+    // Training and building, from train locations.
+    for &id in &ids {
+        let Some(location) = source(dat, id)
+            .and_then(|u| u.creatable.as_ref())
+            .map(|c| c.head.train_location_id)
+        else {
+            continue;
+        };
+        let Ok(location) = usize::try_from(location) else {
+            continue;
+        };
+        let name = name_of[&id].clone();
+        if location == BUILDER || location == VILLAGER {
+            if let Some(&v) = index.get(&VILLAGER) {
+                types[v].builds.push(name);
+            }
+        } else if let Some(&b) = index.get(&location) {
+            types[b].trains.push(name);
+        }
+    }
+    Units {
+        types,
+        names: name_of,
+    }
+}
+
+/// The value of `v`, at least `min`; a clamp is counted.
+fn at_least(v: Fixed, min: Fixed, report: &mut Report) -> Fixed {
+    if v < min {
+        report.note(CLAMPED);
+        min
+    } else {
+        v
+    }
+}
+
+/// The nearest whole number.
+fn round(v: Fixed) -> i64 {
+    (v.raw() + (1 << (Fixed::FRAC_BITS - 1))) >> Fixed::FRAC_BITS
+}
+
+fn amount(v: f32) -> u32 {
+    if v.is_nan() || v <= 0.0 {
+        0
+    } else {
+        v.round().min(u32::MAX as f32) as u32
+    }
+}
+
+fn classes(hits: &[HitType], report: &mut Report, what: &str) -> (u32, u32) {
+    let mut melee = 0;
+    let mut pierce = 0;
+    for hit in hits {
+        let value = u32::try_from(hit.amount).unwrap_or(0);
+        match hit.class {
+            MELEE_CLASS => melee = value,
+            PIERCE_CLASS => pierce = value,
+            _ => report.note(what),
+        }
+    }
+    (melee, pierce)
+}
+
+fn unit_type(unit: &Unit, name: String, report: &mut Report) -> UnitType {
+    let head = &unit.object.head;
+    let hp = if head.hit_points < 1 {
+        report.note(CLAMPED);
+        1
+    } else {
+        head.hit_points.unsigned_abs().into()
+    };
+    let radius = fixed(head.radius_x);
+    let radius = if radius > Fixed::ZERO {
+        radius
+    } else {
+        report.note(CLAMPED);
+        Fixed::from_ratio(1, 2)
+    };
+    let mut cost = Cost::default();
+    let mut create_time = None;
+    if let Some(c) = &unit.creatable {
+        // The paid flag is not used: DE charges the town centre's stone with it unset.
+        for r in &c.head.resource_cost {
+            let amount = u32::try_from(r.amount).unwrap_or(0);
+            if amount == 0 {
+                continue;
+            }
+            match resource(r.kind) {
+                Some(ResourceKind::Food) => cost.food = amount,
+                Some(ResourceKind::Wood) => cost.wood = amount,
+                Some(ResourceKind::Gold) => cost.gold = amount,
+                Some(ResourceKind::Stone) => cost.stone = amount,
+                None => {}
+            }
+        }
+        create_time = Some(at_least(
+            Fixed::from_int(i32::from(c.head.creation_time)),
+            Fixed::ONE,
+            report,
+        ));
+    }
+    let storage = |kind: i16| {
+        head.resource_storage
+            .iter()
+            .find(|s| s.kind == kind)
+            .map(|s| amount(s.amount))
+    };
+    let supply = head
+        .resource_storage
+        .iter()
+        .find_map(|s| {
+            Some(Supply {
+                kind: resource(s.kind)?,
+                amount: amount(s.amount),
+            })
+        })
+        .filter(|s| s.amount > 0 && head.unit_class != 3 && unit.unit_type != 70);
+    let footprint = if unit.unit_type == 80 {
+        Some(u8::try_from(round(radius * Fixed::from_int(2)).clamp(1, 255)).unwrap_or(1))
+    } else if supply.is_some() {
+        Some(1)
+    } else {
+        None
+    };
+    let (attack, armor) = match &unit.combat {
+        Some(combat) => {
+            let (melee, pierce) = classes(
+                &combat.attacks,
+                report,
+                "attack classes other than melee and pierce",
+            );
+            let (melee_armor, pierce_armor) = classes(
+                &combat.armors,
+                report,
+                "armour classes other than melee and pierce",
+            );
+            let ranged = combat.tail.projectile_id0 >= 0;
+            let damage = melee.max(pierce);
+            let attack = (damage > 0).then(|| Attack {
+                damage,
+                kind: if ranged {
+                    DamageKind::Pierce
+                } else {
+                    DamageKind::Melee
+                },
+                range: fixed(combat.tail.weapon_range_max).max(Fixed::ZERO),
+                reload: at_least(
+                    fixed(combat.tail.attack_speed),
+                    Fixed::from_ratio(1, 10),
+                    report,
+                ),
+            });
+            (
+                attack,
+                Armor {
+                    melee: melee_armor,
+                    pierce: pierce_armor,
+                },
+            )
+        }
+        None => (None, Armor::default()),
+    };
+    UnitType {
+        name,
+        hp,
+        speed: unit.speed.map(fixed).filter(|&s| s > Fixed::ZERO),
+        radius,
+        footprint,
+        supply,
+        gatherer: None,
+        dropsite: Vec::new(),
+        cost,
+        create_time,
+        pop_cost: storage(POP_COST).map_or(0, |n| u8::try_from(n).unwrap_or(u8::MAX)),
+        pop_space: storage(POP_SPACE).map_or(0, |n| u8::try_from(n).unwrap_or(u8::MAX)),
+        trains: Vec::new(),
+        builds: Vec::new(),
+        attack,
+        armor,
+        line_of_sight: fixed(head.line_of_sight).max(Fixed::ZERO),
+        requires: Vec::new(),
+        requires_ids: Vec::new(),
+        train_ids: Vec::new(),
+        build_ids: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use oar_core::Fixed;
+    use oar_data::{DamageKind, ResourceKind, UnitType};
+
+    use super::convert_units;
+    use crate::map::Report;
+    use crate::map::sample::{self, MILITIA};
+    use crate::strings::Names;
+
+    fn units() -> (Vec<UnitType>, Report) {
+        let strings = sample::strings();
+        let mut report = Report::default();
+        let units = convert_units(&sample::dat(), &mut Names::new(&strings), &mut report);
+        (units.types, report)
+    }
+
+    fn get<'a>(types: &'a [UnitType], name: &str) -> &'a UnitType {
+        types.iter().find(|t| t.name == name).unwrap_or_else(|| {
+            panic!(
+                "no {name} in {:?}",
+                types.iter().map(|t| &t.name).collect::<Vec<_>>()
+            )
+        })
+    }
+
+    fn approx(v: Fixed, expected: f64) -> bool {
+        (v.raw() as f64 / 65536.0 - expected).abs() < 1e-4
+    }
+
+    #[test]
+    fn only_tech_tree_units_the_villager_and_resources_are_kept() {
+        let (types, _) = units();
+        let mut names: Vec<_> = types.iter().map(|t| t.name.as_str()).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec!["barracks", "militia", "town_center", "tree", "villager"]
+        );
+    }
+
+    #[test]
+    fn villagers_gather_at_their_task_rates_and_build() {
+        let (types, _) = units();
+        let v = get(&types, "villager");
+        assert_eq!((v.hp, v.cost.food, v.pop_cost), (25, 50, 0));
+        let g = v.gatherer.as_ref().unwrap();
+        assert_eq!(g.capacity, 10);
+        assert!(approx(g.rate(ResourceKind::Wood).unwrap(), 0.39));
+        assert!(approx(g.rate(ResourceKind::Food).unwrap(), 0.31));
+        let mut builds = v.builds.clone();
+        builds.sort();
+        assert_eq!(builds, vec!["barracks", "town_center"]);
+    }
+
+    #[test]
+    fn buildings_take_resources_train_and_house() {
+        let (types, _) = units();
+        let tc = get(&types, "town_center");
+        assert_eq!(
+            tc.dropsite,
+            vec![
+                ResourceKind::Food,
+                ResourceKind::Wood,
+                ResourceKind::Gold,
+                ResourceKind::Stone
+            ]
+        );
+        assert_eq!(tc.trains, vec!["villager"]);
+        assert_eq!(
+            (tc.pop_space, tc.footprint, tc.cost.wood, tc.cost.stone),
+            (5, Some(4), 275, 100)
+        );
+        assert_eq!(tc.create_time, Some(Fixed::from_int(150)));
+        assert_eq!(get(&types, "barracks").trains, vec!["militia"]);
+    }
+
+    #[test]
+    fn soldiers_fight_with_melee_and_pierce_classes_only() {
+        let (types, report) = units();
+        let m = get(&types, "militia");
+        let attack = m.attack.unwrap();
+        assert_eq!((attack.damage, attack.kind), (4, DamageKind::Melee));
+        assert_eq!(attack.reload, Fixed::from_int(2));
+        assert_eq!((m.armor.melee, m.armor.pierce), (0, 1));
+        assert_eq!((m.cost.food, m.cost.gold, m.pop_cost), (60, 20, 1));
+        assert!(approx(m.speed.unwrap(), 0.9));
+        assert_eq!(
+            report.count("attack classes other than melee and pierce"),
+            1
+        );
+    }
+
+    #[test]
+    fn resources_supply_and_block_a_tile() {
+        let (types, _) = units();
+        let tree = get(&types, "tree");
+        assert_eq!(
+            tree.supply.map(|s| (s.kind, s.amount)),
+            Some((ResourceKind::Wood, 100))
+        );
+        assert_eq!(tree.footprint, Some(1));
+    }
+
+    #[test]
+    fn impossible_values_are_clamped_and_counted() {
+        let mut dat = sample::dat();
+        let militia = dat.civs[1].units[MILITIA].as_mut().unwrap();
+        militia.object.head.hit_points = -5;
+        militia.object.head.radius_x = f32::NAN;
+        militia.combat.as_mut().unwrap().tail.attack_speed = 0.0;
+        let strings = sample::strings();
+        let mut report = Report::default();
+        let types = convert_units(&dat, &mut Names::new(&strings), &mut report).types;
+        let m = get(&types, "militia");
+        assert_eq!(m.hp, 1);
+        assert!(m.radius > Fixed::ZERO);
+        assert!(m.attack.unwrap().reload > Fixed::ZERO);
+        assert_eq!(report.count("values out of range, clamped"), 3);
+    }
+}
