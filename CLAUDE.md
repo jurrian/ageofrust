@@ -31,11 +31,11 @@ Several Claude Code sessions may work on this repo at the same time. To keep the
 
 - **Version:** `major.minor.patch` in `[workspace.package] version` of the root `Cargo.toml`, the one place; every crate inherits it. The game shows it in its window title and with `oar-game --version`.
 - **Build number:** the commits behind the build and the short hash, added as SemVer build metadata, such as `0.1.0+142.8525149`. `crates/game/build.rs` makes it at build time from git; `OAR_BUILD` in the environment overrides it. Never write it into a file.
-- **When to bump** (before 1.0, as long as the game is not a complete playable AoE2 DE):
+- **When to bump:**
+  - **major:** the only kind of change that may break savegames (see Savegames). Until the first major bump, `1.0.0`, no save ever breaks either: the whole `0.x` series keeps old saves loading. `1.0.0` is also the first release where AoE2 DE matches can be played online across Windows, macOS and Ubuntu. **Never bump major on your own:** stop, tell the user in capitals that it is a MAJOR VERSION and why, and wait for a yes.
   - **minor:** a feature or the next part of a milestone, and any change that breaks old replays, the network protocol or converted data;
   - **patch:** a fix, or a small change that doesn't add a feature;
   - **none:** docs, CI, tests or refactors that change nothing the player sees. They get no changelog entry either.
-  - **major:** `1.0.0` is the first release where AoE2 DE matches can be played online across Windows, macOS and Ubuntu.
 - **Changelog:** `CHANGELOG.md`, newest first. Add one line per change under *Unreleased* as you work, in words a player understands, under *Added*, *Changed*, *Fixed* or *Removed*.
 - **The version bump is the last step of a branch,** after you have merged `main` into it and before the fast-forward merge:
   1. Pick the bump from `main`'s current version, not the version the branch started from. Two parallel branches would otherwise claim the same number; whoever merges second re-bumps.
@@ -44,6 +44,20 @@ Several Claude Code sessions may work on this repo at the same time. To keep the
   4. Run the tests: `version::tests::the_changelog_matches_the_version` fails if the changelog's newest version and the Cargo version differ.
 - **Tag** the merge on `main` as `vX.Y.Z` (`git tag vX.Y.Z`), only from `main`.
 - **Format numbers:** `REPLAY_FORMAT` (`crates/sim/src/replay.rs`) and `PROTOCOL_VERSION` (`crates/net/src/message.rs`) are bumped by 1 whenever a change makes old replays or other players incompatible, together with at least a minor version bump, and the changelog says so.
+
+## Savegames
+
+Saves must keep working across versions. Only a major version may break them. This applies as soon as the save feature exists; `SAVE_FORMAT` and the fixtures below arrive with it.
+
+- **What a save carries:** a format number (`SAVE_FORMAT`) and the game version it was made with. The game loads a save from any version with the same major. A save from a different major is shown as incompatible, with both versions in the warning, and is not loaded. A save from a newer minor or patch is loaded with a warning; one with a newer format number than the game knows is refused, asking to update.
+- **Changing what a save holds** (the simulation state, the fog, anything else in the file) means, in the same change:
+  1. raise `SAVE_FORMAT` by 1;
+  2. add a migration from the previous format;
+  3. commit a fixture save of the new format in `crates/sim/tests/saves/`;
+  4. add a line under *Changed* in the changelog.
+- **Fixtures are never edited or deleted.** A test loads every fixture and compares the result with what it recorded. CI fails when a file under `crates/sim/tests/saves/` is modified or deleted.
+- **If a migration cannot be written, that is a break:** stop, tell the user in capitals that it is a MAJOR CHANGE that breaks saves and why, and wait for approval. Only after a yes does the branch bump major.
+- **Before merging a branch or reporting it done,** say whether its version bump is major. Never merge a major bump without the user's yes.
 
 ## Models: spend tokens where they matter
 
