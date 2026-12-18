@@ -6,16 +6,40 @@
 
 **Ticket:** GitHub issue #2, "Units are walking through each other" (bug, p2). The ticket is a feature request to this plan; the plan leads.
 
-**Architecture:** The converter keeps DE's collision size and obstruction fields. The simulation adds a deterministic collision rule on top of the existing per-tick `walk` (`crates/sim/src/sim.rs`), using the spatial buckets (`crates/sim/src/buckets.rs`) to find neighbours. Which rule (separation after movement, or steering inside `walk`) is chosen from Task 1's DE measurements.
+**Architecture:** The converter keeps DE's collision size and friendly collision scale. The simulation adds a deterministic collision rule on top of the existing per-tick `walk` (`crates/sim/src/sim.rs`), using the spatial buckets (`crates/sim/src/buckets.rs`) to find neighbours. Which rule (separation after movement, or steering inside `walk`) is chosen from Task 1's DE measurements.
 
 **Status:** blocked on Task 1 (label `measure-on-de`). Tasks 2 to 6 start only after Task 1's results are written down.
 
 ## Findings at triage (2026-12-18, version 0.12.1)
 
 - The simulation has no unit-to-unit collision. `walk` moves a unit straight to its next waypoint; the flow-field pathfinder (`crates/sim/src/pathfinding.rs`) avoids terrain and buildings only.
-- A unit type's `radius` (`crates/data/src/lib.rs`, "for selection and drawing") comes from DE's `radius_x` (`crates/convert/src/map/units.rs`). DE's `radius_y`, `obstruction_type` and `obstruction_class` (`crates/convert/src/dat/units.rs`) are read but dropped.
+- A unit type's `radius` (`crates/data/src/lib.rs`, "for selection and drawing") comes from DE's `radius_x` (`crates/convert/src/map/units.rs`). DE's `radius_y` and the moving units' `min_collision_size_multiplier` (`crates/convert/src/dat/units.rs`) are read but dropped.
 - A group move sends every unit to the same point (no formations), so groups stack on one spot today.
 - Unit collision was out of scope for the M2 sandbox (`docs/superpowers/specs/2026-12-17-m2-sandbox-design.md`) and is not in `docs/TODO.md`.
+
+## What DE's files say (read 2026-12-18)
+
+From DE's `.dat` (British civ, which matches the others for these units):
+
+| Unit | `radius_x` = `radius_y` (tiles) | Friendly collision scale |
+|---|---|---|
+| Villager | 0.2 | 0.25 |
+| Militia line, spearman | 0.2 | 0.8 |
+| Archer | 0.2 | 1.0 |
+| Scout, knight, light cavalry | 0.25 | 0.5 |
+| Sheep, goat | 0.3 | 1.0 |
+| Cow | 0.35 | 1.0 |
+| Mangonel, galley, fire galley | 0.5 | 1.0 |
+
+The friendly collision scale takes only the values 0.1, 0.25, 0.5, 0.8 and 1 across all moving units.
+
+From names and text in DE's own files (field names, scenario options, log text), not from DE's code:
+
+- The field our converter calls `min_collision_size_multiplier` is named `mFriendlyCollisionCircleScale` in DE's own field list for moving units. Reading: against friendly units, a unit's collision circle is scaled by it (villagers mostly pass friends, archers keep full size). Whether enemies collide at full size is to measure.
+- The scenario editor has an option "Collide & Correcting" (`mCollideAndCorrecting`), stored with the scenario options next to "Villager Force Drop". DE can switch its collision correction per scenario; what it does when off, and its default, are to measure.
+- The soldier AI's attack check has the log line "I'm overlapping with an allied unit returning FALSE.": a soldier that overlaps an ally may not attack. A lead to measure, not a rule.
+- The two bytes our converter reads as `obstruction_type` and `obstruction_class` are not that: read as one 16-bit number, they are a unit id on exactly the units that switch form or build something (Serjeant to Donjon, Ratha and Immortal melee to ranged and back, the Three Kingdoms heroes to their charge forms), and 0 on all others. DE does validate obstruction types (0, 1, 2, 3, 5 and 10 to 13 are accepted), so the real field sits elsewhere in the unit record. The plan does not rely on it.
+- How DE resolves contact (shoving, steering, crowds) is in DE's code, which is not readable in the shipped program; Task 1 measures it.
 
 ## Global Constraints
 
@@ -37,21 +61,24 @@ Run each scenario in DE's scenario editor (one player, or two for enemy cases), 
 - [ ] **Melee crowd:** 10 militia attack one enemy unit. Do the attackers overlap each other or the target while fighting?
 - [ ] **Work spots:** 8 villagers on one tree, one gold mine and one deer carcass. Do they overlap while working?
 - [ ] **Animals:** a villager walking through a sheep, a deer and a boar (gaia). Blocked, shoved, or passes?
-- [ ] **What never collides:** list DE units with each `obstruction_type`/`obstruction_class` value (read them from the `.dat` with the converter) and check one unit of each in game.
+- [ ] **Friendly against enemy:** repeat "Own idle unit in the way" and "Crowd at one point" with villagers, militia, knights and archers, once with own units and once with enemy units. Does the spacing between friends follow the friendly collision scale (villagers 0.25 of their size, archers 1.0), and do enemies keep full size?
+- [ ] **Collide & Correcting:** what is the option's default in a new scenario and in a random map game? Run "Overlap at start" and "Crowd at one point" with it on and off.
+- [ ] **Attacking while overlapping an ally:** an archer pressed into its own crowd next to an enemy in range. Does it hold fire until it no longer overlaps an ally?
 - [ ] **Spacing by unit size:** for one small (villager), one medium (militia) and one large unit (a cavalry or siege unit), the closest centre distance two of them reach.
 - [ ] Commit the measurements doc. If a scenario cannot be run, write it down as still to measure, with the reason. On the issue, say what was measured and what is still open.
 
 ## Task 2: Converter keeps the collision fields
 
-- [ ] Add `radius_y` (collision size along the second axis) and the obstruction type/class to `UnitType` in `crates/data/src/lib.rs`, with `#[serde(default)]` and a doc comment from the `.dat` meaning. Keep `radius` as it is for selection and drawing, unless Task 1 shows DE uses one field for both.
+- [ ] Add `radius_y` (collision size along the second axis) and the friendly collision scale to `UnitType` in `crates/data/src/lib.rs`, with `#[serde(default)]` (scale default 1) and a doc comment from the `.dat` meaning. Keep `radius` as it is for selection and drawing, unless Task 1 shows DE uses one field for both.
 - [ ] Fill them in `crates/convert/src/map/units.rs`, validate them (finite, not negative) like `radius`, and add them to the unit type's state hash.
 - [ ] Add the fields to `assets/sandbox.ron` for its units.
+- [ ] Rename the converter's `min_collision_size_multiplier` to `friendly_collision_circle_scale`, and its `obstruction_type`/`obstruction_class` pair to one field for the switch or build unit id (it is not obstruction), in `crates/convert/src/dat/units.rs`.
 - [ ] Raise `DATA_FORMAT` in `crates/data/src/lib.rs`.
 - [ ] Tests: the converter keeps DE's values (`crates/convert/tests/de2.rs`), and a NaN or negative value is refused or clamped as `radius` is.
 
 ## Task 3: Choose the collision rule from Task 1
 
-- [ ] Write the rule down in this plan from the measurements before coding: who moves whom (own and enemy, moving and idle, animals), whether units wait or find a new path, and the size each unit takes.
+- [ ] Write the rule down in this plan from the measurements before coding: who moves whom (own and enemy, moving and idle, animals), whether units wait or find a new path, the size each unit takes against friends and enemies, and what "Collide & Correcting" changes. If the option is off by default in DE, ask the user before building more than the default.
 - [ ] Pick the approach:
   - **A, separation after movement:** units walk as now; then every overlapping pair, found through `buckets`, is pushed apart in unit-index order, with moving units shoving idle ones as DE does. Choose this if DE shows shoving and packing.
   - **B, steering inside `walk`:** before a step, a unit checks its neighbours' circles and sidesteps, waits, or asks for a new path. Choose this if DE shows units going around each other.
@@ -60,7 +87,7 @@ Run each scenario in DE's scenario editor (one player, or two for enemy cases), 
 
 ## Task 4: Simulation
 
-- [ ] Write the failing tests first in `crates/sim/src/sim.rs` (or a new `crates/sim/src/collision.rs` if the rule is more than a few functions), one per measured behaviour: two units at rest never overlap; a unit ordered through another one behaves as measured; enemy units behave as measured; units that never collide (by obstruction type) pass through.
+- [ ] Write the failing tests first in `crates/sim/src/sim.rs` (or a new `crates/sim/src/collision.rs` if the rule is more than a few functions), one per measured behaviour: two units at rest never overlap; a unit ordered through another one behaves as measured; enemy units behave as measured; friendly units collide at their scaled size and enemies at full size, if Task 1 confirms it.
 - [ ] Implement the chosen rule. Keep `walk` small: the collision step is its own function called from the unit loop.
 - [ ] The pushed position must stay on passable terrain and off buildings; a unit never ends up inside a tree or water.
 - [ ] Gather, build, hunt, garrison and attack still reach their targets (run the existing tests; add one per task if a crowd can now block it).
