@@ -98,10 +98,10 @@ pub fn frame_index(graphic: &SpriteGraphic, angle: u16, elapsed: f32) -> usize {
 }
 
 /// Whether a unit that disappears leaves its death graphic playing: a
-/// player's unit that died, or a tree that was chopped down. A mine or a
-/// bush that ran dry just goes.
-pub fn leaves_corpse(has_death_graphic: bool, owned: bool, wood: bool) -> bool {
-    has_death_graphic && (owned || wood)
+/// player's unit that died, a tree that was chopped down, or a wild animal
+/// that was killed (`leaves_one`). A mine or a bush that ran dry just goes.
+pub fn leaves_corpse(has_death_graphic: bool, owned: bool, leaves_one: bool) -> bool {
+    has_death_graphic && (owned || leaves_one)
 }
 
 /// Seconds a corpse takes to fade after its death animation.

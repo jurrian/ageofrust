@@ -42,6 +42,9 @@ const TREE_CLASS: i16 = 15;
 const PREY_CLASS: i16 = 9;
 const BOAR_CLASS: i16 = 10;
 
+/// Livestock: sheep, pigs, geese, llamas and cows. They stand still when hit.
+const LIVESTOCK_CLASS: i16 = 58;
+
 /// The villager that hunts: DE swaps a hunting villager into this unit, which
 /// shoots from range and gathers meat at its own rate.
 const HUNTER: usize = 122;
@@ -138,7 +141,7 @@ fn selected(dat: &Dat) -> Vec<usize> {
 /// The unit a tree leaves when it is used up: its dead unit.
 fn leftover_of(dat: &Dat, id: usize) -> Option<usize> {
     let head = &source(dat, id)?.object.head;
-    [TREE_CLASS, PREY_CLASS, BOAR_CLASS]
+    [TREE_CLASS, PREY_CLASS, BOAR_CLASS, LIVESTOCK_CLASS]
         .contains(&head.unit_class)
         .then(|| usize::try_from(head.dead_unit_id).ok())
         .flatten()
@@ -490,6 +493,7 @@ fn unit_type(
     let animal = match head.unit_class {
         PREY_CLASS | BOAR_CLASS if armed => Some(Animal::FightsBack),
         PREY_CLASS | BOAR_CLASS => Some(Animal::Flees),
+        LIVESTOCK_CLASS => Some(Animal::Stands),
         _ => None,
     };
     let supply = supply.filter(|_| animal.is_none());
@@ -869,7 +873,11 @@ mod tests {
         let mut report = Report::default();
         let types = convert_units(&dat, &mut Names::new(&strings), &mut report).types;
         let supply = |name: &str| get(&types, name).supply.map(|s| (s.kind, s.amount));
-        assert_eq!(supply("sheep"), Some((ResourceKind::Food, 100)));
+        // A live animal holds no food: its own amount is for its carcass.
+        assert_eq!(supply("sheep"), None);
+        let sheep = get(&types, "sheep");
+        assert_eq!(sheep.animal, Some(oar_data::Animal::Stands));
+        assert_eq!(sheep.carcass_food, None, "no carcass in the sample data");
         assert_eq!(supply("farm"), Some((ResourceKind::Food, 175)));
         assert_eq!(supply("villager"), None);
     }

@@ -107,6 +107,21 @@ impl<'a> Mind<'a> {
             && (u.owner.is_none() || (u.owner == Some(self.player) && u.is_complete()))
     }
 
+    /// Whether `u` is live prey that flees: food a villager can hunt without a
+    /// fight. Boars and elk fight back, so the AI leaves them alone.
+    fn prey(&self, u: &Unit) -> bool {
+        u.owner.is_none() && u.hp > 0 && self.sim.type_of(u).animal == Some(oar_data::Animal::Flees)
+    }
+
+    /// Whether the villager can hunt.
+    fn hunts(&self, villager: &Unit) -> bool {
+        self.sim
+            .type_of(villager)
+            .gatherer
+            .as_ref()
+            .is_some_and(|g| g.hunt.is_some())
+    }
+
     /// Reseeds its farms that ran dry, as far as the stockpile pays; true
     /// if it did.
     fn reseed_farms(&mut self) -> bool {
@@ -140,12 +155,13 @@ impl<'a> Mind<'a> {
         }
         let wild_food = self.sim.units().iter().any(|u| {
             u.owner.is_none()
-                && u.supply_left.is_some_and(|n| n > 0)
-                && self
-                    .sim
-                    .type_of(u)
-                    .supply
-                    .is_some_and(|s| s.kind == ResourceKind::Food)
+                && (u.supply_left.is_some_and(|n| n > 0)
+                    && self
+                        .sim
+                        .type_of(u)
+                        .supply
+                        .is_some_and(|s| s.kind == ResourceKind::Food)
+                    || self.prey(u))
                 && distance2(u.pos, centre.pos) <= tiles2(WILD_FOOD_RADIUS)
         });
         let farms = self.own("farm");
@@ -167,6 +183,12 @@ impl<'a> Mind<'a> {
                 .and_then(|s| self.sim.type_of(s).supply)
                 .map(|s| s.kind),
             Task::Deliver { .. } => unit.carrying.map(|(kind, _)| kind),
+            // Hunting prey is food work.
+            Task::Attack { target } => self
+                .sim
+                .unit(target)
+                .filter(|t| self.prey(t))
+                .map(|_| ResourceKind::Food),
             _ => None,
         }
     }
@@ -209,8 +231,18 @@ impl<'a> Mind<'a> {
                         self.sim
                             .units()
                             .iter()
-                            .filter(|u| self.gatherable(u))
-                            .filter(|u| self.sim.type_of(u).supply.is_some_and(|s| s.kind == kind))
+                            .filter(|u| {
+                                self.gatherable(u)
+                                    && self
+                                        .sim
+                                        .type_of(u)
+                                        .supply
+                                        .is_some_and(|s| s.kind == kind)
+                                    // Prey is food for villagers that hunt.
+                                    || kind == ResourceKind::Food
+                                        && self.prey(u)
+                                        && self.hunts(v)
+                            })
                             .collect()
                     })
                     .iter()
@@ -694,6 +726,106 @@ mod tests {
             units,
         };
         Sim::new(data, &setup).unwrap()
+    }
+
+    /// The sandbox data with a deer that flees, a boar that fights back, a
+    /// carcass, and villagers that hunt.
+    fn with_hunting() -> GameData {
+        let mut data = with_farm();
+        let villager = data
+            .unit_types
+            .iter()
+            .position(|t| t.name == "villager")
+            .unwrap();
+        let mut hunt = data.unit_types[villager].attack.clone().unwrap();
+        hunt.ranged = true;
+        hunt.range = oar_core::Fixed::from_int(3);
+        data.unit_types[villager].gatherer.as_mut().unwrap().hunt = Some(hunt);
+        let tree = data
+            .unit_types
+            .iter()
+            .find(|t| t.name == "tree")
+            .unwrap()
+            .clone();
+        let animal = |name: &str, kind: oar_data::Animal| oar_data::UnitType {
+            name: name.into(),
+            supply: None,
+            footprint: None,
+            speed: Some(oar_core::Fixed::from_ratio(3, 4)),
+            animal: Some(kind),
+            leaves: Some("carcass".into()),
+            ..tree.clone()
+        };
+        data.unit_types
+            .push(animal("deer", oar_data::Animal::Flees));
+        data.unit_types
+            .push(animal("boar", oar_data::Animal::FightsBack));
+        data.unit_types.push(oar_data::UnitType {
+            name: "carcass".into(),
+            footprint: None,
+            lifetime: Some(oar_core::Fixed::from_int(300)),
+            ..tree
+        });
+        GameData::from_ron(&ron::ser::to_string(&data).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn villagers_hunt_prey_that_flees_and_leave_boars_alone() {
+        let data = Arc::new(with_hunting());
+        let unit = |n: &str| data.unit_type_id(n).unwrap();
+        let mut units = vec![StartUnit {
+            owner: Some(PlayerId(0)),
+            unit_type: unit("town_center"),
+            pos: Tile::new(10, 10).center(),
+        }];
+        for i in 0..3 {
+            units.push(StartUnit {
+                owner: Some(PlayerId(0)),
+                unit_type: unit("villager"),
+                pos: Tile::new(10 + i, 16).center(),
+            });
+        }
+        for (name, ne, se) in [("deer", 20, 14), ("boar", 12, 18)] {
+            units.push(StartUnit {
+                owner: None,
+                unit_type: unit(name),
+                pos: Tile::new(ne, se).center(),
+            });
+        }
+        let setup = GameSetup {
+            seed: 1,
+            players: 1,
+            resources: [200, 300, 0, 0],
+            civs: vec![CivId(0)],
+            map: Map::new(32, 32, data.terrain_id("grass").unwrap()),
+            units,
+        };
+        let sim = Sim::new(data.clone(), &setup).unwrap();
+        let (deer, boar) = (sim.units()[4].id, sim.units()[5].id);
+        let commands = think(&sim, PlayerId(0));
+        let targets: Vec<_> = commands
+            .iter()
+            .filter_map(|c| match c {
+                CommandPayload::Gather { target, .. } => Some(*target),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            !targets.is_empty(),
+            "the idle villagers go to work: {commands:?}"
+        );
+        assert!(
+            targets.iter().all(|&t| t == deer),
+            "only the deer: {targets:?}"
+        );
+        assert!(!targets.contains(&boar));
+        let farm = sim.data().unit_type_id("farm").unwrap();
+        assert!(
+            !commands.iter().any(
+                |c| matches!(c, CommandPayload::Build { unit_type, .. } if *unit_type == farm)
+            ),
+            "no farm while there is prey"
+        );
     }
 
     #[test]

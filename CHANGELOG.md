@@ -7,6 +7,20 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-18
+
+### Added
+
+- **The AI hunts:** its idle villagers hunt prey that flees (deer, gazelle...) and livestock, and it builds no farm while such food is near its town centre. It leaves boars and elk alone, as they fight back.
+- **Hunting animations:** a hunting villager shows DE's hunter animations: shooting at prey, and butchering and carrying meat from a carcass. Reconvert is automatic at the next start.
+- **Death animations:** a killed wild animal plays its death animation, with the carcass under it.
+- **Livestock:** sheep, pigs, geese, llamas and cows are now hunted like prey: a villager shoots them and gathers the carcass (100 food for a sheep). They stand still when hit. Claiming them by coming near, as DE does, is not built yet.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 7, so 0.11 cannot play against older versions.
+- **Converted data:** the data format is now 6. The game converts it again by itself at the next start.
+
 ## [0.10.0] - 2026-12-18
 
 ### Added

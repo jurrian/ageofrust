@@ -794,6 +794,11 @@ fn animals_leave_carcasses_with_the_food_and_villagers_hunt() {
         data.unit_type(boar.leaves_id.unwrap()).lifetime,
         Some(oar_core::Fixed::from_int(300))
     );
+    // Livestock stands still when hit, and its carcass holds its own food.
+    let sheep = data.unit_type(data.unit_type_id("sheep").expect("a sheep"));
+    assert_eq!(sheep.animal, Some(oar_data::Animal::Stands));
+    assert!(sheep.supply.is_none(), "a live sheep holds no food");
+    assert_eq!(sheep.carcass_food, Some(100));
     // The hunter: DE's hunting villager shoots from range 3.
     let villager = data.unit_type(data.unit_type_id("villager").unwrap());
     let g = villager.gatherer.as_ref().unwrap();

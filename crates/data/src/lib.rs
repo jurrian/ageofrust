@@ -175,6 +175,8 @@ pub enum Animal {
     Flees,
     /// It fights back, like a boar.
     FightsBack,
+    /// It neither runs nor fights, like a sheep or a goose.
+    Stands,
 }
 
 /// What a building can hold: how many units, and which types.
@@ -975,7 +977,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 5;
+pub const DATA_FORMAT: u32 = 6;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

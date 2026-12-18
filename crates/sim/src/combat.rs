@@ -237,7 +237,7 @@ impl Sim {
                 self.units[animal].task = Task::Attack { target: attacker };
                 self.units[animal].path.clear();
             }
-            None => {}
+            Some(Animal::Stands) | None => {}
         }
     }
 

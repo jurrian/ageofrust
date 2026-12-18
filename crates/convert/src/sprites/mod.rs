@@ -44,13 +44,17 @@ fn roles(dat: &Dat, id: usize) -> [Option<usize>; 4] {
 }
 
 /// The villager's job variants: forager, lumberjack, gold miner, stone
-/// miner and builder.
-const JOBS: [(&str, usize); 5] = [
-    ("food", 120),
-    ("wood", 123),
-    ("gold", 579),
-    ("stone", 124),
-    ("build", 118),
+/// miner, builder, and the hunter, twice: shooting (`hunt`, whose work is
+/// its attack animation) and butchering a carcass (`butcher`). The last
+/// value is whether the work is the attack animation.
+const JOBS: [(&str, usize, bool); 7] = [
+    ("food", 120, false),
+    ("wood", 123, false),
+    ("gold", 579, false),
+    ("stone", 124, false),
+    ("build", 118, false),
+    ("hunt", 122, true),
+    ("butcher", 122, false),
 ];
 
 /// Per job, the graphic ids of its idle, walk, work and carry-walk: from
@@ -63,7 +67,7 @@ pub fn villager_jobs(dat: &Dat) -> BTreeMap<String, [Option<usize>; 4]> {
             .filter(|&g| dat.graphics.get(g).is_some_and(Option::is_some))
     };
     JOBS.iter()
-        .filter_map(|&(job, id)| {
+        .filter_map(|&(job, id, shoots)| {
             let unit = dat.civs.get(1)?.units.get(id)?.as_ref()?;
             let commands = dat
                 .unit_tasks
@@ -81,7 +85,13 @@ pub fn villager_jobs(dat: &Dat) -> BTreeMap<String, [Option<usize>; 4]> {
                         .iter()
                         .position(|g| g.as_ref().is_some_and(|g| g.filename == name))
                 });
-            let work = named_task
+            let attack = unit
+                .combat
+                .as_ref()
+                .and_then(|c| graphic(c.tail.attack_sprite_id));
+            let work = attack
+                .filter(|_| shoots)
+                .or(named_task)
                 .or_else(|| commands.iter().find_map(|c| graphic(c.work_sprite_id)))
                 .or_else(|| {
                     unit.combat

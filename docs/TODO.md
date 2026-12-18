@@ -16,10 +16,9 @@ Things the user asked for that are not done yet. Remove an item when it is done.
     - How prey flees: direction, distance, duration and speed (ours: 8 tiles straight away from the shooter at its walking speed, a stand-in), and whether a deer that is not hit ever runs from a hunter coming near.
     - Whether a boar or elk gives up its chase (ours: never), and what a boar does to a hunter that stands still (ours: attacks it until one is dead).
     - The hunter's capacity and the exact hit that kills a deer (ours: 3 damage a shot from the data, 2 shots).
-    - The AI does not hunt yet (live animals hold no food, so its food search skips them).
-    - The hunter's own animations (`VMHUN`'s) are not used: the villager shows its normal ones. The animal's death animation is not shown before the carcass.
+    - Hunter animations, the animals' death animation and the AI hunting are done in 0.11.0.
     - Carcasses of different animals decay in different times in DE's data (a deer's is 300 s, some are 60 s); we use each one's own.
-  - Step 3, livestock (class 58: sheep, pig, goose, llama, cow): claimed by units coming near, killed and gathered like prey; their rules are not read from the data yet.
+  - Step 3, livestock: hunted like prey since 0.11.0, standing still when hit (a stand-in). Not built, and DE's rules not measured: DE gaia livestock joins the first player whose unit comes near (the radius is unknown), after which only the owner may kill it; whether DE's hunter shoots sheep or strikes them; herding to a mill.
   - Trees: DE's data gives a falling animation (the tree's dying graphic, such as 1699) before the stump; we show the stump at once. Whether stumps really vanish after 180 s in DE (the data's decay time) must be checked on DE; the unit of the decay rate is assumed to be seconds, which the game-speed question (1.7 times?) may change.
 - DE interface, features for later (their buttons are placeholders with the tooltip "Not implemented yet" for now): the scores in the player list (it shows names and civilisations now), minimap toggles (flare, player colours, filter, colour mode), diplomacy, chat, objectives, settings dialog, tech tree, control groups, collapsing the command panel, the idle villager button's cycling, the age-up button.
 - Verify the civ to panel style mapping against DE (see the m1k design: `icon_set` 4, 7 and 11, and how the newer civs get their own folders).

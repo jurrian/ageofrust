@@ -28,6 +28,9 @@ mod tests {
             armor: [(class: \"melee\", amount: 0), (class: \"pierce\", amount: 0)],
             attack: (hits: [(class: \"melee\", amount: 7)], range: 0, reload: 2),
             animal: FightsBack, leaves: \"boar_carcass\"),
+        (name: \"sheep\", default_armor: 0, hp: 7, speed: 0.7, radius: 0.3,
+            armor: [(class: \"melee\", amount: 0), (class: \"pierce\", amount: 0)],
+            animal: Stands, carcass_food: 100, leaves: \"deer_carcass\"),
         (name: \"deer_carcass\", default_armor: 0, hp: 1, radius: 0.3,
             supply: (kind: Food, amount: 140), lifetime: {carcass_lifetime}),
         (name: \"boar_carcass\", default_armor: 0, hp: 1, radius: 0.5,
@@ -156,6 +159,27 @@ mod tests {
             (gained - expected).abs() < 3000,
             "gained {gained}, expected {expected}"
         );
+    }
+
+    #[test]
+    fn a_sheep_stands_still_while_it_is_shot_and_leaves_its_meat() {
+        let data = data("300");
+        let sheep = id(&data, "sheep");
+        let mut sim = sim_of(&data, &[(Some(P0), VILLAGER, 5, 5), (None, sheep, 9, 5)]);
+        let spot = sim.unit(UnitId(1)).unwrap().pos;
+        sim.step(&gather(&[0], 1)).unwrap();
+        for _ in 0..400 {
+            sim.step(&[]).unwrap();
+            if let Some(s) = sim.unit(UnitId(1)) {
+                assert_eq!(s.pos, spot, "it does not run");
+                assert!(!matches!(s.task, Task::Move | Task::Attack { .. }));
+            }
+        }
+        assert!(sim.unit(UnitId(1)).is_none(), "7 hp: three shots");
+        let carcasses = of_type(&sim, "deer_carcass");
+        assert_eq!(carcasses.len(), 1);
+        assert_eq!(carcasses[0].pos, spot);
+        assert_eq!(carcasses[0].supply_left.map(|n| n <= 100), Some(true));
     }
 
     #[test]

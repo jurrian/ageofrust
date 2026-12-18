@@ -986,6 +986,7 @@ fn sync_views(
                     wood: unit_type
                         .supply
                         .is_some_and(|s| s.kind == ResourceKind::Wood),
+                    animal: unit_type.animal.is_some(),
                     ..default()
                 },
                 DespawnOnExit(AppState::Playing),
@@ -1051,7 +1052,8 @@ fn draw_units(
             // A player's unit that disappears has died, and a tree has been
             // chopped down: leave what falls.
             match sprited.and_then(|mut s| {
-                if !sprites::leaves_corpse(s.death.is_some(), s.owner.is_some(), s.wood) {
+                if !sprites::leaves_corpse(s.death.is_some(), s.owner.is_some(), s.wood || s.animal)
+                {
                     return None;
                 }
                 Some((
@@ -1118,6 +1120,8 @@ struct Sprited {
     owner: Option<usize>,
     /// Whether it is a tree, which falls when it is chopped down.
     wood: bool,
+    /// A wild animal: it dies with its death animation, and a carcass appears.
+    animal: bool,
 }
 
 /// What is left of a dead unit: its death graphic playing once, then fading.
@@ -1209,6 +1213,21 @@ fn animate_sprites(
             .is_some_and(|(_, amount)| amount > oar_core::Fixed::ZERO);
         let job = match unit.task() {
             Task::Build { .. } => Some("build"),
+            // A hunter shoots prey and butchers a carcass in its own animations.
+            Task::Attack { target }
+                if sim
+                    .unit(target)
+                    .is_some_and(|t| sim.type_of(t).animal.is_some()) =>
+            {
+                Some("hunt")
+            }
+            Task::Gather { site } | Task::Deliver { site, .. }
+                if sim
+                    .unit(site)
+                    .is_some_and(|s| sim.type_of(s).lifetime.is_some()) =>
+            {
+                Some("butcher")
+            }
             Task::Gather { site } => sim
                 .unit(site)
                 .and_then(|s| sim.type_of(s).supply)
