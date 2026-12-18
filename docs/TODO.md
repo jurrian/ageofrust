@@ -12,7 +12,7 @@ Things the user asked for that are not done yet. Remove an item when it is done.
   - To settle first (leads, not verified): most DE maps are random map scripts (`.rms`, which the game already runs, so the result is generated per seed), while fixed maps are scenarios and campaign maps. Find out which of these the user means, and what the converter can read of a fixed map. Check how close our result of running a script is to DE's own output for the same seed.
 - DE interface, features for later (their buttons are placeholders with the tooltip "Not implemented yet" for now): player scores list above the minimap, minimap toggles (flare, player colours, filter, colour mode), diplomacy, chat, objectives, settings dialog, tech tree, control groups, collapsing the command panel, the idle villager button's cycling, the age-up button.
 - Verify the civ to panel style mapping against DE (see the m1k design: `icon_set` 4, 7 and 11, and how the newer civs get their own folders).
-- `--civ NAME` (play as another civilisation in single player, to see its panels): paused, nearly done on the branch `m1k-civ-option` (396c5bb): the option, `choose_civ` and tests pass. Left: try it with converted data, clippy, and decide whether the start screen should offer a civ too. It refuses `--host` and `--join`, because the host decides in a network game.
+- The start screen could offer a civ too (`--civ NAME` exists for single player).
 
 ## Low priority: left over from milestone 1j (performance)
 

@@ -133,21 +133,9 @@ fn main() -> AppExit {
         None => info!("playing converted data from {:?}", content.origin),
     }
     if let Some(civ) = &options.civ
-        && let Err(e) = content::choose_civ(
-            &mut oar_sim::GameSetup {
-                seed: 0,
-                players: 1,
-                resources: [0; 4],
-                civs: vec![oar_data::CivId(0)],
-                map: oar_sim::Map::new(1, 1, oar_data::TerrainId(0)),
-                units: Vec::new(),
-            },
-            &content.data,
-            civ,
-            sandbox::LOCAL_PLAYER,
-        )
+        && content.data.civ_id(civ).is_none()
     {
-        eprintln!("{e}");
+        eprintln!("{}", content::unknown_civ(&content.data, civ));
         return AppExit::error();
     }
     app.insert_resource(CivChoice(options.civ.clone()));

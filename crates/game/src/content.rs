@@ -149,6 +149,16 @@ pub fn default_dir() -> Option<PathBuf> {
     Some(base.join("ageofrust").join("de2"))
 }
 
+/// The message for a civilisation name the data does not have, with some
+/// names that it does.
+pub fn unknown_civ(data: &GameData, name: &str) -> String {
+    let known: Vec<&str> = data.civs.iter().map(|c| c.name.as_str()).take(10).collect();
+    format!(
+        "unknown civilisation {name:?}; some are: {}",
+        known.join(", ")
+    )
+}
+
 /// Gives `player` the civilisation named `name`.
 pub fn choose_civ(
     setup: &mut GameSetup,
@@ -157,11 +167,7 @@ pub fn choose_civ(
     player: oar_sim::PlayerId,
 ) -> Result<(), String> {
     let Some(id) = data.civ_id(name) else {
-        let known: Vec<&str> = data.civs.iter().map(|c| c.name.as_str()).take(10).collect();
-        return Err(format!(
-            "unknown civilisation {name:?}; some are: {}",
-            known.join(", ")
-        ));
+        return Err(unknown_civ(data, name));
     };
     if let Some(slot) = setup.civs.get_mut(usize::from(player.0)) {
         *slot = id;
