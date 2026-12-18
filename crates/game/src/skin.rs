@@ -120,6 +120,8 @@ pub struct Skin {
     pub idle: ButtonArt,
     /// The population icon.
     pub population: Handle<Image>,
+    /// The stat icons: hit points, attack, armour, range.
+    pub stats: [Handle<Image>; 4],
 }
 
 /// The panel style a civ without an entry gets.
@@ -132,6 +134,10 @@ pub struct StyleArt {
     pub resource_panel: Handle<Image>,
     /// The strip that carries the top edge on across the screen.
     pub top_strip: Handle<Image>,
+    /// The dark panel of the commands, bottom left.
+    pub command_panel: Handle<Image>,
+    /// The parchment panel of the selection, next to it.
+    pub selection_panel: Handle<Image>,
     /// The age shield for each age, in order.
     pub shields: [ButtonArt; 4],
 }
@@ -210,6 +216,16 @@ impl Skin {
             0.0,
         );
         let population = icon("pop.png".into())?;
+        let stat_dir = dir.join("ingame/staticons");
+        let mut stat = |file: &str| {
+            crate::sprites::load_png(&stat_dir.join(file)).map(|image| images.add(image))
+        };
+        let stats = [
+            stat("hp.png")?,
+            stat("damage.png")?,
+            stat("armor.png")?,
+            stat("range.png")?,
+        ];
         let styles = std::fs::read_to_string(dir.join("civ_styles.ron"))
             .ok()
             .and_then(|text| ron::from_str(&text).ok())
@@ -224,6 +240,7 @@ impl Skin {
             panels: panels.clone(),
             idle,
             population,
+            stats,
         })
     }
 }
@@ -263,6 +280,8 @@ impl Skin {
             |file: &str| crate::sprites::load_png(&dir.join(file)).map(|image| images.add(image));
         let resource_panel = load("resource-panel.png")?;
         let top_strip = load("topbar.png")?;
+        let command_panel = load("command-panel_extended.png")?;
+        let selection_panel = load("single-selection-panel.png")?;
         let shield = |age: crate::de_hud::Age,
                       load: &mut dyn FnMut(&str) -> Option<Handle<Image>>| {
             let mut state = |s: &str| load(&crate::de_hud::shield_file(age, &style, s));
@@ -279,6 +298,8 @@ impl Skin {
         Some(StyleArt {
             resource_panel,
             top_strip,
+            command_panel,
+            selection_panel,
             shields: [
                 shield(a, &mut load)?,
                 shield(b, &mut load)?,

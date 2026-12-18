@@ -10,22 +10,17 @@ use crate::input::{ActionKind, perform};
 use crate::skin::{ButtonState, IconFrame, Icons, Skin};
 use crate::{AppState, Game};
 
-/// Side of an icon button on screen, in pixels.
-const SIZE: f32 = 64.0;
+/// Side of an icon button, in DE's design pixels.
+const SIZE: f32 = crate::de_hud::GRID_BUTTON;
 
 /// The container the buttons sit in.
 #[derive(Component)]
 pub struct ActionGrid;
 
-/// The line that names the hovered button.
-#[derive(Component)]
-pub struct ActionHint;
-
-/// An action button: what it does and what it says when hovered.
+/// An action button: what it does. What it says when hovered is its tooltip.
 #[derive(Component, Clone, Debug)]
 pub struct ActionNode {
     pub kind: ActionKind,
-    pub label: String,
 }
 
 /// How a button is described: `Villager [V], 50 food`.
@@ -50,7 +45,7 @@ pub fn add(app: &mut App) {
     app.init_resource::<Icons>()
         .add_systems(
             Update,
-            (sync_buttons, show_hint, crate::skin::skin_icon_frames)
+            (sync_buttons, crate::skin::skin_icon_frames)
                 .chain()
                 .run_if(in_state(AppState::Playing)),
         )
@@ -88,17 +83,15 @@ fn sync_buttons(
                 Color::srgba(0.45, 0.45, 0.45, 0.8)
             };
             grid.spawn((
-                ActionNode {
-                    kind: b.kind,
-                    label: label(b),
-                },
+                ActionNode { kind: b.kind },
+                crate::de_hud::Tooltip(label(b)),
                 Button,
                 Hovered::default(),
                 IconFrame,
                 skin.icon_button.node(ButtonState::Normal),
                 Node {
-                    width: px(SIZE),
-                    height: px(SIZE),
+                    width: crate::de_hud::d(SIZE),
+                    height: crate::de_hud::d(SIZE),
                     ..default()
                 },
             ))
@@ -107,14 +100,13 @@ fn sync_buttons(
                     Some(icon) => {
                         button.spawn((
                             ImageNode::new(icon).with_color(tint),
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: px(7.0),
-                                top: px(7.0),
-                                width: px(SIZE - 14.0),
-                                height: px(SIZE - 14.0),
-                                ..default()
-                            },
+                            crate::de_hud::place(
+                                8.0,
+                                8.0,
+                                SIZE - 16.0,
+                                SIZE - 16.0,
+                                crate::de_hud::Align::TopLeft,
+                            ),
                         ));
                     }
                     None => {
@@ -122,48 +114,32 @@ fn sync_buttons(
                         let short: String = b.name.chars().take(4).collect();
                         button.spawn((
                             Text::new(short),
-                            TextFont::from_font_size(13.0),
+                            TextFont::from_font_size(10.0),
                             TextColor(tint),
-                            Node {
-                                position_type: PositionType::Absolute,
-                                left: px(6.0),
-                                top: px(22.0),
-                                ..default()
-                            },
+                            crate::de_hud::place(
+                                6.0,
+                                28.0,
+                                SIZE - 12.0,
+                                30.0,
+                                crate::de_hud::Align::TopLeft,
+                            ),
                         ));
                     }
                 }
                 button.spawn((
                     Text::new(b.key.clone()),
-                    TextFont::from_font_size(12.0),
+                    TextFont::from_font_size(9.0),
                     TextShadow::default(),
                     Node {
                         position_type: PositionType::Absolute,
-                        right: px(6.0),
-                        bottom: px(3.0),
+                        right: crate::de_hud::d(8.0),
+                        bottom: crate::de_hud::d(4.0),
                         ..default()
                     },
                 ));
             });
         }
     });
-}
-
-/// Names the button under the mouse.
-fn show_hint(
-    buttons: Query<(&Hovered, &ActionNode)>,
-    mut hint: Query<&mut Text, With<ActionHint>>,
-) {
-    let Ok(mut text) = hint.single_mut() else {
-        return;
-    };
-    let new = buttons
-        .iter()
-        .find(|(h, _)| h.get())
-        .map_or("", |(_, n)| n.label.as_str());
-    if text.0 != new {
-        new.clone_into(&mut text.0);
-    }
 }
 
 /// A click on an action button does the action.

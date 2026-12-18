@@ -387,6 +387,284 @@ pub fn update_top_bar(
     }
 }
 
+/// Where DE puts the command grid in the command panel, in design pixels,
+/// and the size and spacing of its buttons.
+pub const GRID: (f32, f32) = (50.0, 78.0);
+pub const GRID_BUTTON: f32 = 80.0;
+pub const GRID_GAP: f32 = 14.0;
+/// Buttons in a row of the grid.
+pub const GRID_COLUMNS: f32 = 5.0;
+
+/// Where the selection panel starts: right after the command panel's frame.
+const SELECTION_LEFT: f32 = 540.0;
+
+/// A part of the selection panel.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelPart {
+    /// Everything: hidden while nothing is selected.
+    Content,
+    Name,
+    Owner,
+    Portrait,
+    HpBar,
+    HpFill,
+    HpText,
+    AttackRow,
+    AttackText,
+    RangeRow,
+    RangeText,
+    ArmourRow,
+    ArmourText,
+    Details,
+}
+
+/// The command panel with the grid for the action buttons, and the
+/// selection panel, in the bottom left corner.
+pub fn spawn_bottom_left(commands: &mut Commands, skin: &Skin, art: &StyleArt) {
+    let corner = |left: f32, width: f32| Node {
+        position_type: PositionType::Absolute,
+        left: d(left),
+        bottom: px(0.0),
+        width: d(width),
+        height: d(413.0),
+        ..default()
+    };
+    commands
+        .spawn((
+            HudNode,
+            DespawnOnExit(AppState::Playing),
+            RelativeCursorPosition::default(),
+            ImageNode::new(art.command_panel.clone()),
+            corner(0.0, 660.0),
+        ))
+        .with_children(|panel| {
+            panel.spawn((
+                crate::action_ui::ActionGrid,
+                Node {
+                    flex_direction: FlexDirection::Row,
+                    flex_wrap: FlexWrap::Wrap,
+                    column_gap: d(GRID_GAP),
+                    row_gap: d(GRID_GAP),
+                    align_content: AlignContent::FlexStart,
+                    ..place(
+                        GRID.0,
+                        GRID.1,
+                        GRID_COLUMNS * (GRID_BUTTON + GRID_GAP) - GRID_GAP,
+                        3.0 * (GRID_BUTTON + GRID_GAP),
+                        Align::TopLeft,
+                    )
+                },
+            ));
+        });
+    commands
+        .spawn((
+            HudNode,
+            DespawnOnExit(AppState::Playing),
+            RelativeCursorPosition::default(),
+            ImageNode::new(art.selection_panel.clone()),
+            corner(SELECTION_LEFT, 1368.0),
+        ))
+        .with_children(|panel| {
+            let text = |part: SelPart, size: f32| {
+                (
+                    part,
+                    Text::new(""),
+                    TextFont {
+                        font_size: FontSize::Px(size),
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.16, 0.09, 0.04)),
+                )
+            };
+            panel
+                .spawn((
+                    SelPart::Content,
+                    place(0.0, 0.0, 1368.0, 413.0, Align::TopLeft),
+                ))
+                .with_children(|content| {
+                    content
+                        .spawn((
+                            Node {
+                                align_items: AlignItems::Center,
+                                ..place(68.0, 114.0, 600.0, 42.0, Align::CentreLeft)
+                            },
+                            Pickable::IGNORE,
+                        ))
+                        .with_child(text(SelPart::Name, 17.0));
+                    content
+                        .spawn((
+                            Node {
+                                justify_content: JustifyContent::End,
+                                align_items: AlignItems::Center,
+                                ..place(620.0, 114.0, 560.0, 42.0, Align::CentreLeft)
+                            },
+                            Pickable::IGNORE,
+                        ))
+                        .with_child((
+                            SelPart::Owner,
+                            Text::new(""),
+                            TextFont {
+                                font_size: FontSize::Px(14.0),
+                                ..default()
+                            },
+                            TextColor(Color::srgb(0.2, 0.45, 0.95)),
+                        ));
+                    content.spawn((
+                        SelPart::Portrait,
+                        ImageNode::default(),
+                        place(70.0, 150.0, 120.0, 120.0, Align::TopLeft),
+                    ));
+                    content
+                        .spawn((
+                            SelPart::HpBar,
+                            BackgroundColor(Color::srgb(0.05, 0.05, 0.05)),
+                            place(70.0, 278.0, 120.0, 14.0, Align::TopLeft),
+                        ))
+                        .with_child((
+                            SelPart::HpFill,
+                            BackgroundColor(Color::srgb(0.25, 0.7, 0.3)),
+                            Node {
+                                width: percent(100.0),
+                                height: percent(100.0),
+                                ..default()
+                            },
+                        ));
+                    content
+                        .spawn((
+                            Node {
+                                align_items: AlignItems::Center,
+                                ..place(65.0, 320.0, 200.0, 40.0, Align::CentreLeft)
+                            },
+                            Pickable::IGNORE,
+                        ))
+                        .with_child(text(SelPart::HpText, 14.0));
+                    let rows = [
+                        (SelPart::AttackRow, SelPart::AttackText, 1),
+                        (SelPart::RangeRow, SelPart::RangeText, 3),
+                        (SelPart::ArmourRow, SelPart::ArmourText, 2),
+                    ];
+                    for (n, (row, value, icon)) in rows.into_iter().enumerate() {
+                        content
+                            .spawn((
+                                row,
+                                place(340.0, 150.0 + 56.0 * n as f32, 200.0, 50.0, Align::TopLeft),
+                                Pickable::IGNORE,
+                            ))
+                            .with_children(|row| {
+                                row.spawn((
+                                    ImageNode::new(skin.stats[icon].clone()),
+                                    place(0.0, 0.0, 50.0, 50.0, Align::TopLeft),
+                                ));
+                                row.spawn((
+                                    Node {
+                                        align_items: AlignItems::Center,
+                                        ..place(60.0, 0.0, 140.0, 50.0, Align::TopLeft)
+                                    },
+                                    Pickable::IGNORE,
+                                ))
+                                .with_child(text(value, 15.0));
+                            });
+                    }
+                    content
+                        .spawn((
+                            Node {
+                                align_items: AlignItems::Start,
+                                ..place(580.0, 150.0, 600.0, 220.0, Align::TopLeft)
+                            },
+                            Pickable::IGNORE,
+                        ))
+                        .with_child(text(SelPart::Details, 14.0));
+                });
+        });
+}
+
+/// What [`update_selection`] changes of the selection panel.
+type SelTexts<'w, 's> = Query<'w, 's, (&'static SelPart, &'static mut Text)>;
+
+/// Shows what is selected in the selection panel.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes its parameters as system params"
+)]
+pub fn update_selection(
+    game: Res<Game>,
+    launch: Res<crate::Launch>,
+    skin: Option<Res<Skin>>,
+    mut icons: ResMut<crate::skin::Icons>,
+    mut images: ResMut<Assets<Image>>,
+    mut texts: SelTexts,
+    mut visibility: Query<(&SelPart, &mut Visibility)>,
+    mut portrait: Query<(&SelPart, &mut ImageNode)>,
+    mut fills: Query<(&SelPart, &mut Node)>,
+) {
+    let Some(skin) = skin else { return };
+    let info = crate::hud::selection_info(&game.sim, &game.selected);
+    let shown = |part: SelPart| match (&info, part) {
+        (None, _) => false,
+        (Some(i), SelPart::Portrait) => i.portrait.is_some(),
+        (Some(i), SelPart::HpBar) => i.hp.is_some(),
+        (Some(i), SelPart::AttackRow) => i.attack.is_some(),
+        (Some(i), SelPart::RangeRow) => i.attack.is_some_and(|a| a.1 > 0),
+        (Some(i), SelPart::ArmourRow) => i.armour.is_some(),
+        (Some(_), _) => true,
+    };
+    for (part, mut v) in &mut visibility {
+        v.set_if_neq(if shown(*part) {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
+    let Some(info) = info else { return };
+    let civ = crate::hud::pretty(&game.sim.data().civ(game.sim.civ(game.player)).name);
+    for (part, mut text) in &mut texts {
+        let new = match part {
+            SelPart::Name => info.title.clone(),
+            SelPart::Owner => format!("{} ({civ})", launch.name),
+            SelPart::HpText => info.hp.map_or(String::new(), |(h, m)| format!("{h}/{m}")),
+            SelPart::AttackText => info.attack.map_or(String::new(), |a| a.0.to_string()),
+            SelPart::RangeText => info.attack.map_or(String::new(), |a| a.1.to_string()),
+            SelPart::ArmourText => info
+                .armour
+                .map_or(String::new(), |a| format!("{}/{}", a.0, a.1)),
+            SelPart::Details => {
+                let mut lines = info.details.clone();
+                lines.extend(
+                    info.members
+                        .iter()
+                        .map(|(name, n)| format!("{n} {}", name.replace('_', " "))),
+                );
+                lines.join("\n")
+            }
+            _ => continue,
+        };
+        if text.0 != new {
+            text.0 = new;
+        }
+    }
+    for (part, mut image) in &mut portrait {
+        if *part != SelPart::Portrait {
+            continue;
+        }
+        if let Some(name) = &info.portrait
+            && let Some(handle) = icons.get(&skin, false, name, &mut images)
+            && image.image != handle
+        {
+            image.image = handle;
+        }
+    }
+    for (part, mut node) in &mut fills {
+        if *part == SelPart::HpFill
+            && let Some((hp, max)) = info.hp
+        {
+            let wanted = percent(100.0 * hp as f32 / max.max(1) as f32);
+            if node.width != wanted {
+                node.width = wanted;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
