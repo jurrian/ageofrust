@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 
 use oar_core::Fixed;
 use oar_data::{
-    ArmorClassId, Attack, Cost, GatherRate, Gatherer, Hit, ResourceKind, Supply, UnitType,
+    Animal, ArmorClassId, Attack, Cost, GatherRate, Gatherer, Hit, ResourceKind, Supply, UnitType,
 };
 
 use crate::dat::Dat;
 use crate::dat::graphics::Graphic;
-use crate::dat::units::{HitType, Unit};
+use crate::dat::units::{CombatPart, HitType, Unit};
 use crate::map::armor::class_name;
 use crate::map::{Report, VILLAGER};
 use crate::strings::Names;
@@ -37,6 +37,14 @@ const FARM_CLASS: i16 = 49;
 
 /// The class of trees, which leave a stump when they are felled.
 const TREE_CLASS: i16 = 15;
+
+/// Huntable animals: prey that flees (deer, gazelle...) and boars that fight back.
+const PREY_CLASS: i16 = 9;
+const BOAR_CLASS: i16 = 10;
+
+/// The villager that hunts: DE swaps a hunting villager into this unit, which
+/// shoots from range and gathers meat at its own rate.
+const HUNTER: usize = 122;
 
 /// The resource that counts down how long a stump or a carcass lasts: its
 /// amount is the time, and `resource_decay` how much of it goes each second.
@@ -130,7 +138,8 @@ fn selected(dat: &Dat) -> Vec<usize> {
 /// The unit a tree leaves when it is used up: its dead unit.
 fn leftover_of(dat: &Dat, id: usize) -> Option<usize> {
     let head = &source(dat, id)?.object.head;
-    (head.unit_class == TREE_CLASS)
+    [TREE_CLASS, PREY_CLASS, BOAR_CLASS]
+        .contains(&head.unit_class)
         .then(|| usize::try_from(head.dead_unit_id).ok())
         .flatten()
 }
@@ -163,10 +172,29 @@ pub fn convert_units(dat: &Dat, names: &mut Names<'_>, report: &mut Report) -> U
         .collect();
     let index: BTreeMap<usize, usize> = ids.iter().enumerate().map(|(i, &id)| (id, i)).collect();
 
-    // Trees leave a stump.
+    // Trees leave a stump and animals a carcass, which holds the food the
+    // animal held. The carcass type has the most of those that share it, and
+    // each animal says its own.
+    let mut carcass_food: BTreeMap<usize, u32> = BTreeMap::new();
     for (t, &id) in types.iter_mut().zip(&ids) {
-        if let Some(stump) = leftover_of(dat, id).and_then(|s| index.get(&s)) {
-            t.leaves = Some(name_of[&ids[*stump]].clone());
+        if let Some(&left) = leftover_of(dat, id).and_then(|s| index.get(&s)) {
+            t.leaves = Some(name_of[&ids[left]].clone());
+            if t.animal.is_some() {
+                let food = source(dat, id)
+                    .and_then(|u| u.object.head.resource_storage.iter().find(|s| s.kind == 0))
+                    .map_or(0, |s| amount(s.amount));
+                t.carcass_food = Some(food).filter(|&f| f > 0);
+                let best = carcass_food.entry(left).or_insert(0);
+                *best = (*best).max(food);
+            }
+        }
+    }
+    for (left, food) in carcass_food {
+        if food > 0 {
+            types[left].supply = Some(Supply {
+                kind: ResourceKind::Food,
+                amount: food,
+            });
         }
     }
 
@@ -194,7 +222,18 @@ pub fn convert_units(dat: &Dat, names: &mut Names<'_>, report: &mut Report) -> U
         }
         let capacity = u32::try_from(villager.object.head.resource_capacity).unwrap_or(0);
         if !rates.is_empty() && capacity > 0 {
-            types[v].gatherer = Some(Gatherer { capacity, rates });
+            let hunter = source(dat, HUNTER);
+            types[v].gatherer = Some(Gatherer {
+                capacity,
+                rates,
+                hunt: hunter
+                    .and_then(|u| u.combat.as_ref())
+                    .and_then(|c| convert_attack(c, &dat.graphics, report)),
+                hunt_rate: hunter
+                    .and_then(|u| u.action.as_ref())
+                    .map(|a| fixed(a.head.work_rate))
+                    .filter(|&r| r > Fixed::ZERO),
+            });
         }
     }
     for t in &mut types {
@@ -442,6 +481,18 @@ fn unit_type(
                 s
             }
         });
+    // A live animal holds no food: its carcass does.
+    // It flees unless it can hurt: DE's data gives the boar an attack, the deer none.
+    let armed = unit
+        .combat
+        .as_ref()
+        .is_some_and(|c| c.attacks.iter().any(|h| h.amount > 0));
+    let animal = match head.unit_class {
+        PREY_CLASS | BOAR_CLASS if armed => Some(Animal::FightsBack),
+        PREY_CLASS | BOAR_CLASS => Some(Animal::Flees),
+        _ => None,
+    };
+    let supply = supply.filter(|_| animal.is_none());
     let footprint = if unit.unit_type == 80 {
         Some(u8::try_from(round(radius * Fixed::from_int(2)).clamp(1, 255)).unwrap_or(1))
     } else if supply.is_some() && unit.speed.is_none() {
@@ -451,30 +502,7 @@ fn unit_type(
     };
     let (attack, armor, default_armor, bonus_damage_resistance) = match &unit.combat {
         Some(combat) => {
-            let attack_hits = hits(&combat.attacks, report);
-            let attack = attack_hits.iter().any(|h| h.amount > 0).then(|| {
-                let reload = at_least(
-                    fixed(combat.tail.attack_speed),
-                    Fixed::from_ratio(1, 10),
-                    report,
-                );
-                // The attack animation: its frames times the time of a frame.
-                let swing = usize::try_from(combat.tail.attack_sprite_id)
-                    .ok()
-                    .and_then(|id| graphics.get(id)?.as_ref())
-                    .map_or(Fixed::ZERO, |g| {
-                        Fixed::from_int(i32::from(g.head.frame_count))
-                            * fixed(g.head.frame_rate).max(Fixed::ZERO)
-                    })
-                    .min(reload);
-                Attack {
-                    hits: attack_hits,
-                    ranged: combat.tail.projectile_id0 >= 0,
-                    range: fixed(combat.tail.weapon_range_max).max(Fixed::ZERO),
-                    reload,
-                    swing,
-                }
-            });
+            let attack = convert_attack(combat, graphics, report);
             (
                 attack,
                 hits(&combat.armors, report),
@@ -511,6 +539,8 @@ fn unit_type(
         garrison: None,
         leaves: None,
         leaves_id: None,
+        animal,
+        carcass_food: None,
         lifetime: head
             .resource_storage
             .iter()
@@ -518,6 +548,38 @@ fn unit_type(
             .filter(|_| head.resource_decay > 0.0)
             .map(|s| fixed(s.amount / head.resource_decay).max(Fixed::ONE)),
     }
+}
+
+/// A fighting part's attack: `None` if it deals no damage. `swing` is the
+/// attack animation: its frames times the time of a frame.
+fn convert_attack(
+    combat: &CombatPart,
+    graphics: &[Option<Graphic>],
+    report: &mut Report,
+) -> Option<Attack> {
+    let attack_hits = hits(&combat.attacks, report);
+    attack_hits.iter().any(|h| h.amount > 0).then(|| {
+        let reload = at_least(
+            fixed(combat.tail.attack_speed),
+            Fixed::from_ratio(1, 10),
+            report,
+        );
+        let swing = usize::try_from(combat.tail.attack_sprite_id)
+            .ok()
+            .and_then(|id| graphics.get(id)?.as_ref())
+            .map_or(Fixed::ZERO, |g| {
+                Fixed::from_int(i32::from(g.head.frame_count))
+                    * fixed(g.head.frame_rate).max(Fixed::ZERO)
+            })
+            .min(reload);
+        Attack {
+            hits: attack_hits,
+            ranged: combat.tail.projectile_id0 >= 0,
+            range: fixed(combat.tail.weapon_range_max).max(Fixed::ZERO),
+            reload,
+            swing,
+        }
+    })
 }
 
 #[cfg(test)]

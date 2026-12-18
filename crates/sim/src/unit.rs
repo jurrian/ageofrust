@@ -144,6 +144,11 @@ impl Unit {
         !self.path.is_empty()
     }
 
+    /// Ticks until it can hit again; a jump up means it has just hit.
+    pub fn cooldown(&self) -> u32 {
+        self.cooldown
+    }
+
     /// What the unit is doing.
     pub fn task(&self) -> Task {
         self.task

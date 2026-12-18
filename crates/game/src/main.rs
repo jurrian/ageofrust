@@ -1,6 +1,7 @@
 //! The game client: draws the simulation with Bevy and turns input into commands.
 
 mod action_ui;
+mod arrows;
 mod audio;
 mod bench;
 mod content;
@@ -220,6 +221,7 @@ fn add_game_systems(app: &mut App) {
             update_fog,
             draw_fog,
             sync_views,
+            (arrows::shoot, arrows::fly).chain(),
             draw_units,
             animate_sprites,
             animate_corpses,
