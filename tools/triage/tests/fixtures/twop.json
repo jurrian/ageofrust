@@ -1,0 +1,19 @@
+[
+ {
+  "number": 20,
+  "title": "Two labels",
+  "labels": [
+   {
+    "name": "p3"
+   },
+   {
+    "name": "triaged"
+   },
+   {
+    "name": "p0"
+   }
+  ],
+  "createdAt": "2026-01-01T00:00:00Z",
+  "reactionGroups": null
+ }
+]

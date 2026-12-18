@@ -1,0 +1,26 @@
+name: Bug
+description: Something in the game is broken or behaves differently from Age of Empires II DE
+labels: ["bug"]
+body:
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: A short description is enough.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      description: What would Age of Empires II DE do?
+  - type: input
+    id: version
+    attributes:
+      label: Game version
+      description: Paste the output of `oar-game --version`.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to repeat it
+      description: What did you click or order, in what order?
