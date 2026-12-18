@@ -4,6 +4,7 @@ mod action_ui;
 mod audio;
 mod bench;
 mod content;
+mod de_hud;
 mod fog;
 mod fps;
 mod hud;
@@ -89,7 +90,15 @@ fn main() -> AppExit {
     })
     .init_resource::<sprites::SheetCache>()
     .add_systems(Startup, spawn_camera)
-    .add_systems(Update, (present_by_focus, skin::skin_buttons));
+    .add_systems(
+        Update,
+        (
+            present_by_focus,
+            skin::skin_buttons,
+            skin::art_buttons,
+            de_hud::track_ui_scale,
+        ),
+    );
     fps::add(&mut app);
     if std::env::var_os("OAR_FPS").is_some() {
         // Also logs frames per second and frame time every second.
@@ -179,7 +188,8 @@ fn add_game_systems(app: &mut App) {
             draw_health,
             minimap::draw,
             hud::draw,
-            hud::draw_top_bar,
+            de_hud::update_top_bar,
+            de_hud::show_tooltip,
             exit_at,
         )
             .chain()

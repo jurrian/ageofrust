@@ -69,6 +69,47 @@ fn percent(done: Fixed, total: Fixed) -> i64 {
     }
 }
 
+/// The counts shown on the badges of the top bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TopBarCounts {
+    /// Villagers gathering wood, food, gold and stone, in the bar's order.
+    pub gatherers: [u32; 4],
+    /// Own villagers doing nothing.
+    pub idle_villagers: u32,
+}
+
+/// The gatherer and idle villager counts of `player`.
+pub fn top_bar_counts(sim: &Sim, player: PlayerId) -> TopBarCounts {
+    use oar_data::ResourceKind;
+    use oar_sim::Task;
+    let mut counts = TopBarCounts::default();
+    for unit in sim.units().iter().filter(|u| u.owner == Some(player)) {
+        if sim.type_of(unit).gatherer.is_none() {
+            continue;
+        }
+        match unit.task() {
+            Task::Idle => counts.idle_villagers += 1,
+            Task::Gather { site } => {
+                let kind = sim
+                    .unit(site)
+                    .and_then(|s| sim.type_of(s).supply)
+                    .map(|s| s.kind);
+                // The bar's order: wood, food, gold, stone.
+                let slot = match kind {
+                    Some(ResourceKind::Wood) => 0,
+                    Some(ResourceKind::Food) => 1,
+                    Some(ResourceKind::Gold) => 2,
+                    Some(ResourceKind::Stone) => 3,
+                    None => continue,
+                };
+                counts.gatherers[slot] += 1;
+            }
+            _ => {}
+        }
+    }
+    counts
+}
+
 /// What the top bar shows: each resource, the population, civilization and age.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TopBarValues {
@@ -405,107 +446,13 @@ fn panel(
     panel.id()
 }
 
-/// A value shown in the skinned top bar.
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TopBarValue {
-    /// Food, wood, gold or stone, by index.
-    Stock(usize),
-    Population,
-    CivAge,
-}
-
-/// The top bar in DE's look: the stone strip, each resource's icon before its
-/// number.
-fn skinned_top_bar(commands: &mut Commands, skin: &Skin, node: Node) {
-    let text = |value| {
-        (
-            value,
-            Text::new(""),
-            TextFont {
-                font_size: FontSize::Px(16.0),
-                ..default()
-            },
-            TextShadow::default(),
-        )
-    };
-    commands
-        .spawn((
-            TopBar,
-            HudNode,
-            DespawnOnExit(AppState::Playing),
-            RelativeCursorPosition::default(),
-            ImageNode::new(skin.top_bar.clone()).with_mode(NodeImageMode::Tiled {
-                tile_x: true,
-                tile_y: false,
-                stretch_value: 1.0,
-            }),
-            Node {
-                flex_direction: FlexDirection::Row,
-                align_items: AlignItems::Center,
-                column_gap: px(26.0),
-                height: px(40.0),
-                // No padding: the image would not fill it. Spacers instead.
-                padding: UiRect::ZERO,
-                ..node
-            },
-        ))
-        .with_children(|bar| {
-            bar.spawn(Node {
-                width: px(0.0),
-                ..default()
-            });
-            for (i, icon) in skin.resources.iter().enumerate() {
-                bar.spawn(Node {
-                    flex_direction: FlexDirection::Row,
-                    align_items: AlignItems::Center,
-                    column_gap: px(6.0),
-                    ..default()
-                })
-                .with_children(|item| {
-                    item.spawn((
-                        ImageNode::new(icon.clone()),
-                        Node {
-                            width: px(28.0),
-                            height: px(28.0),
-                            ..default()
-                        },
-                    ));
-                    item.spawn(text(TopBarValue::Stock(i)));
-                });
-            }
-            bar.spawn(text(TopBarValue::Population));
-            bar.spawn(Node {
-                flex_grow: 1.0,
-                ..default()
-            });
-            bar.spawn(text(TopBarValue::CivAge));
-            bar.spawn(Node {
-                width: px(0.0),
-                ..default()
-            });
-        });
-}
-
-/// Fills in the numbers of the skinned top bar.
-pub fn draw_top_bar(game: Res<Game>, mut values: Query<(&TopBarValue, &mut Text)>) {
-    if values.is_empty() {
-        return;
-    }
-    let v = top_bar_values(&game.sim, game.player);
-    for (value, mut text) in &mut values {
-        let new = match value {
-            TopBarValue::Stock(i) => &v.stockpile[*i],
-            TopBarValue::Population => &v.population,
-            TopBarValue::CivAge => &v.civ_age,
-        };
-        if &text.0 != new {
-            text.0.clone_from(new);
-        }
-    }
-}
-
 /// Spawns the HUD's panels.
-pub fn spawn(mut commands: Commands, skin: Option<Res<Skin>>) {
+pub fn spawn(
+    mut commands: Commands,
+    skin: Option<Res<Skin>>,
+    game: Res<Game>,
+    mut images: ResMut<Assets<Image>>,
+) {
     let skin = skin.as_deref();
     let padding = UiRect::axes(Val::Px(12.0), Val::Px(6.0));
     let top = Node {
@@ -516,8 +463,14 @@ pub fn spawn(mut commands: Commands, skin: Option<Res<Skin>>) {
         padding,
         ..default()
     };
-    match skin {
-        Some(skin) => skinned_top_bar(&mut commands, skin, top),
+    // DE's top bar needs the panels of the player's civ style.
+    let civ = &game.sim.data().civ(game.sim.civ(game.player)).name;
+    let style = skin.and_then(|skin| skin.style_art(civ, &mut images).map(|art| (skin, art)));
+    match style {
+        Some((skin, art)) => {
+            crate::de_hud::spawn_top_bar(&mut commands, skin, &art);
+            commands.insert_resource(crate::de_hud::DeStyle(art));
+        }
         None => {
             panel(&mut commands, None, TopBar, top);
         }
@@ -654,7 +607,9 @@ mod tests {
     use oar_data::GameData;
     use oar_sim::{Command, CommandPayload, Sim, UnitId};
 
-    use super::{action_buttons, actions, attack_line, selection, top_bar, top_bar_values};
+    use super::{
+        action_buttons, actions, attack_line, selection, top_bar, top_bar_counts, top_bar_values,
+    };
     use crate::input::ActionKind;
     use crate::sandbox;
 
@@ -716,6 +671,35 @@ mod tests {
 
     fn one(sim: &Sim, name: &str) -> BTreeSet<UnitId> {
         all(sim, name).into_iter().take(1).collect()
+    }
+
+    #[test]
+    fn the_top_bar_counts_gatherers_by_resource_and_idle_villagers() {
+        use oar_sim::{Command, CommandPayload};
+        let mut sim = sim();
+        let me = sandbox::LOCAL_PLAYER;
+        let start = top_bar_counts(&sim, me);
+        assert_eq!(start.gatherers, [0; 4]);
+        assert!(start.idle_villagers > 0, "villagers start idle");
+        let tree = sim
+            .units()
+            .iter()
+            .find(|u| sim.data().unit_type(u.unit_type).name == "tree")
+            .unwrap()
+            .id;
+        let villager = *one(&sim, "villager").iter().next().unwrap();
+        sim.step(&[Command {
+            tick: sim.tick(),
+            player: me,
+            payload: CommandPayload::Gather {
+                units: vec![villager],
+                target: tree,
+            },
+        }])
+        .unwrap();
+        let now = top_bar_counts(&sim, me);
+        assert_eq!(now.gatherers, [1, 0, 0, 0], "wood comes first in the bar");
+        assert_eq!(now.idle_villagers, start.idle_villagers - 1);
     }
 
     #[test]

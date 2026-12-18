@@ -60,6 +60,23 @@ pub struct ButtonArt {
 }
 
 impl ButtonArt {
+    /// A design from its four state images; `border` is the unstretched frame.
+    pub fn new(
+        normal: Handle<Image>,
+        hover: Handle<Image>,
+        active: Handle<Image>,
+        disabled: Handle<Image>,
+        border: f32,
+    ) -> ButtonArt {
+        ButtonArt {
+            normal,
+            hover,
+            active,
+            disabled,
+            border,
+        }
+    }
+
     /// The image for `state`.
     pub fn image(&self, state: ButtonState) -> Handle<Image> {
         match state {
@@ -89,14 +106,34 @@ pub struct Skin {
     pub button: ButtonArt,
     /// The grey frame of dialogs and panels, sliced like a button.
     pub panel: Handle<Image>,
-    /// The stone strip of the top bar, which repeats along it.
-    pub top_bar: Handle<Image>,
     /// Icons of food, wood, gold and stone.
     pub resources: [Handle<Image>; 4],
     /// The black frame around an icon button, in its states.
     pub icon_button: ButtonArt,
     /// The converted unit, building and technology icons.
     pub icons: std::path::PathBuf,
+    /// The panel style folder of each civ, by converted civ name.
+    pub styles: std::collections::BTreeMap<String, String>,
+    /// The folder of the civ styles' panels.
+    pub panels: std::path::PathBuf,
+    /// The idle villager button.
+    pub idle: ButtonArt,
+    /// The population icon.
+    pub population: Handle<Image>,
+}
+
+/// The panel style a civ without an entry gets.
+const DEFAULT_STYLE: &str = "WEST";
+
+/// The panels of one civ style.
+#[derive(Clone, Debug)]
+pub struct StyleArt {
+    /// The resource panel, the top left of the screen.
+    pub resource_panel: Handle<Image>,
+    /// The strip that carries the top edge on across the screen.
+    pub top_strip: Handle<Image>,
+    /// The age shield for each age, in order.
+    pub shields: [ButtonArt; 4],
 }
 
 /// Pixels of an `npanel` piece.
@@ -146,7 +183,6 @@ impl Skin {
         let mut picture = |path: std::path::PathBuf| {
             crate::sprites::load_png(&path).map(|image| images.add(image))
         };
-        let top_bar = picture(panels.join("top-bar_tile.png"))?;
         let icons = dir.join("ingame/staticons");
         let resources = [
             picture(icons.join("food.png"))?,
@@ -162,13 +198,32 @@ impl Skin {
             disabled: frame("blank_icon.png")?,
             border: 12.0,
         };
+        let icon_dir = dir.join("ingame/icons");
+        let mut icon = |file: String| {
+            crate::sprites::load_png(&icon_dir.join(file)).map(|image| images.add(image))
+        };
+        let idle = ButtonArt::new(
+            icon("idle-villager_normal.png".into())?,
+            icon("idle-villager_hover.png".into())?,
+            icon("idle-villager_active.png".into())?,
+            icon("idle-villager_disabled.png".into())?,
+            0.0,
+        );
+        let population = icon("pop.png".into())?;
+        let styles = std::fs::read_to_string(dir.join("civ_styles.ron"))
+            .ok()
+            .and_then(|text| ron::from_str(&text).ok())
+            .unwrap_or_default();
         Some(Skin {
             button,
             panel: images.add(panel),
-            top_bar,
             resources,
             icon_button,
             icons: dir.join("icons"),
+            styles,
+            panels: panels.clone(),
+            idle,
+            population,
         })
     }
 }
@@ -191,6 +246,69 @@ pub fn for_content(content: &crate::content::Content, images: &mut Assets<Image>
     match &content.origin {
         crate::content::Origin::Converted(dir) => Skin::load(&dir.join("ui"), images),
         crate::content::Origin::Sandbox(_) => None,
+    }
+}
+
+impl Skin {
+    /// The panel style of the civ named `civ`.
+    pub fn style_of(&self, civ: &str) -> &str {
+        self.styles.get(civ).map_or(DEFAULT_STYLE, String::as_str)
+    }
+
+    /// Loads the panels of the style `civ` uses.
+    pub fn style_art(&self, civ: &str, images: &mut Assets<Image>) -> Option<StyleArt> {
+        let style = self.style_of(civ).to_string();
+        let dir = self.panels.join(&style);
+        let mut load =
+            |file: &str| crate::sprites::load_png(&dir.join(file)).map(|image| images.add(image));
+        let resource_panel = load("resource-panel.png")?;
+        let top_strip = load("topbar.png")?;
+        let shield = |age: crate::de_hud::Age,
+                      load: &mut dyn FnMut(&str) -> Option<Handle<Image>>| {
+            let mut state = |s: &str| load(&crate::de_hud::shield_file(age, &style, s));
+            let normal = state("normal")?;
+            Some(ButtonArt::new(
+                normal.clone(),
+                state("hover")?,
+                state("active")?,
+                normal,
+                0.0,
+            ))
+        };
+        let [a, b, c, e] = crate::de_hud::Age::ALL;
+        Some(StyleArt {
+            resource_panel,
+            top_strip,
+            shields: [
+                shield(a, &mut load)?,
+                shield(b, &mut load)?,
+                shield(c, &mut load)?,
+                shield(e, &mut load)?,
+            ],
+        })
+    }
+}
+
+/// A button that is a plain picture in four states.
+#[derive(Component, Clone, Debug)]
+pub struct ArtButton(pub ButtonArt);
+
+/// What [`art_buttons`] reads and changes of an art button.
+type ArtButtonItem = (
+    &'static ArtButton,
+    &'static Hovered,
+    Has<Pressed>,
+    Has<InteractionDisabled>,
+    &'static mut ImageNode,
+);
+
+/// Shows each art button in the state it is in.
+pub fn art_buttons(mut buttons: Query<ArtButtonItem>) {
+    for (art, hovered, pressed, disabled, mut node) in &mut buttons {
+        let image = art.0.image(button_state(hovered.get(), pressed, disabled));
+        if node.image != image {
+            node.image = image;
+        }
     }
 }
 

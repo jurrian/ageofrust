@@ -136,6 +136,9 @@ fn run(args: Vec<String>) -> Result<(), String> {
         }
         let copied = oar_convert::ui::export(&game_path, &out.join("ui"), &mut report)?;
         println!("copied {copied} interface textures");
+        let styles =
+            ron::ser::to_string(&oar_convert::map::civ_styles(&dat)).map_err(|e| e.to_string())?;
+        std::fs::write(out.join("ui/civ_styles.ron"), styles).map_err(|e| e.to_string())?;
         let wanted = oar_convert::map::icon_sources(&dat, &strings);
         let icons =
             oar_convert::icons::export(&game_path, &out.join("ui/icons"), &wanted, &mut report)?;

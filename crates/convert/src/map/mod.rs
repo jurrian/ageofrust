@@ -123,6 +123,15 @@ fn note_class_effects(
     }
 }
 
+/// The panel style of each civilisation but Gaia, by converted civ name.
+pub fn civ_styles(dat: &Dat) -> BTreeMap<String, String> {
+    civs::civ_names(dat)
+        .into_iter()
+        .zip(dat.civs.iter().skip(1))
+        .map(|(name, civ)| (name, crate::ui::style_for(civ.icon_set).to_string()))
+        .collect()
+}
+
 /// The icons the interface needs: one for each converted unit type and
 /// technology that has one, under the name [`convert`] gives it.
 pub fn icon_sources(dat: &Dat, strings: &Strings) -> Vec<crate::icons::Wanted> {
@@ -246,9 +255,20 @@ pub mod units;
 
 #[cfg(test)]
 mod tests {
-    use super::{convert, icon_sources, map_ids, parse_palette};
+    use super::{civ_styles, convert, icon_sources, map_ids, parse_palette};
     use crate::icons::{Kind, Wanted};
     use crate::map::sample;
+
+    #[test]
+    fn every_civ_gets_a_panel_style_under_its_converted_name() {
+        let mut dat = sample::dat();
+        let names = super::civs::civ_names(&dat);
+        assert!(!names.is_empty());
+        dat.civs[1].icon_set = 3;
+        let styles = civ_styles(&dat);
+        assert_eq!(styles.len(), names.len());
+        assert_eq!(styles[&names[0]], "ASIA");
+    }
 
     #[test]
     fn icons_to_export_are_named_like_the_converted_types() {
