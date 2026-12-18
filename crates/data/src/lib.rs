@@ -144,6 +144,32 @@ pub struct UnitType {
     /// [`UnitType::builds`] resolved on load.
     #[serde(skip)]
     pub build_ids: Vec<UnitTypeId>,
+    /// Units it can hold inside; `None` for most types.
+    #[serde(default)]
+    pub garrison: Option<Garrison>,
+}
+
+/// What a building can hold: how many units, and which types.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Garrison {
+    /// Most units inside at once.
+    pub capacity: u8,
+    /// Names of the unit types that may enter.
+    pub accepts: Vec<String>,
+    /// DE's heal rate for units inside (its unit is not checked against DE;
+    /// nothing uses it yet).
+    #[serde(default)]
+    pub heal: Fixed,
+    /// [`Garrison::accepts`] resolved on load.
+    #[serde(skip)]
+    pub accepts_ids: Vec<UnitTypeId>,
+}
+
+impl Garrison {
+    /// Whether units of `unit_type` may enter.
+    pub fn takes(&self, unit_type: UnitTypeId) -> bool {
+        self.accepts_ids.contains(&unit_type)
+    }
 }
 
 fn default_armor() -> i32 {
@@ -366,7 +392,11 @@ impl GameData {
                     ));
                 }
             }
-            resolved.push((trains, builds));
+            let accepts = match &u.garrison {
+                Some(g) => ids(&g.accepts, &u.name)?,
+                None => Vec::new(),
+            };
+            resolved.push((trains, builds, accepts));
         }
         let techs = |names: &[String], owner: &str| -> Result<Vec<TechId>, DataError> {
             names
@@ -422,11 +452,14 @@ impl GameData {
             }
             civ_ids.push((bonuses, techs, units));
         }
-        for ((u, (trains, builds)), requires) in
+        for ((u, (trains, builds, accepts)), requires) in
             self.unit_types.iter_mut().zip(resolved).zip(unit_requires)
         {
             u.train_ids = trains;
             u.build_ids = builds;
+            if let Some(g) = &mut u.garrison {
+                g.accepts_ids = accepts;
+            }
             u.requires_ids = requires;
         }
         for (c, (bonuses, techs, units)) in self.civs.iter_mut().zip(civ_ids) {
@@ -721,6 +754,10 @@ impl GameData {
             let ids = |v: &[UnitTypeId]| v.iter().map(|i| i.0).collect::<Vec<u16>>();
             ids(&u.train_ids).hash_state(&mut h);
             ids(&u.build_ids).hash_state(&mut h);
+            if let Some(g) = &u.garrison {
+                (g.capacity, g.heal).hash_state(&mut h);
+                ids(&g.accepts_ids).hash_state(&mut h);
+            }
             u.requires_ids
                 .iter()
                 .map(|t| t.0)
@@ -1060,6 +1097,51 @@ mod tests {
                 GameData::from_ron(&text)
             );
         }
+    }
+
+    /// The sandbox with a garrison for its town centre, as DE's data would give.
+    fn with_garrison(accepts: &str) -> String {
+        let text = SANDBOX.replace(
+            "cost: (wood: 275, stone: 100), create_time: 150, pop_space: 5, trains: [\"villager\"], line_of_sight: 8,",
+            &format!("cost: (wood: 275, stone: 100), create_time: 150, pop_space: 5, trains: [\"villager\"], line_of_sight: 8, garrison: (capacity: 5, accepts: [{accepts}]),"),
+        );
+        assert_ne!(text, SANDBOX, "the town centre line is as expected");
+        text
+    }
+
+    #[test]
+    fn a_garrison_resolves_its_names_and_is_checked() {
+        let data =
+            GameData::from_ron(&with_garrison("\"villager\", \"militia\", \"archer\"")).unwrap();
+        let id = |n: &str| data.unit_type_id(n).unwrap();
+        let tc = data.unit_type(id("town_center"));
+        let garrison = tc
+            .garrison
+            .as_ref()
+            .expect("the sandbox town centre holds units");
+        assert_eq!(garrison.capacity, 5);
+        assert!(garrison.takes(id("villager")) && garrison.takes(id("militia")));
+        assert!(!garrison.takes(id("town_center")), "not a building");
+        assert!(data.unit_type(id("villager")).garrison.is_none());
+        // An unknown name is an error, like in the other lists.
+        assert_eq!(invalid_name(&with_garrison("\"dragon\"")), "town_center");
+    }
+
+    #[test]
+    fn checksum_covers_the_garrison() {
+        let base = GameData::from_ron(&with_garrison("\"villager\", \"militia\"")).unwrap();
+        let tc = base.unit_type_id("town_center").unwrap().0 as usize;
+        let mut roomier = base.clone();
+        roomier.unit_types[tc].garrison.as_mut().unwrap().capacity += 1;
+        assert_ne!(roomier.checksum(), base.checksum());
+        let mut narrower = base.clone();
+        narrower.unit_types[tc]
+            .garrison
+            .as_mut()
+            .unwrap()
+            .accepts_ids
+            .pop();
+        assert_ne!(narrower.checksum(), base.checksum());
     }
 
     #[test]

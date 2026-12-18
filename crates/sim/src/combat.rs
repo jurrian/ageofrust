@@ -208,6 +208,18 @@ impl Sim {
 
     /// Removes units at 0 hp and defeats players left without units.
     pub(crate) fn remove_dead(&mut self) {
+        // What was inside a building that fell comes out first.
+        let fallen: Vec<UnitId> = self
+            .units
+            .iter()
+            .filter(|u| u.hp == 0 && !u.garrisoned.is_empty())
+            .map(|u| u.id)
+            .collect();
+        for id in fallen {
+            if let Some(b) = self.index_of(id) {
+                self.eject_all(b);
+            }
+        }
         let before = self.units.len();
         self.units.retain(|u| u.hp > 0);
         if self.units.len() == before {

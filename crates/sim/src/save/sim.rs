@@ -110,6 +110,9 @@ impl Sim {
                 },
                 Task::Attack { target } => TaskSave::Attack { target: id(target) },
                 Task::Build { site } => TaskSave::Build { site: id(site) },
+                Task::Garrison { building } => TaskSave::Garrison {
+                    building: id(building),
+                },
             },
             path: u.path.iter().map(|&p| raw2(p)).collect(),
             queue: u
@@ -121,6 +124,7 @@ impl Sim {
                 })
                 .collect(),
             progress: u.progress.raw(),
+            garrisoned: u.garrisoned.iter().map(|g| self.unit_save(g)).collect(),
         }
     }
 
@@ -194,14 +198,8 @@ impl Sim {
         let known = |id: u32| id < save.next_id;
         let mut units: Vec<Unit> = Vec::with_capacity(save.units.len());
         let mut last: Option<u32> = None;
-        for u in &save.units {
-            if last.is_some_and(|l| u.id <= l) {
-                return Err(invalid(format!(
-                    "unit {} is duplicated or out of order",
-                    u.id
-                )));
-            }
-            last = Some(u.id);
+        // Restores one unit, without what is inside it.
+        let restore = |u: &UnitSave| -> Result<Unit, SaveError> {
             if !known(u.id) {
                 return Err(invalid(format!("unit {} is not below next_id", u.id)));
             }
@@ -235,6 +233,9 @@ impl Sim {
                     target: UnitId(target),
                 },
                 TaskSave::Build { site } => Task::Build { site: UnitId(site) },
+                TaskSave::Garrison { building } => Task::Garrison {
+                    building: UnitId(building),
+                },
             };
             // A referenced unit may have died since; it must only be a
             // number that was handed out.
@@ -243,6 +244,7 @@ impl Sim {
                 TaskSave::Gather { site } | TaskSave::Build { site } => known(site),
                 TaskSave::Deliver { site, dropsite } => known(site) && known(dropsite),
                 TaskSave::Attack { target } => known(target),
+                TaskSave::Garrison { building } => known(building),
             };
             if !refs_known {
                 return Err(invalid(format!(
@@ -273,7 +275,7 @@ impl Sim {
                 Some(p) => players[usize::from(p.0)].types[usize::from(unit_type.0)].hp,
                 None => data.unit_type(unit_type).hp,
             };
-            units.push(Unit {
+            Ok(Unit {
                 id: UnitId(u.id),
                 owner,
                 unit_type,
@@ -287,7 +289,30 @@ impl Sim {
                 path: u.path.iter().map(|&p| from_raw2(p)).collect(),
                 queue,
                 progress: Fixed::from_raw(u.progress),
-            });
+                garrisoned: Vec::new(),
+            })
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        for u in &save.units {
+            if last.is_some_and(|l| u.id <= l) {
+                return Err(invalid(format!(
+                    "unit {} is duplicated or out of order",
+                    u.id
+                )));
+            }
+            last = Some(u.id);
+            seen.insert(u.id);
+            let mut unit = restore(u)?;
+            for g in &u.garrisoned {
+                if !g.garrisoned.is_empty() {
+                    return Err(invalid(format!("unit {} holds units inside a unit", g.id)));
+                }
+                if !seen.insert(g.id) {
+                    return Err(invalid(format!("unit {} is duplicated", g.id)));
+                }
+                unit.garrisoned.push(restore(g)?);
+            }
+            units.push(unit);
         }
 
         let mut sim = Sim {
@@ -304,6 +329,7 @@ impl Sim {
             blocked: Vec::new(),
             fields: crate::pathfinding::FieldCache::default(),
             buckets: crate::buckets::Buckets::default(),
+            entering: Vec::new(),
         };
         sim.rebuild_blocked();
         Ok(sim)

@@ -30,6 +30,12 @@ impl Sim {
             if u.is_complete() {
                 space += u32::from(t.pop_space);
             }
+            // Units inside a building still take their room.
+            used += u
+                .garrisoned
+                .iter()
+                .map(|g| u32::from(self.type_of(g).pop_cost))
+                .sum::<u32>();
         }
         (used, space.min(MAX_POPULATION))
     }
@@ -110,7 +116,7 @@ impl Sim {
     }
 
     /// The first free, passable tile in the rings around unit `i`'s footprint.
-    fn free_tile_around(&self, i: usize) -> Option<Tile> {
+    pub(crate) fn free_tile_around(&self, i: usize) -> Option<Tile> {
         let anchor = self.units[i].pos.tile();
         let size = i32::from(self.type_of(&self.units[i]).footprint.unwrap_or(1));
         let grid = self.grid();

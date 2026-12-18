@@ -18,6 +18,7 @@
 pub mod compat;
 pub mod schema;
 mod sim;
+mod v1;
 
 use std::fmt;
 
@@ -28,7 +29,7 @@ pub use compat::{Compat, check};
 pub use schema::*;
 
 /// The save file format written by this game.
-pub const SAVE_FORMAT: u32 = 1;
+pub const SAVE_FORMAT: u32 = 2;
 /// The game version, written into every save.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -119,6 +120,9 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
     let format = peek(text)?.format;
     if format == SAVE_FORMAT {
         ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))
+    } else if format == 1 {
+        let old: v1::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
+        Ok(old.migrate())
     } else if format > SAVE_FORMAT {
         Err(SaveError::TooNew { format })
     } else {
@@ -175,6 +179,7 @@ mod tests {
             path: vec![[1, -2], [i64::MAX, 0]],
             queue,
             progress: -1,
+            garrisoned: Vec::new(),
         }
     }
 
@@ -188,6 +193,7 @@ mod tests {
                 dropsite: 5,
             },
             TaskSave::Attack { target: 6 },
+            TaskSave::Garrison { building: 7 },
             TaskSave::Build { site: 7 },
         ];
         let units = tasks
@@ -270,8 +276,10 @@ mod tests {
 
     #[test]
     fn a_newer_format_is_too_new() {
-        let text = "(format: 2, version: \"9.0.0\", name: \"x\", saved_at: 0, tick: 0)";
-        assert_eq!(from_text(text), Err(SaveError::TooNew { format: 2 }));
+        let newer = SAVE_FORMAT + 1;
+        let text =
+            format!("(format: {newer}, version: \"9.0.0\", name: \"x\", saved_at: 0, tick: 0)");
+        assert_eq!(from_text(&text), Err(SaveError::TooNew { format: newer }));
     }
 
     #[test]

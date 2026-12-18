@@ -342,6 +342,13 @@ pub fn selection_info(sim: &Sim, selected: &BTreeSet<UnitId>) -> Option<Selectio
 fn detail_lines(sim: &Sim, unit: &oar_sim::Unit, with_queue: bool) -> Vec<String> {
     let t = sim.type_of(unit);
     let mut lines = Vec::new();
+    if let Some(g) = &t.garrison {
+        lines.push(format!(
+            "Garrison: {}/{}",
+            unit.garrisoned().len(),
+            g.capacity
+        ));
+    }
     if let Some((kind, amount)) = unit.carrying {
         lines.push(format!(
             "Carrying {} {}",
@@ -556,6 +563,19 @@ pub fn action_buttons(
             affordable: affordable(cost),
             unlocked: sim.meets_requirements(player, id),
         });
+    }
+    // A building with units inside can let them out.
+    for unit in selected.iter().filter_map(|&id| sim.unit(id)) {
+        if unit.owner == Some(player) && !unit.garrisoned().is_empty() {
+            buttons.push(ActionButton {
+                kind: ActionKind::Unload(unit.id),
+                name: "unload".to_string(),
+                key: String::new(),
+                cost: String::new(),
+                affordable: true,
+                unlocked: true,
+            });
+        }
     }
     // A farm that ran dry can be filled again for its price.
     for unit in selected.iter().filter_map(|&id| sim.unit(id)) {
@@ -1318,6 +1338,44 @@ mod tests {
         let sim = Sim::new(data, &setup).unwrap();
         let farm = sim.units()[first_new].id;
         (sim, farm)
+    }
+
+    #[test]
+    fn a_building_with_units_inside_offers_unload_and_shows_how_full_it_is() {
+        use oar_sim::{Command, CommandPayload};
+        let text = include_str!("../../../assets/sandbox.ron").replace(
+            "cost: (wood: 275, stone: 100), create_time: 150, pop_space: 5, trains: [\"villager\"], line_of_sight: 8,",
+            "cost: (wood: 275, stone: 100), create_time: 150, pop_space: 5, trains: [\"villager\"], line_of_sight: 8, garrison: (capacity: 5, accepts: [\"villager\"]),",
+        );
+        let data = Arc::new(GameData::from_ron(&text).unwrap());
+        let mut sim = Sim::new(data.clone(), &sandbox::setup(&data)).unwrap();
+        let me = sandbox::LOCAL_PLAYER;
+        let centre = *one(&sim, "town_center").iter().next().unwrap();
+        let villager = *one(&sim, "villager").iter().next().unwrap();
+        let centre_set: BTreeSet<UnitId> = [centre].into();
+        assert!(
+            !action_buttons(&sim, me, &centre_set)
+                .iter()
+                .any(|b| matches!(b.kind, ActionKind::Unload(_))),
+            "nothing inside, nothing to unload"
+        );
+        assert!(selection(&sim, &centre_set).contains("Garrison: 0/5"));
+        sim.step(&[Command {
+            tick: sim.tick(),
+            player: me,
+            payload: CommandPayload::Garrison {
+                units: vec![villager],
+                building: centre,
+            },
+        }])
+        .unwrap();
+        for _ in 0..600 {
+            sim.step(&[]).unwrap();
+        }
+        assert!(sim.unit(villager).is_none(), "the villager went inside");
+        let buttons = action_buttons(&sim, me, &centre_set);
+        assert!(buttons.iter().any(|b| b.kind == ActionKind::Unload(centre)));
+        assert!(selection(&sim, &centre_set).contains("Garrison: 1/5"));
     }
 
     #[test]

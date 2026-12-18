@@ -921,6 +921,10 @@ fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>) {
 }
 
 /// Spawns views for units without one and redraws foundations once they are complete.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes its parameters as system params"
+)]
 fn sync_views(
     mut commands: Commands,
     game: Res<Game>,
@@ -930,6 +934,8 @@ fn sync_views(
     mut materials: ResMut<Assets<ColorMaterial>>,
     // Every view counts, with sprites or a plain shape.
     mut views: Query<(&mut UnitView, Option<&mut MeshMaterial2d<ColorMaterial>>)>,
+    // Units already seen, so that one coming out of a building is not new.
+    mut heard: Local<BTreeSet<UnitId>>,
 ) {
     let sim = &game.sim;
     let mut drawn = BTreeSet::new();
@@ -948,7 +954,9 @@ fn sync_views(
         let unit_type = sim.type_of(unit);
         // Start units come first; a later complete one was just trained.
         let trained = usize::try_from(unit.id.0).is_ok_and(|id| id >= game.setup.units.len());
-        if trained && unit.is_complete() && unit.owner == Some(game.player) {
+        // A unit coming out of a building was heard when it was trained.
+        let first_time = heard.insert(unit.id);
+        if trained && first_time && unit.is_complete() && unit.owner == Some(game.player) {
             let civ = audio::civ_of(sim, &game.setup, unit.owner);
             cues.push(&unit_type.name, civ, audio::Occasion::Create);
         }
@@ -1012,6 +1020,12 @@ fn draw_units(
     let alpha = (game.accumulator.as_secs_f32() / tick.as_secs_f32()).min(1.0);
     for (entity, view, mut transform, mut visibility, sprited, voice) in &mut views {
         let Some(unit) = game.sim.unit(view.0) else {
+            // A unit that went inside a building has not died: its view just
+            // goes, and a new one appears when it comes out.
+            if game.sim.garrisoned_in(view.0).is_some() {
+                commands.entity(entity).despawn();
+                continue;
+            }
             // A unit the player saw die is heard dying.
             if let Some(Voice(unit_type, owner)) = voice
                 && *visibility != Visibility::Hidden
@@ -1163,6 +1177,7 @@ fn animate_sprites(
         let target = match unit.task() {
             Task::Gather { site } | Task::Build { site } | Task::Deliver { site, .. } => Some(site),
             Task::Attack { target } => Some(target),
+            Task::Garrison { building } => Some(building),
             Task::Idle | Task::Move => None,
         };
         let working = matches!(

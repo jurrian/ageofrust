@@ -10,6 +10,7 @@ pub mod build;
 pub mod civ;
 pub mod combat;
 pub mod command;
+pub mod garrison;
 pub mod gather;
 pub mod grid;
 pub mod map;

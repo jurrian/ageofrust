@@ -36,6 +36,8 @@ struct Facts {
     map: (u16, u16),
     /// (id, owner, unit type, hp, queue length, carried raw amount)
     unit_list: &'static [UnitFacts<'static>],
+    /// Units inside buildings, `(building, unit)`.
+    inside: &'static [(u32, u32)],
 }
 
 type UnitFacts<'a> = (u32, Option<u8>, &'a str, u32, usize, Option<i64>);
@@ -44,6 +46,7 @@ type UnitFacts<'a> = (u32, Option<u8>, &'a str, u32, usize, Option<i64>);
 fn facts(n: u32) -> Facts {
     match n {
         1 => FACTS_1,
+        2 => FACTS_2,
         _ => panic!("no facts for fixture format-{n}; add a row to facts()"),
     }
 }
@@ -67,6 +70,29 @@ const FACTS_1: Facts = Facts {
         (5, None, "tree", 20, 0, None),
         (6, None, "tree", 20, 0, None),
     ],
+    inside: &[],
+};
+
+/// Format 2: the same game with one villager inside the town centre.
+const FACTS_2: Facts = Facts {
+    tick: 595,
+    units: 6,
+    stockpile0: [100, 100, 50, 100],
+    researched0: &["loom"],
+    has_path: true,
+    has_queue: true,
+    has_carry: true,
+    players: 1,
+    map: (24, 24),
+    unit_list: &[
+        (0, Some(0), "town_center", 2400, 1, None),
+        (1, Some(0), "villager", 40, 0, Some(642331)),
+        (2, Some(0), "villager", 40, 0, Some(655360)),
+        (4, None, "tree", 20, 0, None),
+        (5, None, "tree", 20, 0, None),
+        (6, None, "tree", 20, 0, None),
+    ],
+    inside: &[(0, 3)],
 };
 
 /// Parses `format-N.save.ron` with N a plain number without leading zeros.
@@ -173,12 +199,34 @@ fn every_fixture_loads_and_plays() {
             })
             .collect();
         assert_eq!(got, f.unit_list, "format-{n} unit facts");
+        let inside: Vec<(u32, u32)> = file
+            .sim
+            .units
+            .iter()
+            .flat_map(|b| b.garrisoned.iter().map(move |g| (b.id, g.id)))
+            .collect();
+        assert_eq!(inside, f.inside, "format-{n} garrisons");
 
         let mut sim = Sim::from_save(data.clone(), &file.sim).unwrap();
         for _ in 0..100 {
             sim.step(&[]).unwrap();
         }
     }
+}
+
+#[test]
+fn a_format_1_save_is_migrated_to_the_current_format() {
+    let text = std::fs::read_to_string(fixture_path(1)).unwrap();
+    let file = from_text(&text).unwrap();
+    assert_eq!(
+        file.format, SAVE_FORMAT,
+        "the migrated save is a current one"
+    );
+    assert!(
+        file.sim.units.iter().all(|u| u.garrisoned.is_empty()),
+        "nothing was ever inside a building"
+    );
+    assert_eq!(file.sim.units.len(), FACTS_1.units, "no unit was lost");
 }
 
 #[test]
@@ -251,6 +299,17 @@ fn write_fixture_for_the_current_format() {
         let mut sim = Sim::new(data.clone(), &replay.setup).unwrap();
         loop {
             if rich(&sim.to_save()) {
+                // One villager goes inside the town centre, so that the
+                // fixture holds a garrison.
+                let mut save = sim.to_save();
+                let at = save
+                    .units
+                    .iter()
+                    .position(|u| u.id == 3)
+                    .expect("villager 3");
+                let villager = save.units.remove(at);
+                save.units[0].garrisoned.push(villager);
+                let state = Sim::from_save(data.clone(), &save).unwrap().checksum();
                 let file = SaveFile {
                     format: SAVE_FORMAT,
                     version: "0.1.0".into(),
@@ -258,8 +317,8 @@ fn write_fixture_for_the_current_format() {
                     saved_at: 0,
                     tick: sim.tick(),
                     data: data.checksum(),
-                    state: sim.checksum(),
-                    sim: sim.to_save(),
+                    state,
+                    sim: save,
                     client: ClientSave {
                         player: 0,
                         ai: Vec::new(),
