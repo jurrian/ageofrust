@@ -68,12 +68,22 @@ impl Sim {
         if exhausted.is_empty() {
             return;
         }
+        // What a used-up site of gaia leaves behind, such as a tree's stump.
+        let leftovers: Vec<_> = self
+            .units
+            .iter()
+            .filter(|u| u.supply_left == Some(0) && u.owner.is_none())
+            .filter_map(|u| Some((self.type_of(u).leaves_id?, u.pos)))
+            .collect();
         let gaia_goes = self
             .units
             .iter()
             .any(|u| u.supply_left == Some(0) && u.owner.is_none());
         self.units
             .retain(|u| u.supply_left != Some(0) || u.owner.is_some());
+        for (unit_type, pos) in leftovers {
+            self.spawn(None, unit_type, pos);
+        }
         if gaia_goes {
             self.rebuild_blocked();
         }
@@ -83,6 +93,22 @@ impl Sim {
             {
                 self.retarget(i, kind);
             }
+        }
+    }
+
+    /// Counts down the lifetime of stumps, carcasses and the like, and removes
+    /// what has run out.
+    pub(crate) fn decay_units(&mut self) {
+        let mut gone = false;
+        for u in &mut self.units {
+            if let Some(left) = u.decay {
+                u.decay = Some(left.saturating_sub(1));
+                gone |= left <= 1;
+            }
+        }
+        if gone {
+            self.units.retain(|u| u.decay != Some(0));
+            self.rebuild_blocked();
         }
     }
 
@@ -99,7 +125,14 @@ impl Sim {
             .gatherer
             .as_ref()
             .expect("validated gatherer");
-        let rate = gatherer.rate(kind).expect("validated gather rate");
+        let site_type = self.type_of(&self.units[j]);
+        // Meat from a carcass comes at the hunter's rate.
+        let carcass = site_type.lifetime.is_some();
+        let rate = gatherer
+            .hunt_rate
+            .filter(|_| carcass)
+            .or_else(|| gatherer.rate(kind))
+            .expect("validated gather rate");
         let capacity =
             Fixed::from_int(i32::try_from(gatherer.capacity).expect("capacity fits i32"));
         let per_tick =
@@ -684,5 +717,143 @@ mod tests {
         sim.step(&reseed(3, sim.tick())).unwrap();
         refused(&sim, Rejection::CannotAfford);
         assert_eq!(sim.unit(UnitId(3)).unwrap().supply_left, Some(0));
+    }
+
+    // --- What a used-up resource leaves behind ---
+
+    const GOLD_MINE: UnitTypeId = UnitTypeId(4);
+    const STONE_MINE: UnitTypeId = UnitTypeId(5);
+    const BERRY_BUSH: UnitTypeId = UnitTypeId(6);
+
+    /// The sandbox with a stump (the last unit type) that trees leave and
+    /// that lasts `lifetime` seconds, and trees holding `tree_wood`.
+    fn stump_data(lifetime: &str, tree_wood: u32) -> Arc<GameData> {
+        let text = include_str!("../../../assets/sandbox.ron").replacen(
+            "    ],\n    techs: [",
+            &format!("        (name: \"stump\", default_armor: 0, hp: 1, radius: 0.1, lifetime: {lifetime}),\n    ],\n    techs: ["),
+            1,
+        );
+        let tree = "name: \"tree\", default_armor: 0, hp: 20, radius: 0.5, footprint: 1,";
+        let text = text.replace(tree, &format!("{tree} leaves: \"stump\","));
+        let mut data = GameData::from_ron(&text).unwrap();
+        data.unit_types[usize::from(TREE.0)]
+            .supply
+            .as_mut()
+            .unwrap()
+            .amount = tree_wood;
+        Arc::new(data)
+    }
+
+    fn stump_sim(data: Arc<GameData>, units: Vec<StartUnit>) -> Sim {
+        let setup = GameSetup {
+            seed: 3,
+            players: 1,
+            resources: [0; 4],
+            civs: vec![CivId(0); 1],
+            map: Map::new(16, 16, TerrainId(0)),
+            units,
+        };
+        Sim::new(data, &setup).unwrap()
+    }
+
+    fn stumps(sim: &Sim) -> Vec<&crate::unit::Unit> {
+        let stump = sim.data().unit_type_id("stump").unwrap();
+        sim.units()
+            .iter()
+            .filter(|u| u.unit_type == stump)
+            .collect()
+    }
+
+    #[test]
+    fn a_felled_tree_is_gone_and_leaves_a_stump_that_later_vanishes() {
+        // 2 seconds of life: 40 ticks.
+        let mut sim = stump_sim(stump_data("2", 10), units());
+        sim.step(&gather(&[0], 1)).unwrap();
+        let mut seen_at = None;
+        for _ in 0..600 {
+            sim.step(&[]).unwrap();
+            if seen_at.is_none() && !stumps(&sim).is_empty() {
+                seen_at = Some(sim.tick());
+                assert!(sim.unit(UnitId(1)).is_none(), "the tree is gone at once");
+                let stump = stumps(&sim)[0];
+                assert_eq!(stump.pos, c(4, 3), "where the tree stood");
+                assert_eq!(stump.owner, None);
+            }
+            if let Some(at) = seen_at
+                && stumps(&sim).is_empty()
+            {
+                let lasted = sim.tick() - at;
+                assert!((39..=41).contains(&lasted), "lasted {lasted} ticks");
+                return;
+            }
+        }
+        panic!("the stump never appeared or never vanished: {seen_at:?}");
+    }
+
+    #[test]
+    fn the_tree_next_to_it_is_untouched_and_stays_a_tree() {
+        let mut sim = stump_sim(stump_data("2", 10), units());
+        sim.step(&gather(&[0], 1)).unwrap();
+        for _ in 0..300 {
+            sim.step(&[]).unwrap();
+        }
+        let other = sim.unit(UnitId(3)).unwrap();
+        assert_eq!(other.unit_type, TREE);
+        assert_eq!(other.supply_left, Some(10));
+    }
+
+    #[test]
+    fn every_kind_of_resource_is_gone_when_it_runs_out() {
+        let mut sim = stump_sim(
+            stump_data("180", 100),
+            vec![
+                unit(Some(P0), TOWN_CENTER, 8, 2),
+                unit(None, TREE, 4, 3),
+                unit(None, GOLD_MINE, 6, 6),
+                unit(None, STONE_MINE, 8, 8),
+                unit(None, BERRY_BUSH, 10, 10),
+            ],
+        );
+        for u in &mut sim.units {
+            if u.owner.is_none() {
+                u.supply_left = Some(0);
+            }
+        }
+        sim.step(&[]).unwrap();
+        for id in 1..=4 {
+            assert!(sim.unit(UnitId(id)).is_none(), "resource {id} is gone");
+        }
+        // Only trees leave something: a stump, new and decaying.
+        assert_eq!(sim.units().len(), 2, "the town centre and one stump");
+        assert_eq!(stumps(&sim).len(), 1);
+        assert!(stumps(&sim)[0].decay.is_some());
+        // The map is walkable where they stood.
+        let width = usize::from(sim.map.width());
+        for (ne, se) in [(4, 3), (6, 6), (8, 8), (10, 10)] {
+            assert!(!sim.blocked[se * width + ne], "({ne}, {se}) is free again");
+        }
+    }
+
+    #[test]
+    fn a_decaying_stump_survives_a_save_and_vanishes_on_time() {
+        let data = stump_data("2", 10);
+        let mut sim = stump_sim(data.clone(), units());
+        sim.step(&gather(&[0], 1)).unwrap();
+        while stumps(&sim).is_empty() {
+            sim.step(&[]).unwrap();
+        }
+        for _ in 0..10 {
+            sim.step(&[]).unwrap();
+        }
+        let save = sim.to_save();
+        assert!(save.units.iter().any(|u| u.decay.is_some()));
+        let mut restored = Sim::from_save(data, &save).unwrap();
+        assert_eq!(restored.checksum(), sim.checksum());
+        for _ in 0..60 {
+            sim.step(&[]).unwrap();
+            restored.step(&[]).unwrap();
+            assert_eq!(restored.checksum(), sim.checksum());
+        }
+        assert!(stumps(&sim).is_empty() && stumps(&restored).is_empty());
     }
 }

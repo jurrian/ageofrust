@@ -2954,6 +2954,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "itoa"
+version = "1.0.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
 name = "jni"
 version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3529,7 +3535,7 @@ dependencies = [
 
 [[package]]
 name = "oar-ai"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "oar-core",
  "oar-data",
@@ -3539,7 +3545,7 @@ dependencies = [
 
 [[package]]
 name = "oar-bench"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "oar-ai",
  "oar-core",
@@ -3551,7 +3557,7 @@ dependencies = [
 
 [[package]]
 name = "oar-convert"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "lewton",
  "miniz_oxide 0.8.9",
@@ -3563,11 +3569,12 @@ dependencies = [
  "png",
  "ron",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
 name = "oar-core"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "ron",
  "serde",
@@ -3575,7 +3582,7 @@ dependencies = [
 
 [[package]]
 name = "oar-data"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "oar-core",
  "ron",
@@ -3584,11 +3591,12 @@ dependencies = [
 
 [[package]]
 name = "oar-game"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "bevy",
  "oar-ai",
  "oar-bench",
+ "oar-convert",
  "oar-core",
  "oar-data",
  "oar-maps",
@@ -3602,7 +3610,7 @@ dependencies = [
 
 [[package]]
 name = "oar-maps"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "oar-core",
  "oar-data",
@@ -3612,7 +3620,7 @@ dependencies = [
 
 [[package]]
 name = "oar-net"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "oar-core",
  "oar-data",
@@ -3627,7 +3635,7 @@ dependencies = [
 
 [[package]]
 name = "oar-sim"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "oar-core",
  "oar-data",
@@ -4702,6 +4710,19 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "serde_json"
+version = "1.0.157"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+dependencies = [
+ "itoa",
+ "memchr",
+ "serde",
+ "serde_core",
+ "zmij",
 ]
 
 [[package]]
@@ -6186,3 +6207,9 @@ name = "zlib-rs"
 version = "0.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e4ed0bf7436019eef56a2c8f4a7a7b420b63852ef94040b93a82877682feb14"
+
+[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"

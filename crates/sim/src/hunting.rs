@@ -1,0 +1,253 @@
+//! Tests of hunting: prey that flees, a boar that fights back, carcasses that
+//! hold the food and decay, and the hunter's meat rate.
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use oar_core::Tile;
+    use oar_data::{CivId, GameData, TerrainId, UnitTypeId};
+
+    use crate::command::{Command, CommandPayload, PlayerId, Rejection};
+    use crate::map::Map;
+    use crate::sim::{GameSetup, Sim, StartUnit};
+    use crate::unit::{Task, UnitId};
+
+    const VILLAGER: UnitTypeId = UnitTypeId(0);
+    const MILITIA: UnitTypeId = UnitTypeId(1);
+    const P0: PlayerId = PlayerId(0);
+
+    /// The sandbox with a deer, a boar and their carcasses (appended, so the
+    /// ids of the others stay), and a villager that hunts and carries 100.
+    fn data(carcass_lifetime: &str) -> Arc<GameData> {
+        let animals = format!(
+            "        (name: \"deer\", default_armor: 0, hp: 5, speed: 0.737, radius: 0.3, line_of_sight: 2,
+            armor: [(class: \"melee\", amount: 0), (class: \"pierce\", amount: 0)],
+            animal: Flees, carcass_food: 100, leaves: \"deer_carcass\"),
+        (name: \"boar\", default_armor: 0, hp: 75, speed: 0.8, radius: 0.5, line_of_sight: 4,
+            armor: [(class: \"melee\", amount: 0), (class: \"pierce\", amount: 0)],
+            attack: (hits: [(class: \"melee\", amount: 7)], range: 0, reload: 2),
+            animal: FightsBack, leaves: \"boar_carcass\"),
+        (name: \"deer_carcass\", default_armor: 0, hp: 1, radius: 0.3,
+            supply: (kind: Food, amount: 140), lifetime: {carcass_lifetime}),
+        (name: \"boar_carcass\", default_armor: 0, hp: 1, radius: 0.5,
+            supply: (kind: Food, amount: 340), lifetime: {carcass_lifetime}),
+    ],\n    techs: ["
+        );
+        let text = include_str!("../../../assets/sandbox.ron")
+            .replacen("    ],\n    techs: [", &animals, 1)
+            .replacen(
+                "capacity: 10,",
+                "capacity: 100, hunt: (hits: [(class: \"melee\", amount: 3)], ranged: true, range: 3, reload: 2), hunt_rate: 0.41,",
+                1,
+            );
+        Arc::new(GameData::from_ron(&text).unwrap())
+    }
+
+    fn id(data: &GameData, name: &str) -> UnitTypeId {
+        data.unit_type_id(name).unwrap()
+    }
+
+    fn sim_of(data: &Arc<GameData>, units: &[(Option<PlayerId>, UnitTypeId, i32, i32)]) -> Sim {
+        let setup = GameSetup {
+            seed: 5,
+            players: 1,
+            resources: [0; 4],
+            civs: vec![CivId(0)],
+            map: Map::new(30, 30, TerrainId(0)),
+            units: units
+                .iter()
+                .map(|&(owner, unit_type, ne, se)| StartUnit {
+                    owner,
+                    unit_type,
+                    pos: Tile::new(ne, se).center(),
+                })
+                .collect(),
+        };
+        Sim::new(data.clone(), &setup).unwrap()
+    }
+
+    fn gather(units: &[u32], target: u32) -> Vec<Command> {
+        vec![Command {
+            tick: 0,
+            player: P0,
+            payload: CommandPayload::Gather {
+                units: units.iter().map(|&u| UnitId(u)).collect(),
+                target: UnitId(target),
+            },
+        }]
+    }
+
+    fn of_type<'a>(sim: &'a Sim, name: &str) -> Vec<&'a crate::unit::Unit> {
+        let t = id(sim.data(), name);
+        sim.units().iter().filter(|u| u.unit_type == t).collect()
+    }
+
+    fn run(sim: &mut Sim, ticks: u32) {
+        for _ in 0..ticks {
+            sim.step(&[]).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_hunter_shoots_a_deer_from_range_the_deer_runs_and_a_carcass_is_left() {
+        let data = data("300");
+        let deer = id(&data, "deer");
+        let mut sim = sim_of(&data, &[(Some(P0), VILLAGER, 5, 5), (None, deer, 10, 5)]);
+        sim.step(&gather(&[0], 1)).unwrap();
+        let (mut hit_at, mut moved_after_hit) = (None, false);
+        for _ in 0..600 {
+            sim.step(&[]).unwrap();
+            let Some(d) = sim.unit(UnitId(1)) else { break };
+            if hit_at.is_none() && d.hp < 5 {
+                hit_at = Some(sim.unit(UnitId(0)).unwrap().pos);
+                let gap = (d.pos - hit_at.unwrap()).length();
+                assert!(
+                    gap > oar_core::Fixed::from_int(2),
+                    "shot from range: {gap:?}"
+                );
+                assert_eq!(d.hp, 2, "3 damage against no armour");
+            }
+            if hit_at.is_some() && matches!(d.task, Task::Move) {
+                moved_after_hit = true;
+            }
+        }
+        assert!(hit_at.is_some(), "the deer was hit");
+        assert!(moved_after_hit, "the hit deer ran");
+        assert!(sim.unit(UnitId(1)).is_none(), "the deer is dead");
+        let carcasses = of_type(&sim, "deer_carcass");
+        assert_eq!(carcasses.len(), 1);
+        assert_eq!(
+            carcasses[0].supply_left,
+            Some(100),
+            "the deer's own food, not the carcass type's 140"
+        );
+        assert_eq!(carcasses[0].owner, None);
+        let villager = sim.unit(UnitId(0)).unwrap();
+        assert_eq!(
+            villager.task,
+            Task::Gather {
+                site: carcasses[0].id
+            },
+            "the hunter goes on to the meat"
+        );
+    }
+
+    #[test]
+    fn meat_comes_at_the_hunters_rate_and_the_carcass_holds_the_food() {
+        let data = data("300");
+        let carcass = id(&data, "deer_carcass");
+        let mut sim = sim_of(&data, &[(Some(P0), VILLAGER, 5, 5), (None, carcass, 6, 5)]);
+        assert_eq!(sim.unit(UnitId(1)).unwrap().supply_left, Some(140));
+        sim.step(&gather(&[0], 1)).unwrap();
+        run(&mut sim, 60); // arrives
+        let carried = |sim: &Sim| {
+            sim.unit(UnitId(0))
+                .unwrap()
+                .carrying
+                .map_or(0, |c| c.1.raw())
+        };
+        let before = carried(&sim);
+        run(&mut sim, 100); // 5 seconds
+        let gained = carried(&sim) - before;
+        // 0.41 a second for 5 seconds; the forager's 0.31 would give 1.55.
+        let expected = oar_core::Fixed::from_ratio(205, 100).raw();
+        assert!(
+            (gained - expected).abs() < 3000,
+            "gained {gained}, expected {expected}"
+        );
+    }
+
+    #[test]
+    fn a_boar_fights_back_against_its_hunter() {
+        let data = data("300");
+        let boar = id(&data, "boar");
+        let mut sim = sim_of(&data, &[(Some(P0), VILLAGER, 5, 5), (None, boar, 9, 5)]);
+        sim.step(&gather(&[0], 1)).unwrap();
+        for _ in 0..400 {
+            sim.step(&[]).unwrap();
+            if sim.unit(UnitId(1)).is_some_and(|b| b.hp < 75) {
+                break;
+            }
+        }
+        let b = sim.unit(UnitId(1)).unwrap();
+        assert_eq!(b.task, Task::Attack { target: UnitId(0) });
+        run(&mut sim, 400);
+        assert!(
+            sim.unit(UnitId(0)).is_none_or(|v| v.hp < 25),
+            "the boar hurt the villager"
+        );
+    }
+
+    #[test]
+    fn soldiers_kill_prey_but_do_not_gather_it_and_others_cannot_hunt() {
+        let data = data("300");
+        let deer = id(&data, "deer");
+        let mut sim = sim_of(
+            &data,
+            &[
+                (Some(P0), MILITIA, 5, 5),
+                (None, deer, 6, 5),
+                (Some(P0), VILLAGER, 20, 20),
+            ],
+        );
+        // A militia cannot be sent to gather from a live deer: it has no hunt.
+        sim.step(&gather(&[0], 1)).unwrap();
+        assert!(
+            sim.rejections()
+                .iter()
+                .any(|r| r.reason == Rejection::CannotGather(UnitId(0)))
+        );
+        // It can attack it, and then does not gather what it killed.
+        let attack = vec![Command {
+            tick: sim.tick(),
+            player: P0,
+            payload: CommandPayload::Attack {
+                units: vec![UnitId(0)],
+                target: UnitId(1),
+            },
+        }];
+        sim.step(&attack).unwrap();
+        run(&mut sim, 400);
+        assert!(sim.unit(UnitId(1)).is_none(), "the deer is dead");
+        assert_eq!(of_type(&sim, "deer_carcass").len(), 1);
+        assert_eq!(sim.unit(UnitId(0)).unwrap().task, Task::Idle);
+    }
+
+    #[test]
+    fn a_carcass_nobody_eats_rots_away() {
+        let data = data("2");
+        let carcass = id(&data, "deer_carcass");
+        let mut sim = sim_of(
+            &data,
+            &[(Some(P0), VILLAGER, 5, 5), (None, carcass, 12, 12)],
+        );
+        run(&mut sim, 39);
+        assert_eq!(of_type(&sim, "deer_carcass").len(), 1);
+        run(&mut sim, 3);
+        assert!(
+            of_type(&sim, "deer_carcass").is_empty(),
+            "rotted after 2 seconds"
+        );
+    }
+
+    #[test]
+    fn a_hunt_in_progress_survives_a_save() {
+        let data = data("300");
+        let deer = id(&data, "deer");
+        let mut sim = sim_of(&data, &[(Some(P0), VILLAGER, 5, 5), (None, deer, 10, 5)]);
+        sim.step(&gather(&[0], 1)).unwrap();
+        // Until the deer has been hit and runs.
+        while sim.unit(UnitId(1)).is_none_or(|d| d.hp == 5) {
+            sim.step(&[]).unwrap();
+        }
+        run(&mut sim, 5);
+        let mut restored = Sim::from_save(data, &sim.to_save()).unwrap();
+        assert_eq!(restored.checksum(), sim.checksum());
+        for _ in 0..300 {
+            sim.step(&[]).unwrap();
+            restored.step(&[]).unwrap();
+            assert_eq!(restored.checksum(), sim.checksum());
+        }
+    }
+}

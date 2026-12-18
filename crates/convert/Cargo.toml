@@ -11,6 +11,7 @@ oar-maps.workspace = true
 oar-core.workspace = true
 oar-data.workspace = true
 ron.workspace = true
+serde_json = "1"
 serde.workspace = true
 
 [dev-dependencies]

@@ -7,15 +7,18 @@
 //! tick; a player left without units is defeated.
 
 use oar_core::{Fixed, Phys2};
-use oar_data::{Attack, GameData, MELEE, PIERCE, UnitType};
+use oar_data::{Animal, Attack, GameData, MELEE, PIERCE, UnitType};
 
 use crate::command::{PlayerId, Rejected, Rejection, TICKS_PER_SECOND};
 use crate::pathfinding::find_path;
 use crate::sim::Sim;
 use crate::unit::{Task, UnitId};
 
+/// How far, in tiles, a hit animal runs (a stand-in: see [`Sim::react`]).
+const FLEE_TILES: i32 = 8;
+
 /// Whole ticks in `seconds`, rounded up.
-fn ticks(seconds: Fixed) -> u32 {
+pub(crate) fn ticks(seconds: Fixed) -> u32 {
     let ticks = seconds * Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
     let whole = (ticks.raw() + (1 << Fixed::FRAC_BITS) - 1) >> Fixed::FRAC_BITS;
     u32::try_from(whole).expect("fits u32 ticks")
@@ -61,7 +64,12 @@ impl Sim {
             });
             return;
         };
-        if t.owner.is_none_or(|o| o == player) {
+        // Gaia's animals can be attacked; nothing else of gaia's, nor one's own.
+        let fair = match t.owner {
+            None => self.type_of(t).animal.is_some(),
+            Some(o) => o != player,
+        };
+        if !fair {
             self.rejections.push(Rejected {
                 player,
                 reason: Rejection::CannotAttack(target),
@@ -90,11 +98,7 @@ impl Sim {
             self.idle(i);
             return;
         };
-        let attack = self
-            .type_of(&self.units[i])
-            .attack
-            .as_ref()
-            .expect("attackers have an attack");
+        let attack = self.attack_against(i, j);
         let (range, reload, swing) = (attack.range, ticks(attack.reload), ticks(attack.swing));
         if self.gap(i, j) <= range + contact() {
             self.units[i].path.clear();
@@ -179,18 +183,96 @@ impl Sim {
         nearest.map(|(_, id)| id)
     }
 
+    /// Whether `attacker` shoots at `target` rather than strikes it, for the
+    /// arrow the game draws; false if either is gone.
+    pub fn shoots(&self, attacker: UnitId, target: UnitId) -> bool {
+        match (self.index_of(attacker), self.index_of(target)) {
+            (Some(i), Some(j)) => {
+                let t = self.type_of(&self.units[i]);
+                let hunting = self.type_of(&self.units[j]).animal.is_some()
+                    && t.gatherer.as_ref().is_some_and(|g| g.hunt.is_some());
+                t.gatherer
+                    .as_ref()
+                    .and_then(|g| g.hunt.as_ref())
+                    .filter(|_| hunting)
+                    .or(t.attack.as_ref())
+                    .is_some_and(|a| a.ranged)
+            }
+            _ => false,
+        }
+    }
+
+    /// The attack unit `i` uses against unit `j`: a hunter's against an animal.
+    fn attack_against(&self, i: usize, j: usize) -> &Attack {
+        let t = self.type_of(&self.units[i]);
+        if self.type_of(&self.units[j]).animal.is_some()
+            && let Some(hunt) = t.gatherer.as_ref().and_then(|g| g.hunt.as_ref())
+        {
+            return hunt;
+        }
+        t.attack.as_ref().expect("attackers have an attack")
+    }
+
     /// Unit `i` hits unit `j` and starts reloading.
     fn hit(&mut self, i: usize, j: usize) {
         let data = self.data();
-        let attack = self
-            .type_of(&self.units[i])
-            .attack
-            .as_ref()
-            .expect("attackers have an attack");
+        let attack = self.attack_against(i, j);
         let reload = ticks(attack.reload);
         let damage = damage(data, attack, self.type_of(&self.units[j]));
         self.units[j].hp = self.units[j].hp.saturating_sub(damage);
         self.units[i].cooldown = reload;
+        if self.units[j].hp > 0 {
+            self.react(i, j);
+        }
+    }
+
+    /// What an animal does when unit `from` has hit it. How far and how long
+    /// DE's prey runs, and whether a boar ever gives up, are not in DE's data
+    /// and have not been measured on DE: these are stand-ins.
+    fn react(&mut self, from: usize, animal: usize) {
+        match self.type_of(&self.units[animal]).animal {
+            Some(Animal::Flees) => self.flee(animal, from),
+            Some(Animal::FightsBack) => {
+                let attacker = self.units[from].id;
+                self.units[animal].task = Task::Attack { target: attacker };
+                self.units[animal].path.clear();
+            }
+            None => {}
+        }
+    }
+
+    /// Unit `i` runs from unit `from`: up to [`FLEE_TILES`] tiles straight
+    /// away from it, or less where it cannot go that far.
+    fn flee(&mut self, i: usize, from: usize) {
+        let pos = self.units[i].pos;
+        let away = pos - self.units[from].pos;
+        let sign = |v: Fixed| match v.cmp(&Fixed::ZERO) {
+            std::cmp::Ordering::Less => -1,
+            std::cmp::Ordering::Equal => 0,
+            std::cmp::Ordering::Greater => 1,
+        };
+        let (dn, ds) = match (sign(away.ne), sign(away.se)) {
+            (0, 0) => (1, 0),
+            both => both,
+        };
+        let (width, height) = (
+            i32::from(self.map.width()) - 2,
+            i32::from(self.map.height()) - 2,
+        );
+        let here = pos.tile();
+        for distance in [FLEE_TILES, FLEE_TILES / 2, 2] {
+            let to = oar_core::Tile::new(
+                (here.ne + dn * distance).clamp(1, width),
+                (here.se + ds * distance).clamp(1, height),
+            );
+            if let Some(path) = find_path(&self.grid(), pos, to.center())
+                && !path.is_empty()
+            {
+                self.units[i].task = Task::Move;
+                self.units[i].path = path;
+                return;
+            }
+        }
     }
 
     /// Gap between unit `i`'s edge and unit `j`'s edge or footprint, in tiles.
@@ -217,6 +299,14 @@ impl Sim {
         self.units[i].path.clear();
     }
 
+    /// Whether unit `i` can hunt.
+    fn hunts(&self, i: usize) -> bool {
+        self.type_of(&self.units[i])
+            .gatherer
+            .as_ref()
+            .is_some_and(|g| g.hunt.is_some())
+    }
+
     /// Removes units at 0 hp and defeats players left without units.
     pub(crate) fn remove_dead(&mut self) {
         // What was inside a building that fell comes out first.
@@ -231,17 +321,39 @@ impl Sim {
                 self.eject_all(b);
             }
         }
+        // A dead animal leaves its carcass where it fell.
+        let carcasses: Vec<(UnitId, oar_data::UnitTypeId, Phys2, Option<u32>)> = self
+            .units
+            .iter()
+            .filter(|u| u.hp == 0)
+            .filter_map(|u| {
+                let t = self.type_of(u);
+                Some((u.id, t.leaves_id?, u.pos, t.carcass_food))
+            })
+            .collect();
         let before = self.units.len();
         self.units.retain(|u| u.hp > 0);
         if self.units.len() == before {
             return;
+        }
+        let mut left = std::collections::BTreeMap::new();
+        for (animal, carcass_type, pos, food) in carcasses {
+            let k = self.spawn(None, carcass_type, pos);
+            if food.is_some() {
+                self.units[k].supply_left = food;
+            }
+            left.insert(animal, self.units[k].id);
         }
         self.rebuild_blocked();
         for i in 0..self.units.len() {
             if let Task::Attack { target } = self.units[i].task
                 && self.index_of(target).is_none()
             {
-                self.idle(i);
+                // A hunter goes on to gather what it killed.
+                match left.get(&target) {
+                    Some(&carcass) if self.hunts(i) => self.start_gather(i, carcass),
+                    _ => self.idle(i),
+                }
             }
         }
         for p in 0..self.defeated.len() {

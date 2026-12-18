@@ -5,6 +5,8 @@
 
 #![deny(clippy::float_arithmetic)]
 
+pub mod hotkeys;
+
 use std::fmt;
 
 mod civ;
@@ -147,6 +149,34 @@ pub struct UnitType {
     /// Units it can hold inside; `None` for most types.
     #[serde(default)]
     pub garrison: Option<Garrison>,
+    /// Name of the unit type that takes its place where it stands when it is
+    /// used up, such as the stump of a felled tree.
+    #[serde(default)]
+    pub leaves: Option<String>,
+    /// [`UnitType::leaves`] resolved on load.
+    #[serde(skip)]
+    pub leaves_id: Option<UnitTypeId>,
+    /// How a huntable animal reacts when it is hit; `None` for everything else.
+    /// A killed animal leaves its carcass ([`UnitType::leaves`]), which holds
+    /// the food.
+    #[serde(default)]
+    pub animal: Option<Animal>,
+    /// Food its carcass holds; animals that share a carcass type differ in it.
+    #[serde(default)]
+    pub carcass_food: Option<u32>,
+    /// Seconds it lasts before it vanishes by itself, such as a stump or a
+    /// carcass; `None` for units that stay.
+    #[serde(default)]
+    pub lifetime: Option<Fixed>,
+}
+
+/// How a huntable animal reacts when it is hit.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Animal {
+    /// It runs away, like deer.
+    Flees,
+    /// It fights back, like a boar.
+    FightsBack,
 }
 
 /// What a building can hold: how many units, and which types.
@@ -281,6 +311,14 @@ pub struct Gatherer {
     pub capacity: u32,
     /// Gather rates; kinds without a rate cannot be gathered.
     pub rates: Vec<GatherRate>,
+    /// How it hunts: the attack of DE's hunter villager. Without it, it cannot
+    /// hunt.
+    #[serde(default)]
+    pub hunt: Option<Attack>,
+    /// Food per second from a carcass; for other food, the rate of
+    /// [`Gatherer::rates`] applies.
+    #[serde(default)]
+    pub hunt_rate: Option<Fixed>,
 }
 
 impl Gatherer {
@@ -401,7 +439,17 @@ impl GameData {
                 Some(g) => ids(&g.accepts, &u.name)?,
                 None => Vec::new(),
             };
-            resolved.push((trains, builds, accepts));
+            let leaves = match &u.leaves {
+                Some(name) => Some(
+                    self.unit_type_id(name)
+                        .ok_or_else(|| invalid(&u.name, format!("unknown unit type {name:?}")))?,
+                ),
+                None => None,
+            };
+            if u.lifetime.is_some_and(|l| l <= Fixed::ZERO) {
+                return Err(invalid(&u.name, "lifetime must be positive".to_string()));
+            }
+            resolved.push((trains, builds, accepts, leaves));
         }
         let techs = |names: &[String], owner: &str| -> Result<Vec<TechId>, DataError> {
             names
@@ -457,11 +505,12 @@ impl GameData {
             }
             civ_ids.push((bonuses, techs, units));
         }
-        for ((u, (trains, builds, accepts)), requires) in
+        for ((u, (trains, builds, accepts, leaves)), requires) in
             self.unit_types.iter_mut().zip(resolved).zip(unit_requires)
         {
             u.train_ids = trains;
             u.build_ids = builds;
+            u.leaves_id = leaves;
             if let Some(g) = &mut u.garrison {
                 g.accepts_ids = accepts;
             }
@@ -513,6 +562,9 @@ impl GameData {
         let pierce = self.armor_class_by_number(PIERCE);
         for u in &mut self.unit_types {
             if let Some(a) = &mut u.attack {
+                resolve_hits(&mut a.hits, &u.name)?;
+            }
+            if let Some(a) = u.gatherer.as_mut().and_then(|g| g.hunt.as_mut()) {
                 resolve_hits(&mut a.hits, &u.name)?;
             }
             resolve_hits(&mut u.armor, &u.name)?;
@@ -609,7 +661,11 @@ impl GameData {
             if !unique(u.dropsite.iter().copied()) {
                 return Err(invalid(&u.name, "dropsite repeats a resource kind"));
             }
-            if let Some(a) = &u.attack {
+            for a in u
+                .attack
+                .iter()
+                .chain(u.gatherer.as_ref().and_then(|g| g.hunt.as_ref()))
+            {
                 if !a.hits.iter().any(|h| h.amount > 0) {
                     return Err(invalid(&u.name, "attack needs a positive amount"));
                 }
@@ -735,6 +791,21 @@ impl GameData {
                         (r.kind.index() as u8).hash_state(&mut h);
                         r.rate.hash_state(&mut h);
                     }
+                    // Nothing is added without hunting, so older data hashes as before.
+                    if g.hunt.is_some() || g.hunt_rate.is_some() {
+                        match &g.hunt {
+                            None => 0u8.hash_state(&mut h),
+                            Some(a) => {
+                                1u8.hash_state(&mut h);
+                                hash_hits(&a.hits, &mut h);
+                                a.ranged.hash_state(&mut h);
+                                a.range.hash_state(&mut h);
+                                a.reload.hash_state(&mut h);
+                                a.swing.hash_state(&mut h);
+                            }
+                        }
+                        g.hunt_rate.hash_state(&mut h);
+                    }
                 }
             }
             let dropsite: Vec<u8> = u.dropsite.iter().map(|k| k.index() as u8).collect();
@@ -748,6 +819,9 @@ impl GameData {
                     a.ranged.hash_state(&mut h);
                     a.range.hash_state(&mut h);
                     a.reload.hash_state(&mut h);
+                    if a.swing != Fixed::ZERO {
+                        a.swing.hash_state(&mut h);
+                    }
                 }
             }
             hash_hits(&u.armor, &mut h);
@@ -768,6 +842,14 @@ impl GameData {
                 .map(|t| t.0)
                 .collect::<Vec<u16>>()
                 .hash_state(&mut h);
+            // Nothing is added for the usual unit, so older data hashes as before.
+            if u.leaves_id.is_some() || u.lifetime.is_some() {
+                (u.leaves_id.map(|t| t.0), u.lifetime).hash_state(&mut h);
+            }
+            if let Some(a) = u.animal {
+                (0xA41Eu16, a as u8).hash_state(&mut h);
+                u.carcass_food.hash_state(&mut h);
+            }
         }
         (self.civs.len() as u64).hash_state(&mut h);
         for c in &self.civs {
@@ -895,7 +977,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 3;
+pub const DATA_FORMAT: u32 = 6;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {
@@ -1210,6 +1292,37 @@ mod tests {
             Err(DataError::Invalid { name, .. }) => name,
             other => panic!("expected Invalid, got {other:?}"),
         }
+    }
+
+    /// The sandbox with a stump that lasts `lifetime` seconds, left by trees.
+    fn with_stump(lifetime: &str, leaves: &str) -> String {
+        let text = SANDBOX.replacen(
+            "    ],\n    techs: [",
+            &format!(
+                "        (name: \"stump\", default_armor: 0, hp: 1, radius: 0.1, lifetime: {lifetime}),\n    ],\n    techs: ["
+            ),
+            1,
+        );
+        let tree = "name: \"tree\", default_armor: 0, hp: 20, radius: 0.5, footprint: 1,";
+        assert!(text.contains(tree));
+        text.replace(tree, &format!("{tree} leaves: \"{leaves}\","))
+    }
+
+    #[test]
+    fn what_a_unit_leaves_resolves_and_is_checked() {
+        let data = GameData::from_ron(&with_stump("180", "stump")).unwrap();
+        let stump = data.unit_type_id("stump").unwrap();
+        let tree = data.unit_type(data.unit_type_id("tree").unwrap());
+        assert_eq!(tree.leaves_id, Some(stump));
+        assert_eq!(data.unit_type(stump).lifetime, Some(Fixed::from_int(180)));
+        assert_eq!(invalid_name(&with_stump("180", "dragon")), "tree");
+        assert_eq!(invalid_name(&with_stump("0", "stump")), "stump");
+        let plain = GameData::from_ron(SANDBOX).unwrap();
+        assert_ne!(data.checksum(), plain.checksum(), "covered by the checksum");
+        let mut longer = data.clone();
+        let i = usize::from(stump.0);
+        longer.unit_types[i].lifetime = Some(Fixed::from_int(181));
+        assert_ne!(data.checksum(), longer.checksum());
     }
 
     #[test]

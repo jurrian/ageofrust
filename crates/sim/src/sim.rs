@@ -469,11 +469,22 @@ impl Sim {
                     .supply
                     .map(|s| s.kind)
                     .filter(|_| allowed);
+                let live_animal = allowed
+                    && self
+                        .type_of(self.unit(*target).expect("checked above"))
+                        .animal
+                        .is_some();
                 for &id in units {
                     let Some(i) = self.owned(player, id) else {
                         continue;
                     };
                     let gatherer = self.type_of(&self.units[i]).gatherer.as_ref();
+                    // Hunting: the hunter attacks the animal, then gathers its carcass.
+                    if live_animal && gatherer.is_some_and(|g| g.hunt.is_some()) {
+                        self.units[i].task = Task::Attack { target: *target };
+                        self.units[i].path.clear();
+                        continue;
+                    }
                     if kind.and_then(|k| gatherer?.rate(k)).is_none() {
                         self.rejections.push(Rejected {
                             player,
@@ -528,6 +539,7 @@ impl Sim {
         }
         self.enter_buildings();
         self.remove_exhausted_sites();
+        self.decay_units();
         self.remove_dead();
     }
 

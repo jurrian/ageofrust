@@ -137,6 +137,34 @@ pub fn civ_styles(dat: &Dat) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// The converted names that DE's hotkey entries stand for, by string number:
+/// a unit's creation string plus 10000, a technology's name string plus 11000.
+pub fn hotkey_targets(dat: &Dat, strings: &Strings) -> BTreeMap<u32, Vec<String>> {
+    let mut report = Report::default();
+    // The same naming order as `convert`: units, then technologies.
+    let mut names = Names::new(strings);
+    let mut units = units::convert_units(dat, &mut names, &mut report);
+    let techs = techs::convert_techs(dat, &mut names, &mut units, &mut report);
+    let mut out: BTreeMap<u32, Vec<String>> = BTreeMap::new();
+    for (&id, name) in &units.names {
+        if let Some(unit) = dat.civs.iter().find_map(|c| c.units.get(id)?.as_ref()) {
+            let creation = unit.object.head.language_dll_creation;
+            if creation > 0 {
+                out.entry(creation + 10_000).or_default().push(name.clone());
+            }
+        }
+    }
+    for (&id, name) in &techs.names {
+        if let Some(tech) = dat.techs.get(id) {
+            let dll = tech.head.language_dll_name;
+            if dll > 0 {
+                out.entry(dll + 11_000).or_default().push(name.clone());
+            }
+        }
+    }
+    out
+}
+
 /// The icons the interface needs: one for each converted unit type and
 /// technology that has one, under the name [`convert`] gives it.
 pub fn icon_sources(dat: &Dat, strings: &Strings) -> Vec<crate::icons::Wanted> {
@@ -260,9 +288,39 @@ pub mod units;
 
 #[cfg(test)]
 mod tests {
-    use super::{civ_styles, convert, icon_sources, map_ids, parse_palette};
+    use super::{civ_styles, convert, hotkey_targets, icon_sources, map_ids, parse_palette};
     use crate::icons::{Kind, Wanted};
     use crate::map::sample;
+
+    #[test]
+    fn hotkey_strings_stand_for_units_and_techs_by_their_converted_names() {
+        let mut dat = sample::dat();
+        for civ in &mut dat.civs {
+            if let Some(u) = civ.units[sample::VILLAGER].as_mut() {
+                u.object.head.language_dll_creation = 6121;
+            }
+            if let Some(u) = civ.units[sample::TOWN_CENTER].as_mut() {
+                u.object.head.language_dll_creation = 6164;
+            }
+        }
+        for tech in &mut dat.techs {
+            tech.head.language_dll_name = 0;
+        }
+        dat.techs[sample::LOOM as usize].head.language_dll_name = 7022;
+        let targets = hotkey_targets(&dat, &sample::strings());
+        assert_eq!(
+            targets[&16121],
+            vec!["villager".to_string()],
+            "creation + 10000"
+        );
+        assert_eq!(targets[&16164], vec!["town_center".to_string()]);
+        assert_eq!(
+            targets[&18022],
+            vec!["loom".to_string()],
+            "name string + 11000"
+        );
+        assert!(!targets.contains_key(&10_000), "no string, no entry");
+    }
 
     #[test]
     fn every_civ_gets_a_panel_style_under_its_converted_name() {

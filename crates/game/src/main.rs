@@ -1,6 +1,7 @@
 //! The game client: draws the simulation with Bevy and turns input into commands.
 
 mod action_ui;
+mod arrows;
 mod audio;
 mod bench;
 mod content;
@@ -131,7 +132,16 @@ fn main() -> AppExit {
         .insert_resource(settings::SettingsFile(
             settings_file.filter(|_| !options.mute),
         ));
-    let content = content::load(&options.content);
+    // The default data folder is made current first: converted again from
+    // the game install when it is old, or the sandbox with a warning when
+    // there is no install to convert.
+    let outdated = (options.content == net::Content::Default)
+        .then(content::prepare_default)
+        .flatten();
+    let content = match outdated {
+        Some(warning) => content::sandbox(Some(warning)),
+        None => content::load(&options.content),
+    };
     match content.notice() {
         Some(notice) => {
             info!("{notice}");
@@ -211,6 +221,7 @@ fn add_game_systems(app: &mut App) {
             update_fog,
             draw_fog,
             sync_views,
+            (arrows::shoot, arrows::fly).chain(),
             draw_units,
             animate_sprites,
             animate_corpses,
@@ -385,6 +396,7 @@ fn start_game(
         inspected: None,
         placing: None,
         action_page: 0,
+        build_menu: None,
         focus: None,
         feedback: None,
         menu_open: false,
@@ -592,6 +604,8 @@ pub struct Game {
     pub placing: Option<UnitTypeId>,
     /// Which page of the action buttons is shown, when there are several.
     pub action_page: usize,
+    /// The builder's menu of buildings that is open, if any.
+    pub build_menu: Option<input::BuildMenu>,
     /// A unit the camera should move to, once.
     pub focus: Option<UnitId>,
     /// The latest refusal of a local order, and the real time it is still shown.
@@ -1633,6 +1647,21 @@ mod tests {
             !app.world().resource::<Game>().menu_open,
             "Esc closes it again"
         );
+    }
+
+    #[test]
+    fn escape_closes_a_build_menu_before_opening_the_menu() {
+        let mut app = playing(Mode::Offline);
+        app.world_mut().resource_mut::<Game>().build_menu = Some(crate::input::BuildMenu::Military);
+        tap(&mut app, KeyCode::Escape);
+        assert!(
+            !app.world().resource::<Game>().menu_open,
+            "with a build menu open, Esc is for the build menu"
+        );
+        // The hotkey system, which is not in this app, closes the build menu.
+        app.world_mut().resource_mut::<Game>().build_menu = None;
+        tap(&mut app, KeyCode::Escape);
+        assert!(app.world().resource::<Game>().menu_open);
     }
 
     #[test]

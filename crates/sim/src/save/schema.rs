@@ -48,6 +48,8 @@ pub struct UnitSave {
     pub path: Vec<[i64; 2]>,
     pub queue: Vec<ProductionSave>,
     pub progress: i64,
+    /// Ticks until it vanishes by itself, for stumps and carcasses.
+    pub decay: Option<u32>,
     /// Units inside it; saves from before garrisons have none.
     #[serde(default)]
     pub garrisoned: Vec<UnitSave>,

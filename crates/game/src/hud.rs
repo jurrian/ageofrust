@@ -10,7 +10,7 @@ use oar_data::{Attack, Cost, GameData, MELEE, PIERCE};
 use oar_sim::{PlayerId, Production, Sim, UnitId};
 
 use crate::input::{
-    Ability, ActionKind, BUILD_KEYS, TRAIN_KEYS, able_to, key_name, research_options,
+    Ability, ActionKind, BUILD_KEYS, BuildMenu, TRAIN_KEYS, able_to, key_name, research_options,
 };
 use crate::net::Net;
 use crate::skin::Skin;
@@ -507,6 +507,107 @@ pub fn page_of(buttons: &[ActionButton], page: usize) -> Vec<ActionButton> {
     shown
 }
 
+/// DE's layout of the command panel: each button gets DE's key, and a
+/// builder's buildings are folded into its economic and military menus, which
+/// are two buttons until one is opened. `buttons` are the flat buttons of
+/// [`action_buttons`].
+pub fn de_buttons(
+    sim: &Sim,
+    selected: &BTreeSet<UnitId>,
+    buttons: Vec<ActionButton>,
+    hotkeys: &oar_data::hotkeys::Hotkeys,
+    menu: Option<BuildMenu>,
+) -> Vec<ActionButton> {
+    // The unit types selected, whose panels the keys come from.
+    let panels: Vec<String> = selected
+        .iter()
+        .filter_map(|&id| sim.unit(id))
+        .map(|u| sim.type_of(u).name.clone())
+        .collect();
+    let key_of = |target: &str| -> Option<&oar_data::hotkeys::Hotkey> {
+        panels.iter().find_map(|p| hotkeys.for_target(p, target))
+    };
+    let label = |h: &oar_data::hotkeys::Hotkey| {
+        let mut parts = Vec::new();
+        if h.ctrl {
+            parts.push("Ctrl");
+        }
+        if h.shift {
+            parts.push("Shift");
+        }
+        if h.alt {
+            parts.push("Alt");
+        }
+        parts.push(h.key.as_str());
+        parts.join("+")
+    };
+    let menu_button = |kind: ActionKind, name: &str, action: &str| ActionButton {
+        kind,
+        name: name.to_string(),
+        key: hotkeys.command(action).map(&label).unwrap_or_default(),
+        cost: String::new(),
+        affordable: true,
+        unlocked: true,
+    };
+    let mut out = Vec::new();
+    let mut economic = false;
+    let mut military = false;
+    let mut shown_builds = Vec::new();
+    for mut b in buttons {
+        b.key = key_of(&b.name).map(&label).unwrap_or_default();
+        if matches!(b.kind, ActionKind::Build(_)) {
+            // A building DE gives no menu goes with the economic ones.
+            let context = key_of(&b.name)
+                .and_then(|h| h.context.as_deref())
+                .unwrap_or("economic")
+                .to_string();
+            if context == "military" {
+                military = true;
+            } else {
+                economic = true;
+            }
+            if menu.is_some_and(|m| m.word() == context) {
+                shown_builds.push(b);
+            }
+        } else {
+            out.push(b);
+        }
+    }
+    match menu {
+        None => {
+            // Two menu buttons come first, in front of everything else.
+            let mut head = Vec::new();
+            if economic {
+                head.push(menu_button(
+                    ActionKind::OpenMenu(BuildMenu::Economic),
+                    "economic",
+                    "BUILD_ECONOMIC",
+                ));
+            }
+            if military {
+                head.push(menu_button(
+                    ActionKind::OpenMenu(BuildMenu::Military),
+                    "military",
+                    "BUILD_MILITARY",
+                ));
+            }
+            head.extend(out);
+            head
+        }
+        Some(_) => {
+            shown_builds.push(ActionButton {
+                kind: ActionKind::CloseMenu,
+                name: "back".into(),
+                key: "Esc".into(),
+                cost: String::new(),
+                affordable: true,
+                unlocked: true,
+            });
+            shown_builds
+        }
+    }
+}
+
 /// The buttons for what the selection can build, train and research, in that
 /// order.
 pub fn action_buttons(
@@ -898,10 +999,10 @@ mod tests {
 
     use super::{
         ActionButton, GRID_SLOTS, PAGE_SIZE, action_buttons, actions, attack_line, build_rank,
-        next_idle_villager, page_of, player_rows, selection, selection_info, top_bar,
+        de_buttons, next_idle_villager, page_of, player_rows, selection, selection_info, top_bar,
         top_bar_counts, top_bar_values,
     };
-    use crate::input::ActionKind;
+    use crate::input::{ActionKind, BuildMenu};
     use crate::sandbox;
 
     fn attack(
@@ -1339,6 +1440,141 @@ mod tests {
         let sim = Sim::new(data, &setup).unwrap();
         let farm = sim.units()[first_new].id;
         (sim, farm)
+    }
+
+    fn de_keys() -> oar_data::hotkeys::Hotkeys {
+        use oar_data::hotkeys::{Hotkey, Hotkeys};
+        let key = |action: &str, key: &str, context: Option<&str>, target: &str| Hotkey {
+            action: action.into(),
+            key: key.into(),
+            context: context.map(String::from),
+            targets: vec![target.into()],
+            ..Hotkey::default()
+        };
+        Hotkeys {
+            groups: [
+                (
+                    "villager".to_string(),
+                    vec![
+                        key("B_HOUSE", "Q", Some("economic"), "house"),
+                        key("B_TC", "Z", Some("economic"), "town_center"),
+                        key("B_SMITH", "S", Some("economic"), "blacksmith"),
+                        key("B_BARRACKS", "Q", Some("military"), "barracks"),
+                        key("B_RANGE", "W", Some("military"), "archery_range"),
+                    ],
+                ),
+                (
+                    "town_center".to_string(),
+                    vec![
+                        key("TC_VILLAGER", "Q", None, "villager"),
+                        key("TC_LOOM", "A", None, "loom"),
+                    ],
+                ),
+            ]
+            .into(),
+            commands: vec![
+                key("BUILD_ECONOMIC", "Q", None, ""),
+                key("BUILD_MILITARY", "W", None, ""),
+            ],
+        }
+    }
+
+    fn de_view(name: &str, menu: Option<BuildMenu>) -> Vec<(String, String)> {
+        let sim = sim();
+        let selected = one(&sim, name);
+        let flat = action_buttons(&sim, sandbox::LOCAL_PLAYER, &selected);
+        de_buttons(&sim, &selected, flat, &de_keys(), menu)
+            .into_iter()
+            .map(|b| (b.name, b.key))
+            .collect()
+    }
+
+    #[test]
+    fn a_builder_first_shows_its_two_menus_not_its_buildings() {
+        let view = de_view("villager", None);
+        assert_eq!(
+            view,
+            [
+                ("economic".to_string(), "Q".to_string()),
+                ("military".to_string(), "W".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn an_open_menu_shows_its_buildings_with_de_s_keys_and_a_way_back() {
+        let view = de_view("villager", Some(BuildMenu::Economic));
+        let names: Vec<&str> = view.iter().map(|(n, _)| n.as_str()).collect();
+        for want in ["house", "town_center", "blacksmith"] {
+            assert!(names.contains(&want), "{want} in {names:?}");
+        }
+        assert!(!names.contains(&"barracks"), "that is military: {names:?}");
+        let key = |n: &str| view.iter().find(|(name, _)| name == n).unwrap().1.clone();
+        assert_eq!(
+            (key("house"), key("town_center"), key("blacksmith")),
+            ("Q".into(), "Z".into(), "S".into())
+        );
+        assert_eq!(view.last().unwrap().0, "back", "the way out comes last");
+        let military = de_view("villager", Some(BuildMenu::Military));
+        let key = |n: &str| {
+            military
+                .iter()
+                .find(|(name, _)| name == n)
+                .unwrap()
+                .1
+                .clone()
+        };
+        assert_eq!(
+            (key("barracks"), key("archery_range")),
+            ("Q".to_string(), "W".to_string())
+        );
+        assert!(!military.iter().any(|(n, _)| n == "house"));
+    }
+
+    #[test]
+    fn a_building_s_buttons_take_the_keys_of_its_own_panel() {
+        let view = de_view("town_center", None);
+        let key = |n: &str| {
+            view.iter()
+                .find(|(name, _)| name == n)
+                .map(|(_, k)| k.clone())
+        };
+        assert_eq!(key("villager"), Some("Q".to_string()));
+        assert_eq!(key("loom"), Some("A".to_string()));
+        assert!(
+            !view.iter().any(|(n, _)| n == "economic"),
+            "no menus for a town centre"
+        );
+    }
+
+    #[test]
+    fn a_building_without_a_hotkey_still_has_a_button_without_a_key() {
+        let sim = sim();
+        let selected = one(&sim, "town_center");
+        let flat = action_buttons(&sim, sandbox::LOCAL_PLAYER, &selected);
+        let none = oar_data::hotkeys::Hotkeys::default();
+        let view = de_buttons(&sim, &selected, flat.clone(), &none, None);
+        assert_eq!(view.len(), flat.len(), "nothing is lost");
+        assert!(view.iter().all(|b| b.key.is_empty()));
+    }
+
+    #[test]
+    fn a_building_with_a_hotkey_but_no_menu_is_offered_in_the_economic_menu() {
+        use oar_data::hotkeys::Hotkeys;
+        let mut keys: Hotkeys = de_keys();
+        keys.groups
+            .get_mut("villager")
+            .unwrap()
+            .retain(|h| h.action != "B_SMITH");
+        let sim = sim();
+        let selected = one(&sim, "villager");
+        let flat = action_buttons(&sim, sandbox::LOCAL_PLAYER, &selected);
+        let view = de_buttons(&sim, &selected, flat, &keys, Some(BuildMenu::Economic));
+        let smith = view
+            .iter()
+            .find(|b| b.name == "blacksmith")
+            .expect("still offered");
+        assert!(smith.key.is_empty());
     }
 
     #[test]

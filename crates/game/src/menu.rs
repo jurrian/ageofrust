@@ -143,6 +143,14 @@ fn spawn(
                                 ..default()
                             },
                         ));
+                        // Below the title, where a long warning is seen: at the
+                        // bottom it would run off the window.
+                        panel.spawn((
+                            StatusLine,
+                            Text::new(""),
+                            TextFont::from_font_size(14.0),
+                            TextColor(STATUS),
+                        ));
                         label(panel, "Name");
                         field(panel, Field::Name, &launch.name, true);
                         button(panel, skin, Action::Play, "Play the sandbox");
@@ -160,12 +168,6 @@ fn spawn(
                         label(panel, "Sound");
                         volume_rows(panel, &volumes, BUTTON, skin);
                         button(panel, skin, Action::Quit, "Quit");
-                        panel.spawn((
-                            StatusLine,
-                            Text::new(""),
-                            TextFont::from_font_size(16.0),
-                            TextColor(STATUS),
-                        ));
                     });
             });
         });
@@ -317,7 +319,10 @@ fn hover(
 /// F10 opens and closes the in-game menu, and so does Esc when it is not
 /// cancelling a placement.
 pub fn toggle(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
-    let escape = keys.just_pressed(KeyCode::Escape) && game.placing.is_none();
+    // Esc first cancels a placement, then leaves a build menu, and only then
+    // opens the menu.
+    let escape =
+        keys.just_pressed(KeyCode::Escape) && game.placing.is_none() && game.build_menu.is_none();
     if keys.just_pressed(KeyCode::F10) || escape {
         game.menu_open = !game.menu_open;
     }

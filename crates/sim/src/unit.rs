@@ -37,6 +37,9 @@ pub struct Unit {
     pub(crate) queue: Vec<Production>,
     /// Seconds spent training the front of the queue.
     pub(crate) progress: Fixed,
+    /// Ticks until it vanishes by itself, for units with a lifetime such as
+    /// stumps and carcasses; `None` for units that stay.
+    pub(crate) decay: Option<u32>,
     /// Units inside a building. They are out of the world: nothing sees,
     /// hits or blocks them, and they come out when told to or when the
     /// building falls.
@@ -111,6 +114,7 @@ impl Unit {
             path: Vec::new(),
             queue: Vec::new(),
             progress: Fixed::ZERO,
+            decay: t.lifetime.map(crate::combat::ticks),
             garrisoned: Vec::new(),
         }
     }
@@ -138,6 +142,11 @@ impl Unit {
     /// Whether the unit is walking somewhere.
     pub fn is_moving(&self) -> bool {
         !self.path.is_empty()
+    }
+
+    /// Ticks until it can hit again; a jump up means it has just hit.
+    pub fn cooldown(&self) -> u32 {
+        self.cooldown
     }
 
     /// What the unit is doing.
@@ -192,6 +201,10 @@ impl StateHash for Unit {
             .collect();
         queue.hash_state(h);
         self.progress.hash_state(h);
+        // Nothing is added for the usual unit, so older states hash as before.
+        if let Some(left) = self.decay {
+            (0xDECAu16, left).hash_state(h);
+        }
         // Who is inside, in order, and in what state; nothing is added for
         // the usual empty building, so older states hash as before.
         if !self.garrisoned.is_empty() {

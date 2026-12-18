@@ -4,10 +4,12 @@
 pub mod dat;
 pub mod dds;
 pub mod game;
+pub mod hotkeys;
 pub mod icons;
 pub mod map;
 pub mod maps;
 pub mod paths;
+pub mod pipeline;
 pub mod reader;
 pub mod sld;
 pub mod sounds;

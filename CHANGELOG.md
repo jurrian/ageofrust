@@ -7,6 +7,53 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-18
+
+### Added
+
+- **DE's hotkeys:** the command panel follows DE's own default keys, read from the game's data. A villager shows two buttons, economic (Q) and military (W) buildings; opening one shows its buildings with their keys (house Q, mill W, lumber camp R, mining camp E, farm A in the economic menu), and Esc goes back. Town centres, barracks and the other buildings train and research with their own keys. The game reconverts its data on the next start to get them; without them the old keys stay.
+
+### Changed
+
+- **Converted data:** the data format is now 6 (it holds the hotkeys). The game reconverts by itself.
+- **Esc** leaves a build menu before it opens the game menu.
+
+## [0.10.0] - 2026-12-18
+
+### Added
+
+- **Hunting:** right-click a deer, gazelle, boar, elk or another wild animal with villagers to hunt it. The villager shoots from range 3 (a small arrow flies; it is only for show until projectiles come), the animal dies into a carcass that holds the food, and the villager gathers it at DE's meat rate (0.41 a second) and takes it to a drop site. Carcasses rot away after the time in DE's data (5 minutes for a deer). Soldiers can attack animals too.
+- **Wild animals:** a hit deer, gazelle or other prey runs away from the shooter; a hit boar or elk fights back (DE's data gives them an attack). Live animals hold no food, as in DE. Which direction, how far and for how long prey runs, and whether a boar gives up, are not in DE's data and have not been measured: 8 tiles straight away is a stand-in.
+
+### Changed
+
+- **Wild food:** animals are no longer piles of food that villagers gather from at once, so the AI does not gather them either, until it learns to hunt. Sheep, pigs and other herd animals still are, for now.
+- **Multiplayer:** the protocol number is 6, so 0.10 cannot play against older versions.
+- **Converted data:** the data format is now 5. The game converts it again by itself at the next start.
+
+## [0.9.0] - 2026-12-18
+
+### Added
+
+- **Stumps:** a felled tree leaves a stump where it stood. The stump lasts 3 minutes and then vanishes, as DE's data says. The game converts its data again by itself at the next start.
+
+### Changed
+
+- **Saves:** the save format is now 3 (the time a stump has left). Saves from formats 1 and 2 still load.
+- **Multiplayer:** the protocol number is 5, so 0.9 cannot play against older versions.
+- **Converted data:** the data format is now 4. The game converts it again by itself at the next start.
+
+## [0.8.0] - 2026-12-18
+
+### Added
+
+- **The game converts its own data:** at start, if the converted game data is missing or from an older data format, the game converts it again from your Age of Empires II: Definitive Edition install first (a few minutes, shown in the terminal; the window opens afterwards). If no install is found, or converting fails, it plays the sandbox and says why on the start screen. A folder you give with `--data` is used as it is.
+
+### Changed
+
+- **Data folders:** converted data now lives in a folder for each data format (`de2-f3`), so builds of different versions no longer convert over each other. The game keeps its own folder and the newest other one, removes older ones (several GB each) and moves an old unnumbered `de2` folder of the right format instead of converting again.
+- **Start screen:** the warning line is under the title, where it is not cut off.
+
 ## [0.7.0] - 2026-12-18
 
 ### Changed
