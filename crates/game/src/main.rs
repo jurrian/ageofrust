@@ -68,6 +68,12 @@ fn main() -> AppExit {
     };
     add_lifecycle(&mut app, initial, options.exit_at);
     app.add_systems(Update, screenshot_menu.run_if(in_state(AppState::Menu)));
+    add_game_systems(&mut app);
+    app.run()
+}
+
+/// The systems that play a game; they run only in [`AppState::Playing`].
+fn add_game_systems(app: &mut App) {
     app.add_systems(
         Update,
         (
@@ -82,7 +88,7 @@ fn main() -> AppExit {
                 input::order,
             )
                 .chain()
-                .run_if(|game: Res<Game>| !game.menu_open),
+                .run_if(|game: Option<Res<Game>>| game.is_some_and(|g| !g.menu_open)),
             advance_simulation,
             update_fog,
             draw_fog,
@@ -97,7 +103,6 @@ fn main() -> AppExit {
             .chain()
             .run_if(in_state(AppState::Playing)),
     );
-    app.run()
 }
 
 /// Whether the player is in the menus or in a game.
@@ -983,6 +988,15 @@ mod tests {
         assert_eq!(state(&app), AppState::Menu);
         assert!(app.world().get_resource::<Game>().is_none());
         button(&mut app, Action::Play);
+    }
+
+    #[test]
+    fn the_start_screen_runs_with_the_game_systems() {
+        let mut app = app(Mode::Offline);
+        super::add_game_systems(&mut app);
+        app.update();
+        app.update();
+        assert_eq!(state(&app), AppState::Menu);
     }
 
     #[test]
