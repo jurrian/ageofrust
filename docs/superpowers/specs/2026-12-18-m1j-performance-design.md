@@ -56,3 +56,12 @@ The original game ran on 1999 hardware, so there is no reason for this one not t
 ## Rulings
 
 - Off-screen units are not animated, so their animation sounds (attacks, deaths) are not heard. That is how the original behaves at the screen edge. It matters little, because the sound throttle already drops most of a battle's sounds.
+
+## Measuring the frame rate
+
+Findings from the first runs of `--bench`, on a Ryzen 9 8940HX with its Radeon 610M integrated GPU, forced with `WGPU_POWER_PREF=low` and limited to 8 cores with `taskset -c 0-7` as a stand-in for the reference machine:
+
+- **Frame figures on a GPU vary a lot from run to run.** Three identical runs zoomed out gave 60, 141 and 100 fps on average. The cause is probably the integrated GPU's clock and power state. One run is not a result.
+- **The release check therefore takes the median of five runs** at zoom 1 and zoom 3 (`OAR_BENCH_ZOOM`), and records all five in the release notes. A single bad run is not a failure; a median under the target is.
+- **The simulation benchmark is the stable gate in CI**, because it has no GPU in it. It stays the only automatic gate.
+- **Stand-in is not the reference.** The 610M and 8 cores are faster than an i5-8250U with UHD 620. The real reference machine still has to be measured before the milestone is called done.
