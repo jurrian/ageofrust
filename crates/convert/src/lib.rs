@@ -6,4 +6,5 @@ pub mod game;
 pub mod map;
 pub mod paths;
 pub mod reader;
+pub mod sld;
 pub mod strings;

@@ -136,3 +136,24 @@ fn the_converted_data_plays() {
         .count();
     assert_eq!(villagers, 4, "a villager was trained");
 }
+
+#[test]
+fn the_villagers_idle_sprite_decodes() {
+    let Some(game) = game() else { return };
+    let path = game.join("resources/_common/drs/graphics/u_vil_male_villager_idleA_x1.sld");
+    let sld = oar_convert::sld::Sld::read(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(sld.frames.len(), 961);
+    let drawn = sld.frames[..960]
+        .iter()
+        .filter(|f| {
+            f.main
+                .as_ref()
+                .is_some_and(|m| m.pixels.iter().any(|p| p[3] > 0))
+        })
+        .count();
+    assert_eq!(drawn, 960, "every animation frame has pixels");
+    assert!(
+        sld.frames.iter().any(|f| f.player.is_some()),
+        "villagers wear player colour"
+    );
+}
