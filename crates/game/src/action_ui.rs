@@ -25,8 +25,19 @@ pub struct ActionNode {
 
 /// How a button is described: `Villager [V], 50 food`.
 pub fn label(b: &ActionButton) -> String {
-    if matches!(b.kind, ActionKind::NextPage) {
-        return "Next page".into();
+    match b.kind {
+        ActionKind::NextPage => return "Next page".into(),
+        ActionKind::OpenMenu(menu) => {
+            let word = menu.word();
+            let key = if b.key.is_empty() {
+                String::new()
+            } else {
+                format!(" [{}]", b.key)
+            };
+            return format!("{}{} buildings{key}", word[..1].to_uppercase(), &word[1..]);
+        }
+        ActionKind::CloseMenu => return "Back [Esc]".into(),
+        _ => {}
     }
     let reseed = matches!(b.kind, ActionKind::Reseed(_));
     let mut name = b.name.replace('_', " ");
@@ -61,6 +72,22 @@ pub fn label(b: &ActionButton) -> String {
 /// each was affordable.
 type Shown = (Option<Entity>, Vec<(ActionKind, bool)>);
 
+/// The buttons shown now, on the current page: DE's menus and keys when the
+/// converted data has DE's hotkeys, else the plain list.
+pub fn visible_buttons(
+    game: &Game,
+    hotkeys: Option<&oar_data::hotkeys::Hotkeys>,
+) -> Vec<ActionButton> {
+    let flat = action_buttons(&game.sim, game.player, &game.selected);
+    let buttons = match hotkeys {
+        Some(keys) => {
+            crate::hud::de_buttons(&game.sim, &game.selected, flat, keys, game.build_menu)
+        }
+        None => flat,
+    };
+    crate::hud::page_of(&buttons, game.action_page)
+}
+
 /// Adds the action buttons' systems and click handler.
 pub fn add(app: &mut App) {
     app.init_resource::<Icons>()
@@ -75,9 +102,14 @@ pub fn add(app: &mut App) {
 
 /// Rebuilds the buttons when what the selection offers, or what it can
 /// afford, changes.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes its parameters as system params"
+)]
 fn sync_buttons(
     mut commands: Commands,
     game: Res<Game>,
+    content: Res<crate::content::Content>,
     skin: Option<Res<Skin>>,
     mut icons: ResMut<Icons>,
     mut images: ResMut<Assets<Image>>,
@@ -87,8 +119,7 @@ fn sync_buttons(
     let (Some(skin), Ok(grid)) = (skin, grid.single()) else {
         return;
     };
-    let buttons = action_buttons(&game.sim, game.player, &game.selected);
-    let buttons = crate::hud::page_of(&buttons, game.action_page);
+    let buttons = visible_buttons(&game, content.hotkeys.as_deref());
     let wanted: Vec<(ActionKind, bool)> = buttons
         .iter()
         .map(|b| (b.kind, b.affordable && b.unlocked))

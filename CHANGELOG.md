@@ -7,7 +7,7 @@ them under a new version heading.
 
 ## [Unreleased]
 
-## [0.11.0] - 2026-12-18
+## [0.12.0] - 2026-12-18
 
 ### Added
 
@@ -18,8 +18,19 @@ them under a new version heading.
 
 ### Changed
 
-- **Multiplayer:** the protocol number is 7, so 0.11 cannot play against older versions.
-- **Converted data:** the data format is now 6. The game converts it again by itself at the next start.
+- **Multiplayer:** the protocol number is 7, so 0.12 cannot play against older versions.
+- **Converted data:** the data format is now 7. The game converts it again by itself at the next start.
+
+## [0.11.0] - 2026-12-18
+
+### Added
+
+- **DE's hotkeys:** the command panel follows DE's own default keys, read from the game's data. A villager shows two buttons, economic (Q) and military (W) buildings; opening one shows its buildings with their keys (house Q, mill W, lumber camp R, mining camp E, farm A in the economic menu), and Esc goes back. Town centres, barracks and the other buildings train and research with their own keys. The game reconverts its data on the next start to get them; without them the old keys stay.
+
+### Changed
+
+- **Converted data:** the data format is now 6 (it holds the hotkeys). The game reconverts by itself.
+- **Esc** leaves a build menu before it opens the game menu.
 
 ## [0.10.0] - 2026-12-18
 

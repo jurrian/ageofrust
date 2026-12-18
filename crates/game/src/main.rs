@@ -396,6 +396,7 @@ fn start_game(
         inspected: None,
         placing: None,
         action_page: 0,
+        build_menu: None,
         focus: None,
         feedback: None,
         menu_open: false,
@@ -603,6 +604,8 @@ pub struct Game {
     pub placing: Option<UnitTypeId>,
     /// Which page of the action buttons is shown, when there are several.
     pub action_page: usize,
+    /// The builder's menu of buildings that is open, if any.
+    pub build_menu: Option<input::BuildMenu>,
     /// A unit the camera should move to, once.
     pub focus: Option<UnitId>,
     /// The latest refusal of a local order, and the real time it is still shown.
@@ -1663,6 +1666,21 @@ mod tests {
             !app.world().resource::<Game>().menu_open,
             "Esc closes it again"
         );
+    }
+
+    #[test]
+    fn escape_closes_a_build_menu_before_opening_the_menu() {
+        let mut app = playing(Mode::Offline);
+        app.world_mut().resource_mut::<Game>().build_menu = Some(crate::input::BuildMenu::Military);
+        tap(&mut app, KeyCode::Escape);
+        assert!(
+            !app.world().resource::<Game>().menu_open,
+            "with a build menu open, Esc is for the build menu"
+        );
+        // The hotkey system, which is not in this app, closes the build menu.
+        app.world_mut().resource_mut::<Game>().build_menu = None;
+        tap(&mut app, KeyCode::Escape);
+        assert!(app.world().resource::<Game>().menu_open);
     }
 
     #[test]
