@@ -81,7 +81,10 @@ fn main() -> AppExit {
         }
         None => info!("playing converted data from {:?}", content.origin),
     }
-    app.insert_resource(content);
+    app.insert_resource(content).insert_resource(MapChoice {
+        name: options.map.clone(),
+        seed: options.seed,
+    });
     app.add_systems(Update, screenshot_menu.run_if(in_state(AppState::Menu)));
     add_game_systems(&mut app);
     app.run()
@@ -141,6 +144,13 @@ pub struct Launch {
     pub name: String,
 }
 
+/// Which random map script and seed games use.
+#[derive(Resource, Clone, Debug, Default)]
+struct MapChoice {
+    name: String,
+    seed: Option<u64>,
+}
+
 /// The tick games stop at, from `--exit-at`.
 #[derive(Resource)]
 struct StopAt(Option<u64>);
@@ -149,6 +159,7 @@ struct StopAt(Option<u64>);
 /// leaving [`AppState::Playing`].
 fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
     app.insert_resource(content::sandbox(None))
+        .init_resource::<MapChoice>()
         .insert_resource(StopAt(stop_at))
         .insert_state(initial)
         .add_systems(
@@ -167,10 +178,16 @@ fn start_game(
     content: Res<content::Content>,
     launch: Res<Launch>,
     stop_at: Res<StopAt>,
+    map_choice: Res<MapChoice>,
     mut next: ResMut<NextState<AppState>>,
 ) {
     let data = content.data.clone();
-    let setup = content.setup();
+    let seed = map_choice.seed.unwrap_or_else(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(1, |d| d.as_nanos() as u64)
+    });
+    let setup = content.setup(&map_choice.name, seed);
     let sim = Sim::new(data.clone(), &setup).expect("sandbox setup is valid");
     let net = connect(&launch, &data, &setup);
     if matches!(net, Net::Ended(_)) && stop_at.0.is_none() {

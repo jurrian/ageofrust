@@ -38,10 +38,18 @@ pub struct Content {
 }
 
 impl Content {
-    /// How a game on this content starts.
-    pub fn setup(&self) -> GameSetup {
-        match self.origin {
-            Origin::Converted(_) => crate::start::setup(&self.data).expect("checked when loading"),
+    /// How a game on this content starts: converted data on the random map
+    /// script `map` (falling back to a generated start), the sandbox on its
+    /// own map.
+    pub fn setup(&self, map: &str, seed: u64) -> GameSetup {
+        match &self.origin {
+            Origin::Converted(dir) => match random_map(&dir.join("maps"), map, &self.data, seed) {
+                Ok(setup) => setup,
+                Err(e) => {
+                    bevy::log::warn!("random map {map:?} not used: {e}");
+                    crate::start::setup(&self.data).expect("checked when loading")
+                }
+            },
             Origin::Sandbox(_) => crate::sandbox::setup(&self.data),
         }
     }
@@ -55,6 +63,57 @@ impl Content {
             _ => None,
         }
     }
+}
+
+/// A two-player start on the random map script `name` in `dir`.
+pub fn random_map(
+    dir: &std::path::Path,
+    name: &str,
+    data: &GameData,
+    seed: u64,
+) -> Result<GameSetup, String> {
+    let ids: oar_maps::MapIds = ron::from_str(
+        &std::fs::read_to_string(dir.join("ids.ron")).map_err(|e| format!("no map ids: {e}"))?,
+    )
+    .map_err(|e| format!("bad map ids: {e}"))?;
+    let entries =
+        std::fs::read_dir(dir).map_err(|e| format!("no maps in {}: {e}", dir.display()))?;
+    let file = entries
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| {
+            p.file_stem()
+                .is_some_and(|s| s.to_string_lossy().to_lowercase() == name)
+                && p.extension().is_some_and(|e| e == "rms")
+        })
+        .ok_or_else(|| format!("no map script {name:?}"))?;
+    let text = format!(
+        "#include_drs random_map.def\n{}",
+        std::fs::read_to_string(&file).map_err(|e| e.to_string())?
+    );
+    let loader = |include: &str| std::fs::read_to_string(dir.join(include)).ok();
+    let script = oar_maps::script::Script::parse(
+        &text,
+        &oar_maps::script::Context::standard(2),
+        &mut oar_core::Rng::new(seed),
+        &loader,
+    )
+    .map_err(|e| e.to_string())?;
+    let generated =
+        oar_maps::generate::generate(&script, &ids, data, 2, &mut oar_core::Rng::new(seed))?;
+    let civs = if data.civs.len() >= 2 {
+        vec![oar_data::CivId(0), oar_data::CivId(1)]
+    } else {
+        vec![oar_data::CivId(0); 2]
+    };
+    Ok(GameSetup {
+        seed,
+        players: 2,
+        resources: [200; 4],
+        civs,
+        map: generated.map,
+        units: generated.units,
+    })
 }
 
 /// The sandbox, with why converted data was not used.

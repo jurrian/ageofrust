@@ -30,6 +30,10 @@ pub struct Options {
     pub screenshot: Option<std::path::PathBuf>,
     /// Which data to play.
     pub content: Content,
+    /// The random map script for converted data, such as `arabia`.
+    pub map: String,
+    /// The map seed; a fresh one each game when not given.
+    pub seed: Option<u64>,
 }
 
 /// Which data to play.
@@ -44,7 +48,7 @@ pub enum Content {
 }
 
 /// How to use the options.
-pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--name NAME] [--exit-at TICK] [--screenshot PATH.png]";
+pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--map NAME] [--seed N] [--name NAME] [--exit-at TICK] [--screenshot PATH.png]";
 
 /// Parses the command-line arguments, without the program name.
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -54,6 +58,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
         exit_at: None,
         screenshot: None,
         content: Content::Default,
+        map: "arabia".into(),
+        seed: None,
     };
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -66,6 +72,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
             "--host" => options.mode = Some(Mode::Host(port(&value()?)?)),
             "--join" => options.mode = Some(Mode::Join(address(&value()?)?)),
             "--name" => options.name = value()?,
+            "--map" => options.map = value()?.to_lowercase(),
+            "--seed" => {
+                let seed = value()?;
+                options.seed = Some(seed.parse().map_err(|_| format!("bad seed {seed:?}"))?);
+            }
             "--sandbox" | "--data" if options.content != Content::Default => {
                 return Err("--sandbox and --data exclude each other".into());
             }
@@ -150,6 +161,8 @@ mod tests {
                 exit_at: None,
                 screenshot: None,
                 content: Content::Default,
+                map: "arabia".into(),
+                seed: None,
             })
         );
         assert_eq!(args("--play").unwrap().mode, Some(Mode::Offline));
@@ -202,6 +215,13 @@ mod tests {
         ] {
             assert!(args(line).is_err(), "{line}");
         }
+    }
+
+    #[test]
+    fn maps_and_seeds_can_be_chosen() {
+        let o = args("--map Black_Forest --seed 42").unwrap();
+        assert_eq!((o.map.as_str(), o.seed), ("black_forest", Some(42)));
+        assert!(args("--seed soon").is_err());
     }
 
     #[test]
