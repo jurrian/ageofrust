@@ -41,6 +41,8 @@ const CLAMPED: &str = "values out of range, clamped";
 pub struct Units {
     pub types: Vec<UnitType>,
     pub names: BTreeMap<usize, String>,
+    /// The unit class of each converted unit id.
+    pub classes: BTreeMap<usize, i16>,
 }
 
 /// A `.dat` float as a fixed-point number, to 1/65536; NaN becomes zero.
@@ -53,7 +55,7 @@ pub fn fixed(v: f32) -> Fixed {
 }
 
 /// AoE2's resource numbers: 0 food, 1 wood, 2 stone, 3 gold.
-fn resource(kind: i16) -> Option<ResourceKind> {
+pub(crate) fn resource(kind: i16) -> Option<ResourceKind> {
     match kind {
         0 => Some(ResourceKind::Food),
         1 => Some(ResourceKind::Wood),
@@ -182,9 +184,23 @@ pub fn convert_units(dat: &Dat, names: &mut Names<'_>, report: &mut Report) -> U
             types[b].trains.push(name);
         }
     }
+    let classes = ids
+        .iter()
+        .map(|&id| {
+            (
+                id,
+                source(dat, id)
+                    .expect("selected units exist")
+                    .object
+                    .head
+                    .unit_class,
+            )
+        })
+        .collect();
     Units {
         types,
         names: name_of,
+        classes,
     }
 }
 
@@ -386,7 +402,15 @@ mod tests {
         names.sort();
         assert_eq!(
             names,
-            vec!["barracks", "militia", "town_center", "tree", "villager"]
+            vec![
+                "archer",
+                "barracks",
+                "man_at_arms",
+                "militia",
+                "town_center",
+                "tree",
+                "villager"
+            ]
         );
     }
 
@@ -423,7 +447,10 @@ mod tests {
             (5, Some(4), 275, 100)
         );
         assert_eq!(tc.create_time, Some(Fixed::from_int(150)));
-        assert_eq!(get(&types, "barracks").trains, vec!["militia"]);
+        assert_eq!(
+            get(&types, "barracks").trains,
+            vec!["archer", "militia", "man_at_arms"]
+        );
     }
 
     #[test]
@@ -438,7 +465,7 @@ mod tests {
         assert!(approx(m.speed.unwrap(), 0.9));
         assert_eq!(
             report.count("attack classes other than melee and pierce"),
-            1
+            3
         );
     }
 

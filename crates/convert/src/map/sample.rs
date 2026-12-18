@@ -2,11 +2,15 @@
 
 use crate::dat::Dat;
 use crate::dat::graphics::TerrainRestriction;
-use crate::dat::techs::{BuildingNode, TechTree, UnitNode};
+use crate::dat::techs::{
+    BuildingNode, ResearchLocation, ResearchNode, Tech, TechHead, TechResourceCost, TechTree,
+    UnitNode,
+};
 use crate::dat::units::{
     ActionHead, ActionPart, Civ, CombatPart, CombatTail, CreatableHead, CreatablePart, HitType,
     ObjectHead, ObjectTail, ResourceCost, ResourceStorage, Unit, UnitObject,
 };
+use crate::dat::world::{Effect, EffectBundle};
 use crate::dat::world::{Terrain, TerrainBlock};
 use crate::strings::Strings;
 
@@ -19,6 +23,112 @@ pub const TREE: usize = 411;
 pub const LUMBERJACK: usize = 123;
 /// The builder variant of the villager, the train location of buildings.
 pub const BUILDER: usize = 118;
+
+/// Technology ids in the sample.
+pub const LOOM: i16 = 22;
+pub const FORGING: i16 = 67;
+pub const FEUDAL: i16 = 101;
+pub const CASTLE: i16 = 102;
+pub const COINAGE: i16 = 23;
+/// Required by Castle Age with Feudal Age, either of them enough.
+pub const OTHER: i16 = 150;
+/// The upgrade to man-at-arms, reached through the tech tree's unit entry.
+pub const MAA_UPGRADE: i16 = 222;
+/// A hidden technology that makes the archer available once Feudal Age is in.
+pub const ARCHER_AVAILABLE: i16 = 151;
+pub const MAN_AT_ARMS: usize = 75;
+pub const ARCHER: usize = 4;
+
+fn tech(
+    name_id: u32,
+    location: usize,
+    effect: i16,
+    cost: &[(i16, i16)],
+    requires: &[i16],
+    needed: i16,
+) -> Tech {
+    let mut head = TechHead {
+        language_dll_name: name_id,
+        tech_effect_id: effect,
+        required_tech_count: needed,
+        ..Default::default()
+    };
+    head.required_techs = [-1; 6];
+    for (slot, &r) in requires.iter().enumerate() {
+        head.required_techs[slot] = r;
+    }
+    for (slot, &(kind, amount)) in cost.iter().enumerate() {
+        head.research_costs[slot] = TechResourceCost {
+            kind,
+            amount,
+            enabled: 1,
+        };
+    }
+    Tech {
+        head,
+        name: String::new(),
+        repeatable: 0,
+        location: ResearchLocation {
+            research_location_id: location as i16,
+            research_time: 25,
+            ..Default::default()
+        },
+        extra_locations: Vec::new(),
+    }
+}
+
+fn techs() -> Vec<Tech> {
+    let mut techs = vec![Tech::default(); 230];
+    techs[LOOM as usize] = tech(7022, TOWN_CENTER, 0, &[(3, 50)], &[], 0);
+    techs[FORGING as usize] = tech(7035, TOWN_CENTER, 1, &[(0, 150)], &[FEUDAL], 1);
+    techs[FEUDAL as usize] = tech(7101, TOWN_CENTER, -1, &[(0, 500)], &[], 0);
+    techs[CASTLE as usize] = tech(
+        7102,
+        TOWN_CENTER,
+        -1,
+        &[(0, 800), (3, 200)],
+        &[FEUDAL, OTHER],
+        1,
+    );
+    techs[COINAGE as usize] = tech(7023, TOWN_CENTER, 2, &[(0, 1)], &[], 0);
+    techs[MAA_UPGRADE as usize] = tech(7222, BARRACKS, -1, &[(0, 100), (3, 40)], &[FEUDAL], 1);
+    techs[ARCHER_AVAILABLE as usize] = tech(0, 9999, -1, &[], &[FEUDAL], 1);
+    techs
+}
+
+fn effect(type_id: u8, a: i16, b: i16, c: i16, d: f32) -> Effect {
+    Effect {
+        type_id,
+        attr_a: a,
+        attr_b: b,
+        attr_c: c,
+        attr_d: d,
+    }
+}
+
+fn effects() -> Vec<EffectBundle> {
+    vec![
+        EffectBundle {
+            name: "Loom".into(),
+            effects: vec![
+                effect(4, VILLAGER as i16, -1, 0, 15.0),
+                effect(4, VILLAGER as i16, -1, 8, (4 * 256 + 1) as f32),
+                effect(4, VILLAGER as i16, -1, 8, (3 * 256 + 2) as f32),
+            ],
+        },
+        EffectBundle {
+            name: "Forging".into(),
+            effects: vec![effect(4, -1, 6, 9, (4 * 256 + 1) as f32)],
+        },
+        EffectBundle {
+            name: "Coinage".into(),
+            effects: vec![
+                effect(1, 3, 0, -1, 10.0),
+                effect(5, LUMBERJACK as i16, -1, 13, 1.1),
+            ],
+        },
+    ]
+}
 
 /// The land restriction villagers use.
 pub const LAND: i16 = 1;
@@ -78,6 +188,7 @@ pub fn dat() -> Dat {
         ));
     }
     let villager = units[VILLAGER].as_mut().unwrap();
+    villager.object.head.unit_class = 4;
     villager.object.head.hit_points = 25;
     villager.object.head.resource_capacity = 10;
     villager.speed = Some(0.8);
@@ -97,6 +208,7 @@ pub fn dat() -> Dat {
     barracks.creatable = Some(creatable(BUILDER, 50, &[(1, 175)]));
     units[BARRACKS] = Some(barracks);
     let mut militia = acting(unit(70, MILITIA, 5079, "MILITIA"), 0.0, &[]);
+    militia.object.head.unit_class = 6;
     militia.object.head.hit_points = 40;
     militia.object.head.resource_storage[0] = ResourceStorage {
         kind: 11,
@@ -133,6 +245,13 @@ pub fn dat() -> Dat {
         ..Default::default()
     });
     militia.creatable = Some(creatable(BARRACKS, 21, &[(0, 60), (3, 20)]));
+    let mut man_at_arms = militia.clone();
+    man_at_arms.object.head.language_dll_name = 5080;
+    units[MAN_AT_ARMS] = Some(man_at_arms);
+    let mut archer = militia.clone();
+    archer.object.head.language_dll_name = 5083;
+    archer.object.head.unit_class = 0;
+    units[ARCHER] = Some(archer);
     units[MILITIA] = Some(militia);
     let mut gaia = vec![None; 900];
     let mut tree = unit(10, TREE, 5401, "TREE");
@@ -171,10 +290,26 @@ pub fn dat() -> Dat {
                 ..Default::default()
             },
         ],
+        techs: techs(),
+        effect_bundles: effects(),
         tech_tree: TechTree {
-            units: [MILITIA, VILLAGER]
+            units: [
+                (MILITIA, FEUDAL, -1),
+                (VILLAGER, -1, -1),
+                (MAN_AT_ARMS, -1, MAA_UPGRADE),
+                (ARCHER, ARCHER_AVAILABLE, -1),
+            ]
+            .iter()
+            .map(|&(id, enabling, required)| UnitNode {
+                id: id as i32,
+                enabling_research: i32::from(enabling),
+                required_research: i32::from(required),
+                ..Default::default()
+            })
+            .collect(),
+            researches: [LOOM, FORGING, CASTLE, COINAGE]
                 .iter()
-                .map(|&id| UnitNode {
+                .map(|&id| ResearchNode {
                     id: id as i32,
                     ..Default::default()
                 })
@@ -229,6 +364,6 @@ fn creatable(location: usize, time: i16, cost: &[(i16, i16)]) -> CreatablePart {
 /// The sample's English strings.
 pub fn strings() -> Strings {
     Strings::parse(
-        "5121 \"Villager (Male)\"\n5164 \"Town Center\"\n5135 \"Barracks\"\n5079 \"Militia\"\n5401 \"Tree\"\n",
+        "7222 \"Man-at-Arms\"\n5080 \"Man-at-Arms\"\n5083 \"Archer\"\n7022 \"Loom\"\n7035 \"Forging\"\n7101 \"Feudal Age\"\n7102 \"Castle Age\"\n7023 \"Coinage\"\n5121 \"Villager (Male)\"\n5164 \"Town Center\"\n5135 \"Barracks\"\n5079 \"Militia\"\n5401 \"Tree\"\n",
     )
 }

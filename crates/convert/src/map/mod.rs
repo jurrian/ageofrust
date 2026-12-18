@@ -62,11 +62,12 @@ const FALLBACK_COLOR: [u8; 3] = [128, 128, 128];
 pub fn convert(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> (GameData, Report) {
     let mut report = Report::default();
     let terrains = terrains(dat, strings, palette);
-    let units = units::convert_units(dat, &mut Names::new(strings), &mut report);
+    let mut units = units::convert_units(dat, &mut Names::new(strings), &mut report);
+    let techs = techs::convert_techs(dat, &mut Names::new(strings), &mut units, &mut report);
     let data = GameData {
         terrains,
         unit_types: units.types,
-        techs: Vec::new(),
+        techs: techs.techs,
         civs: Vec::new(),
     };
     (data, report)
@@ -105,6 +106,7 @@ fn terrains(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> Vec<Terrain> {
 
 #[cfg(test)]
 pub(crate) mod sample;
+pub mod techs;
 pub mod units;
 
 #[cfg(test)]
