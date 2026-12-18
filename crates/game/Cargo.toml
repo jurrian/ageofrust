@@ -47,3 +47,6 @@ bevy = { version = "0.20", default-features = false, features = [
 [features]
 # Fast incremental development builds: `cargo run -p oar-game --features dev`.
 dev = ["bevy/dynamic_linking"]
+
+[dev-dependencies]
+png = "0.18"

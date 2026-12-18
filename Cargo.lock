@@ -3594,6 +3594,7 @@ dependencies = [
  "oar-maps",
  "oar-net",
  "oar-sim",
+ "png",
  "ron",
  "rusty-opus",
  "serde",

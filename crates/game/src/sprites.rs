@@ -3,10 +3,13 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
+use bevy::tasks::futures_lite::future;
+use bevy::tasks::{AsyncComputeTaskPool, Task, block_on};
 use oar_data::{SpriteGraphic, SpriteManifest, UnitGraphics};
 
 /// Player colours 1 to 8, as sprites show them.
@@ -198,15 +201,30 @@ pub fn load_texture(path: &Path) -> Option<Image> {
     Some(image)
 }
 
-/// Sheets loaded from disk once and tinted once per player.
+/// Sheets read from disk and tinted once per player, on background
+/// threads: a sheet is nothing until it is ready, and no frame waits for one.
 #[derive(Resource, Default)]
 pub struct SheetCache {
-    base: BTreeMap<String, Option<BaseSheet>>,
+    reading: BTreeMap<String, Task<Option<Arc<BaseSheet>>>>,
+    base: BTreeMap<String, Option<Arc<BaseSheet>>>,
+    tinting: BTreeMap<(String, usize), Task<Option<Image>>>,
     tinted: BTreeMap<(String, usize), Option<Handle<Image>>>,
 }
 
+/// The result of a task if it has finished, without waiting.
+fn finished<T>(task: &mut Task<T>) -> Option<T> {
+    block_on(future::poll_once(task))
+}
+
 impl SheetCache {
-    /// Sheet `name` from `dir` in `player`'s colour.
+    /// Whether the sheet's fate is known: loaded, or failed to load.
+    #[cfg(test)]
+    pub fn is_settled(&self, name: &str, player: usize) -> bool {
+        self.tinted.contains_key(&(name.to_string(), player))
+    }
+
+    /// Sheet `name` from `dir` in `player`'s colour, once it is ready; asking
+    /// again each frame is how a sheet that is still loading is picked up.
     pub fn get(
         &mut self,
         dir: &Path,
@@ -214,35 +232,66 @@ impl SheetCache {
         player: usize,
         images: &mut Assets<Image>,
     ) -> Option<Handle<Image>> {
-        if let Some(handle) = self.tinted.get(&(name.to_string(), player)) {
+        let key = (name.to_string(), player);
+        if let Some(handle) = self.tinted.get(&key) {
             return handle.clone();
         }
-        let base = self.base.entry(name.to_string()).or_insert_with(|| {
-            let image = load_png(&dir.join(format!("{name}.png")))?;
-            let len = image.data.as_ref().map_or(0, Vec::len);
-            // Bevy expands greyscale images to RGBA: keep one channel.
-            let mask = load_png(&dir.join(format!("{name}_mask.png")))
-                .and_then(|m| m.data)
-                .map(|m| {
-                    if m.len() == len {
-                        m.as_chunks::<4>().0.iter().map(|p| p[0]).collect()
-                    } else {
-                        m
-                    }
-                });
-            Some((image, mask))
-        });
-        let handle = base.as_ref().map(|(image, mask)| {
-            let mut image = image.clone();
-            if let (Some(mask), Some(data)) = (mask, &image.data) {
-                image.data = Some(tint(data, mask, PLAYER_RGB[player % PLAYER_RGB.len()]));
+        if let Some(task) = self.tinting.get_mut(&key) {
+            let done = finished(task)?;
+            self.tinting.remove(&key);
+            let handle = done.map(|image| images.add(image));
+            self.tinted.insert(key, handle.clone());
+            return handle;
+        }
+        if let Some(task) = self.reading.get_mut(name) {
+            let done = finished(task)?;
+            self.reading.remove(name);
+            self.base.insert(name.to_string(), done);
+        }
+        match self.base.get(name) {
+            None if !self.reading.contains_key(name) => {
+                let (png, mask) = (
+                    dir.join(format!("{name}.png")),
+                    dir.join(format!("{name}_mask.png")),
+                );
+                let task =
+                    AsyncComputeTaskPool::get().spawn(async move { read_sheet(&png, &mask) });
+                self.reading.insert(name.to_string(), task);
             }
-            images.add(image)
-        });
-        self.tinted
-            .insert((name.to_string(), player), handle.clone());
-        handle
+            None => {}
+            Some(None) => {
+                self.tinted.insert(key, None);
+            }
+            Some(Some(base)) => {
+                let base = base.clone();
+                let color = PLAYER_RGB[player % PLAYER_RGB.len()];
+                let task = AsyncComputeTaskPool::get().spawn(async move {
+                    let mut image = base.0.clone();
+                    if let (Some(mask), Some(data)) = (&base.1, &image.data) {
+                        image.data = Some(tint(data, mask, color));
+                    }
+                    Some(image)
+                });
+                self.tinting.insert(key, task);
+            }
+        }
+        None
     }
+}
+
+/// Reads a sheet and its player colour mask.
+fn read_sheet(png: &Path, mask: &Path) -> Option<Arc<BaseSheet>> {
+    let image = load_png(png)?;
+    let len = image.data.as_ref().map_or(0, Vec::len);
+    // Bevy expands greyscale images to RGBA: keep one channel.
+    let mask = load_png(mask).and_then(|m| m.data).map(|m| {
+        if m.len() == len {
+            m.as_chunks::<4>().0.iter().map(|p| p[0]).collect()
+        } else {
+            m
+        }
+    });
+    Some(Arc::new((image, mask)))
 }
 
 /// Where a frame's sprite goes so that its anchor sits at the origin,
@@ -262,7 +311,8 @@ mod tests {
     };
 
     use super::{
-        Role, corpse_alpha, death_frame, facing, frame_index, graphic_for, parts, role, tint,
+        PLAYER_RGB, Role, SheetCache, corpse_alpha, death_frame, facing, frame_index, graphic_for,
+        parts, role, tint,
     };
 
     fn graphic(
@@ -436,5 +486,97 @@ mod tests {
             vec![("back".to_string(), 0, 0)],
             "annexes only when idle"
         );
+    }
+
+    /// Writes a 2x1 grey PNG with the first pixel masked, in a fresh folder.
+    fn sheet_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("oar-sheets-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, color: png::ColorType, data: &[u8]| {
+            let file = std::fs::File::create(dir.join(name)).unwrap();
+            let mut encoder = png::Encoder::new(file, 2, 1);
+            encoder.set_color(color);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(data)
+                .unwrap();
+        };
+        write(
+            "unit.png",
+            png::ColorType::Rgba,
+            &[128, 128, 128, 255, 10, 20, 30, 255],
+        );
+        write("unit_mask.png", png::ColorType::Grayscale, &[255, 0]);
+        dir
+    }
+
+    fn wait_for(
+        cache: &mut SheetCache,
+        dir: &std::path::Path,
+        name: &str,
+        player: usize,
+        images: &mut bevy::prelude::Assets<bevy::prelude::Image>,
+    ) -> Option<bevy::prelude::Handle<bevy::prelude::Image>> {
+        for _ in 0..500 {
+            if let Some(handle) = cache.get(dir, name, player, images) {
+                return Some(handle);
+            }
+            if cache.is_settled(name, player) {
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the sheet never arrived");
+    }
+
+    #[test]
+    fn a_sheet_loads_in_the_background_and_arrives_tinted() {
+        bevy::tasks::AsyncComputeTaskPool::get_or_init(bevy::tasks::TaskPool::new);
+        let dir = sheet_dir("tint");
+        let mut images = bevy::prelude::Assets::<bevy::prelude::Image>::default();
+        let mut cache = SheetCache::default();
+        assert!(
+            cache.get(&dir, "unit", 1, &mut images).is_none(),
+            "not ready on the first ask: the frame does not wait for the disk"
+        );
+        let handle = wait_for(&mut cache, &dir, "unit", 1, &mut images).expect("the sheet loads");
+        let image = images.get(&handle).unwrap();
+        let data = image.data.as_ref().unwrap();
+        let masked: [u8; 3] = data[0..3].try_into().unwrap();
+        let unmasked: [u8; 4] = data[4..8].try_into().unwrap();
+        assert_ne!(
+            masked,
+            [128, 128, 128],
+            "the masked pixel took the player's colour"
+        );
+        assert!(
+            masked[0] > masked[1] && PLAYER_RGB[1][0] > PLAYER_RGB[1][1],
+            "red player, red pixel: {masked:?}"
+        );
+        assert_eq!(
+            unmasked,
+            [10, 20, 30, 255],
+            "the unmasked pixel is as it was"
+        );
+        let other = wait_for(&mut cache, &dir, "unit", 0, &mut images).unwrap();
+        assert_ne!(
+            images.get(&other).unwrap().data.as_ref().unwrap()[0..3],
+            masked,
+            "each player has their own colours"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_missing_sheet_settles_as_nothing() {
+        bevy::tasks::AsyncComputeTaskPool::get_or_init(bevy::tasks::TaskPool::new);
+        let dir = sheet_dir("missing");
+        let mut images = bevy::prelude::Assets::<bevy::prelude::Image>::default();
+        let mut cache = SheetCache::default();
+        assert!(wait_for(&mut cache, &dir, "nothing", 0, &mut images).is_none());
+        assert!(cache.get(&dir, "nothing", 0, &mut images).is_none());
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

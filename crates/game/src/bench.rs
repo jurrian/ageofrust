@@ -1,5 +1,5 @@
 //! `--bench FILE`: plays the heavy eight-player battle of `oar-bench` with
-//! every unit in view, sweeps the camera over it without vsync in a 1080p
+//! every unit in view, takes the camera from base to base without vsync in a 1080p
 //! window, and writes frame-time figures to FILE. `OAR_BENCH_ZOOM` holds
 //! the zoom at one level instead of sweeping it.
 
@@ -15,6 +15,39 @@ const WARM_UP: f32 = 3.0;
 /// Seconds measured.
 const MEASURED: f32 = 30.0;
 
+/// Seconds the camera stays at a base, and seconds it takes to the next.
+const DWELL: f32 = 3.0;
+const TRAVEL: f32 = 1.5;
+
+/// Where the camera is `t` seconds into a round of `stops`: at each in turn,
+/// with a smooth move between.
+fn camera_at(stops: &[Vec2], t: f32) -> Vec2 {
+    if stops.is_empty() {
+        return Vec2::ZERO;
+    }
+    let leg = DWELL + TRAVEL;
+    let t = t.rem_euclid(leg * stops.len() as f32);
+    let (i, within) = ((t / leg) as usize, t % leg);
+    let (from, to) = (stops[i], stops[(i + 1) % stops.len()]);
+    if within < DWELL {
+        from
+    } else {
+        let x = (within - DWELL) / TRAVEL;
+        from.lerp(to, x * x * (3.0 - 2.0 * x))
+    }
+}
+
+/// The middle of each player's units on screen.
+fn bases(game: &Game) -> Vec<Vec2> {
+    let mut sums: std::collections::BTreeMap<u8, (Vec2, f32)> = Default::default();
+    for unit in game.sim.units().iter().filter(|u| u.owner.is_some()) {
+        let entry = sums.entry(unit.owner.map_or(0, |p| p.0)).or_default();
+        entry.0 += crate::view::screen_of(unit.pos);
+        entry.1 += 1.0;
+    }
+    sums.into_values().map(|(sum, n)| sum / n).collect()
+}
+
 /// A benchmark run: where its figures go and the frame times so far.
 #[derive(Resource, Debug)]
 pub struct BenchRun {
@@ -23,6 +56,8 @@ pub struct BenchRun {
     /// When the run started, and the tick measuring started at.
     started: Option<f32>,
     first_tick: Option<u64>,
+    /// The middle of each player's units, where the camera stops.
+    stops: Vec<Vec2>,
 }
 
 impl BenchRun {
@@ -32,6 +67,7 @@ impl BenchRun {
             frames: Vec::new(),
             started: None,
             first_tick: None,
+            stops: Vec::new(),
         }
     }
 }
@@ -48,18 +84,13 @@ pub fn run(
     let now = time.elapsed_secs();
     let started = *bench.started.get_or_insert(now);
     let t = now - started;
-    let map = f32::from(game.sim.map().width());
-    let middle = oar_core::Tile::new(
-        i32::from(game.sim.map().width()) / 2,
-        i32::from(game.sim.map().height()) / 2,
-    );
-    let centre = crate::view::screen_of(middle.center());
-    // Round the ring of bases, a third of the map from the middle.
-    let angle = t * 0.35;
-    let reach = map / 3.0 * crate::view::TILE_W / 2.0;
+    if bench.stops.is_empty() {
+        bench.stops = bases(&game);
+    }
     let (transform, projection) = &mut *camera;
-    transform.translation.x = centre.x + angle.cos() * reach;
-    transform.translation.y = centre.y + angle.sin() * reach / 2.0;
+    let at = camera_at(&bench.stops, t);
+    transform.translation.x = at.x;
+    transform.translation.y = at.y;
     if let Projection::Orthographic(ortho) = &mut **projection {
         ortho.scale = std::env::var("OAR_BENCH_ZOOM")
             .ok()
@@ -126,7 +157,33 @@ pub fn summarize(frames: &[f32], ticks: u64) -> FrameReport {
 
 #[cfg(test)]
 mod tests {
-    use super::summarize;
+    use bevy::math::Vec2;
+
+    use super::{DWELL, TRAVEL, camera_at, summarize};
+
+    #[test]
+    fn the_camera_stays_at_each_base_then_moves_to_the_next() {
+        let stops = [
+            Vec2::new(0.0, 0.0),
+            Vec2::new(1000.0, 0.0),
+            Vec2::new(1000.0, 500.0),
+        ];
+        assert_eq!(camera_at(&stops, 0.0), stops[0]);
+        assert_eq!(
+            camera_at(&stops, DWELL * 0.9),
+            stops[0],
+            "still at the first"
+        );
+        let halfway = camera_at(&stops, DWELL + TRAVEL / 2.0);
+        assert!(
+            halfway.x > 100.0 && halfway.x < 900.0 && halfway.y == 0.0,
+            "{halfway:?}"
+        );
+        assert_eq!(camera_at(&stops, DWELL + TRAVEL), stops[1]);
+        let cycle = 3.0 * (DWELL + TRAVEL);
+        assert_eq!(camera_at(&stops, cycle), stops[0], "round again");
+        assert_eq!(camera_at(&[], 5.0), Vec2::ZERO);
+    }
 
     #[test]
     fn figures_come_from_the_frame_times() {
