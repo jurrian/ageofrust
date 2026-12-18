@@ -1,0 +1,17 @@
+name: Feature
+description: Something the game should do
+labels: ["feature"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What should the game do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why do you want it?
+      description: What does it do in Age of Empires II DE, or what problem does it solve?
+    validations:
+      required: true
