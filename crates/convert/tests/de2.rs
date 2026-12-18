@@ -387,3 +387,89 @@ fn the_ai_grows_on_arabia() {
     assert!(own("villager") >= 6, "the AI trains villagers");
     assert!(own("house") >= 1, "the AI builds houses");
 }
+
+/// Every package in the game's `wwise` folder, with its bytes.
+fn wwise_packages(game: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    for dir in [game.join("wwise"), game.join("wwise/en")] {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "pck"))
+            .collect();
+        files.sort();
+        for path in files {
+            let bytes = std::fs::read(&path).unwrap();
+            out.push((path, bytes));
+        }
+    }
+    out
+}
+
+#[test]
+fn every_embedded_vorbis_sound_converts_and_decodes() {
+    use oar_convert::wwise::{akpk::Package, bank::Bank, vorbis};
+    let Some(game) = game() else { return };
+    let books = vorbis::Codebooks::aotuv();
+    let (mut converted, mut failed) = (0, Vec::new());
+    for (path, bytes) in wwise_packages(&game) {
+        let package = Package::read(&bytes).unwrap();
+        for bank_id in package.bank_ids() {
+            let bank = Bank::read(package.bank(bank_id).unwrap()).unwrap();
+            for (id, wem) in &bank.media {
+                if wem.get(20..22) != Some(&[0xff, 0xff]) {
+                    continue;
+                }
+                match vorbis::wem_to_ogg(wem, &books) {
+                    Ok(ogg) => {
+                        // Decode every 50th sound completely.
+                        if converted % 50 == 0 {
+                            let mut reader = lewton::inside_ogg::OggStreamReader::new(
+                                std::io::Cursor::new(&ogg),
+                            )
+                            .unwrap_or_else(|e| panic!("{id}: {e:?}"));
+                            let mut samples = 0;
+                            while let Some(packet) = reader
+                                .read_dec_packet_itl()
+                                .unwrap_or_else(|e| panic!("{id}: {e:?}"))
+                            {
+                                samples += packet.len();
+                            }
+                            assert!(samples > 0, "{id} decodes to silence");
+                            if converted == 0
+                                && let Some(out) = std::env::var_os("OAR_OGG_OUT")
+                            {
+                                std::fs::write(out, &ogg).unwrap();
+                            }
+                        }
+                        converted += 1;
+                    }
+                    Err(e) => failed.push(format!("{} {id}: {e}", path.display())),
+                }
+            }
+        }
+    }
+    // Prefetched sounds embed only their start; the whole sound is a stream.
+    let packages = wwise_packages(&game);
+    let packages: Vec<Package<'_>> = packages
+        .iter()
+        .map(|(_, b)| Package::read(b).unwrap())
+        .collect();
+    let prefetched = failed.len();
+    failed.retain(|f| {
+        let id: u64 = f
+            .split(' ')
+            .nth(1)
+            .unwrap()
+            .trim_end_matches(':')
+            .parse()
+            .unwrap();
+        let Some(stream) = packages.iter().find_map(|p| p.stream(id)) else {
+            return true;
+        };
+        vorbis::wem_to_ogg(stream, &books).is_err()
+    });
+    println!("{converted} converted, {prefetched} prefetched");
+    assert!(converted > 5000, "{converted} converted");
+    assert!(failed.is_empty(), "{failed:#?}");
+}
