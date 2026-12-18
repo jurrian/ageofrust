@@ -7,6 +7,7 @@ Things the user asked for that are not done yet. Remove an item when it is done.
 - Tree does not show as fallen when chopped.
 - The scout seems slow. Finding so far: its speed in the converted data is 1.2 tiles per second, the same as DE's `.dat`, and the simulation applies it as tiles per real second. But the game has no game-speed factor. DE's Normal speed is (from memory, a lead, not verified) 1.7 times real time for everything: movement, training, gathering, building. If so, everything here is 1.7 times too slow. Must be measured on DE: time a scout across a known number of tiles, and a training or gather cycle, at Normal speed.
 - Clicking on things should show their stats, for example a boar with its health. Any unit, building or resource, not only own units.
+- Attacking a moving unit: the attacker should finish its attack movement (the swing or shot), then catch up. The user believes DE does this too (a lead, not verified: must be checked on DE). Now the attacker moves during the attack animation, so the animation does not show well.
 
 ## Low priority: left over from milestone 1j (performance)
 
