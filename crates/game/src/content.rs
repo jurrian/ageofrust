@@ -1,7 +1,7 @@
 //! What the game plays: converted AoE2 DE data with its sprites, or the
 //! hand-written sandbox.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bevy::prelude::Resource;
@@ -66,7 +66,8 @@ impl Content {
     pub fn notice(&self) -> Option<String> {
         match &self.origin {
             Origin::Sandbox(Some(reason)) => Some(format!(
-                "Playing the sandbox: {reason}. Convert AoE2 DE with: cargo run --release -p oar-convert -- convert"
+                "Playing the sandbox: {}. Convert AoE2 DE with: cargo run --release -p oar-convert -- convert",
+                reason.trim_end_matches('.')
             )),
             _ => None,
         }
@@ -135,18 +136,10 @@ pub fn sandbox(reason: Option<String>) -> Content {
     }
 }
 
-/// Where `oar-convert convert` writes by default.
+/// Where `oar-convert convert` writes by default: the folder for the data
+/// format of this build, so builds of other formats keep their own.
 pub fn default_dir() -> Option<PathBuf> {
-    let env = |k: &str| std::env::var(k).ok();
-    let base = match std::env::consts::OS {
-        "windows" => PathBuf::from(env("APPDATA")?),
-        "macos" => PathBuf::from(env("HOME")?).join("Library/Application Support"),
-        _ => match env("XDG_DATA_HOME") {
-            Some(dir) => PathBuf::from(dir),
-            None => PathBuf::from(env("HOME")?).join(".local/share"),
-        },
-    };
-    Some(base.join("ageofrust").join("de2"))
+    oar_convert::paths::data_dir(std::env::consts::OS, |k| std::env::var(k).ok())
 }
 
 /// The message for a civilisation name the data does not have, with some
@@ -173,6 +166,109 @@ pub fn choose_civ(
         *slot = id;
     }
     Ok(())
+}
+
+/// What came of making sure the default data folder is current.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Prepared {
+    /// The folder already held current data.
+    Ready,
+    /// Out of date or missing, and converted again from the game install.
+    Converted,
+    /// Could not be made current; play the sandbox and show this warning.
+    Fallback(String),
+}
+
+/// Makes sure `dir` holds current converted data. Old or missing data is
+/// converted again from `source`, the game install, if there is one; without a
+/// source, or when converting fails, the answer is a warning to fall back
+/// with. `convert` does the conversion of the install at the first path into
+/// the folder at the second.
+pub fn prepare(
+    dir: &Path,
+    source: Option<PathBuf>,
+    convert: &mut dyn FnMut(&Path, &Path) -> Result<(), String>,
+) -> Prepared {
+    use oar_convert::pipeline::{Freshness, freshness};
+    let state = freshness(dir);
+    if state == Freshness::Current {
+        return Prepared::Ready;
+    }
+    let why = match &state {
+        Freshness::Stale(reason) => format!(
+            " The converted data in {} is out of date: {reason}.",
+            dir.display()
+        ),
+        _ => format!(" There is no converted data in {} either.", dir.display()),
+    };
+    let Some(source) = source else {
+        return Prepared::Fallback(format!(
+            "No Age of Empires II: Definitive Edition install was found to convert the game data from, so the sandbox is played instead.{why}"
+        ));
+    };
+    match convert(&source, dir) {
+        Ok(()) => Prepared::Converted,
+        Err(e) => Prepared::Fallback(format!(
+            "Converting {} failed ({e}), so the sandbox is played instead.{why}",
+            source.display()
+        )),
+    }
+}
+
+/// Makes the default data folder current before the game starts, converting
+/// the installed game again if it is out of date; progress goes to the
+/// console, since the window is not open yet. `None` when the folder is
+/// current or was just converted; else the warning to show with the sandbox.
+pub fn prepare_default() -> Option<String> {
+    let dir = default_dir()?;
+    // Data made before the folders were numbered, of the right format, moves
+    // into this build's folder rather than being converted again.
+    if let Some(root) = dir.parent()
+        && oar_convert::paths::adopt_legacy(root, oar_data::DATA_FORMAT)
+    {
+        eprintln!(
+            "Moved the game data in {} to {}.",
+            root.join("de2").display(),
+            dir.display()
+        );
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    let source = home.and_then(|h| oar_convert::game::find(&h));
+    let result = prepare(&dir, source, &mut |game, out| {
+        eprintln!(
+            "The game data in {} is missing or out of date. Converting {}: this takes a few minutes.",
+            out.display(),
+            game.display()
+        );
+        oar_convert::pipeline::convert(game, out, true, true, &mut |line| eprintln!("{line}"))
+            .map(|_| ())
+    });
+    let tidy = |dir: &Path| {
+        // Old formats' folders hold several GB each: only this build's and
+        // the newest other one are kept.
+        if let Some(root) = dir.parent() {
+            for gone in oar_convert::paths::tidy(root, oar_data::DATA_FORMAT) {
+                eprintln!("Removed the old game data in {}.", gone.display());
+            }
+        }
+    };
+    match result {
+        Prepared::Ready => {
+            tidy(&dir);
+            None
+        }
+        Prepared::Converted => {
+            eprintln!("Conversion done.");
+            tidy(&dir);
+            None
+        }
+        Prepared::Fallback(warning) => {
+            eprintln!("{warning}");
+            Some(warning)
+        }
+    }
 }
 
 /// The content the options ask for.
@@ -263,7 +359,7 @@ pub fn load_from(dir: Option<PathBuf>) -> Content {
 mod tests {
     use std::path::PathBuf;
 
-    use super::{Origin, choose_civ, load_from};
+    use super::{Origin, Prepared, choose_civ, load_from, prepare};
 
     fn dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("oar-content-{name}-{}", std::process::id()));
@@ -272,6 +368,95 @@ mod tests {
     }
 
     const SANDBOX: &str = include_str!("../../../assets/sandbox.ron");
+
+    fn folder(tag: &str, converted: bool) -> PathBuf {
+        let d = dir(&format!("prep-{tag}"));
+        if converted {
+            std::fs::write(d.join("data.ron"), "x").unwrap();
+            std::fs::write(d.join("format.txt"), oar_data::format_text()).unwrap();
+            std::fs::create_dir_all(d.join("ui")).unwrap();
+        }
+        d
+    }
+
+    #[test]
+    fn current_data_is_left_alone() {
+        let d = folder("current", true);
+        let mut converted = false;
+        let result = prepare(&d, Some(PathBuf::from("/game")), &mut |_, _| {
+            converted = true;
+            Ok(())
+        });
+        assert_eq!(result, Prepared::Ready);
+        assert!(!converted, "nothing to convert");
+    }
+
+    #[test]
+    fn old_data_is_converted_again_from_the_install() {
+        let d = folder("old", true);
+        std::fs::write(d.join("format.txt"), "1\n").unwrap();
+        let mut seen = None;
+        let result = prepare(&d, Some(PathBuf::from("/game")), &mut |from, to| {
+            seen = Some((from.to_path_buf(), to.to_path_buf()));
+            Ok(())
+        });
+        assert_eq!(result, Prepared::Converted);
+        assert_eq!(seen, Some((PathBuf::from("/game"), d)));
+    }
+
+    #[test]
+    fn missing_data_is_converted_too() {
+        let d = folder("missing", false);
+        let result = prepare(&d, Some(PathBuf::from("/game")), &mut |_, _| Ok(()));
+        assert_eq!(result, Prepared::Converted);
+    }
+
+    #[test]
+    fn without_an_install_old_data_falls_back_with_a_warning_that_says_why() {
+        let d = folder("nosource", true);
+        std::fs::write(d.join("format.txt"), "1\n").unwrap();
+        let mut asked = false;
+        let result = prepare(&d, None, &mut |_, _| {
+            asked = true;
+            Ok(())
+        });
+        let Prepared::Fallback(warning) = result else {
+            panic!("no source, no conversion")
+        };
+        assert!(!asked);
+        assert!(warning.contains("No Age of Empires II"), "{warning}");
+        assert!(
+            warning.contains("sandbox"),
+            "falling back is said: {warning}"
+        );
+        assert!(
+            warning.contains("format 1"),
+            "and the data's age: {warning}"
+        );
+    }
+
+    #[test]
+    fn without_an_install_or_data_it_falls_back_too() {
+        let d = folder("nothing", false);
+        let Prepared::Fallback(warning) = prepare(&d, None, &mut |_, _| Ok(())) else {
+            panic!("nothing to play")
+        };
+        assert!(warning.contains("No Age of Empires II") && warning.contains("sandbox"));
+    }
+
+    #[test]
+    fn a_conversion_that_fails_falls_back_with_its_error() {
+        let d = folder("failing", false);
+        let Prepared::Fallback(warning) = prepare(&d, Some(PathBuf::from("/game")), &mut |_, _| {
+            Err("cannot read the dat".to_string())
+        }) else {
+            panic!("a failed conversion falls back")
+        };
+        assert!(
+            warning.contains("cannot read the dat") && warning.contains("sandbox"),
+            "{warning}"
+        );
+    }
 
     #[test]
     fn a_player_can_be_given_another_civ_by_name() {

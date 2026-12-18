@@ -143,6 +143,14 @@ fn spawn(
                                 ..default()
                             },
                         ));
+                        // Below the title, where a long warning is seen: at the
+                        // bottom it would run off the window.
+                        panel.spawn((
+                            StatusLine,
+                            Text::new(""),
+                            TextFont::from_font_size(14.0),
+                            TextColor(STATUS),
+                        ));
                         label(panel, "Name");
                         field(panel, Field::Name, &launch.name, true);
                         button(panel, skin, Action::Play, "Play the sandbox");
@@ -160,12 +168,6 @@ fn spawn(
                         label(panel, "Sound");
                         volume_rows(panel, &volumes, BUTTON, skin);
                         button(panel, skin, Action::Quit, "Quit");
-                        panel.spawn((
-                            StatusLine,
-                            Text::new(""),
-                            TextFont::from_font_size(16.0),
-                            TextColor(STATUS),
-                        ));
                     });
             });
         });
