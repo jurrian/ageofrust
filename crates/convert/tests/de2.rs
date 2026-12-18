@@ -709,3 +709,28 @@ fn attack_swings_come_from_the_attack_graphics() {
     let militia = data.unit_type(data.unit_type_id("militia").unwrap());
     assert!(militia.attack.as_ref().unwrap().swing > oar_core::Fixed::ZERO);
 }
+
+#[test]
+fn felled_trees_leave_a_stump_that_decays() {
+    let Some(game) = game() else { return };
+    let data = converted(&game);
+    let trees: Vec<_> = data
+        .unit_types
+        .iter()
+        .filter(|t| t.leaves.is_some())
+        .collect();
+    assert!(trees.len() >= 10, "{} trees leave something", trees.len());
+    let mut left = std::collections::BTreeMap::new();
+    for t in &trees {
+        let stump = data.unit_type(t.leaves_id.expect("resolved"));
+        assert!(t.supply.is_some(), "{} is a wood source", t.name);
+        assert!(stump.supply.is_none(), "{} holds no wood", stump.name);
+        assert!(stump.footprint.is_none(), "{} does not block", stump.name);
+        *left
+            .entry((stump.name.clone(), stump.lifetime))
+            .or_insert(0) += 1;
+    }
+    eprintln!("what trees leave: {left:?}");
+    let stump = data.unit_type(data.unit_type_id("stump").expect("the stump is converted"));
+    assert_eq!(stump.lifetime, Some(oar_core::Fixed::from_int(180)));
+}

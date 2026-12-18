@@ -147,6 +147,17 @@ pub struct UnitType {
     /// Units it can hold inside; `None` for most types.
     #[serde(default)]
     pub garrison: Option<Garrison>,
+    /// Name of the unit type that takes its place where it stands when it is
+    /// used up, such as the stump of a felled tree.
+    #[serde(default)]
+    pub leaves: Option<String>,
+    /// [`UnitType::leaves`] resolved on load.
+    #[serde(skip)]
+    pub leaves_id: Option<UnitTypeId>,
+    /// Seconds it lasts before it vanishes by itself, such as a stump or a
+    /// carcass; `None` for units that stay.
+    #[serde(default)]
+    pub lifetime: Option<Fixed>,
 }
 
 /// What a building can hold: how many units, and which types.
@@ -401,7 +412,17 @@ impl GameData {
                 Some(g) => ids(&g.accepts, &u.name)?,
                 None => Vec::new(),
             };
-            resolved.push((trains, builds, accepts));
+            let leaves = match &u.leaves {
+                Some(name) => Some(
+                    self.unit_type_id(name)
+                        .ok_or_else(|| invalid(&u.name, format!("unknown unit type {name:?}")))?,
+                ),
+                None => None,
+            };
+            if u.lifetime.is_some_and(|l| l <= Fixed::ZERO) {
+                return Err(invalid(&u.name, "lifetime must be positive".to_string()));
+            }
+            resolved.push((trains, builds, accepts, leaves));
         }
         let techs = |names: &[String], owner: &str| -> Result<Vec<TechId>, DataError> {
             names
@@ -457,11 +478,12 @@ impl GameData {
             }
             civ_ids.push((bonuses, techs, units));
         }
-        for ((u, (trains, builds, accepts)), requires) in
+        for ((u, (trains, builds, accepts, leaves)), requires) in
             self.unit_types.iter_mut().zip(resolved).zip(unit_requires)
         {
             u.train_ids = trains;
             u.build_ids = builds;
+            u.leaves_id = leaves;
             if let Some(g) = &mut u.garrison {
                 g.accepts_ids = accepts;
             }
@@ -768,6 +790,10 @@ impl GameData {
                 .map(|t| t.0)
                 .collect::<Vec<u16>>()
                 .hash_state(&mut h);
+            // Nothing is added for the usual unit, so older data hashes as before.
+            if u.leaves_id.is_some() || u.lifetime.is_some() {
+                (u.leaves_id.map(|t| t.0), u.lifetime).hash_state(&mut h);
+            }
         }
         (self.civs.len() as u64).hash_state(&mut h);
         for c in &self.civs {
@@ -895,7 +921,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 3;
+pub const DATA_FORMAT: u32 = 4;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {
@@ -1210,6 +1236,37 @@ mod tests {
             Err(DataError::Invalid { name, .. }) => name,
             other => panic!("expected Invalid, got {other:?}"),
         }
+    }
+
+    /// The sandbox with a stump that lasts `lifetime` seconds, left by trees.
+    fn with_stump(lifetime: &str, leaves: &str) -> String {
+        let text = SANDBOX.replacen(
+            "    ],\n    techs: [",
+            &format!(
+                "        (name: \"stump\", default_armor: 0, hp: 1, radius: 0.1, lifetime: {lifetime}),\n    ],\n    techs: ["
+            ),
+            1,
+        );
+        let tree = "name: \"tree\", default_armor: 0, hp: 20, radius: 0.5, footprint: 1,";
+        assert!(text.contains(tree));
+        text.replace(tree, &format!("{tree} leaves: \"{leaves}\","))
+    }
+
+    #[test]
+    fn what_a_unit_leaves_resolves_and_is_checked() {
+        let data = GameData::from_ron(&with_stump("180", "stump")).unwrap();
+        let stump = data.unit_type_id("stump").unwrap();
+        let tree = data.unit_type(data.unit_type_id("tree").unwrap());
+        assert_eq!(tree.leaves_id, Some(stump));
+        assert_eq!(data.unit_type(stump).lifetime, Some(Fixed::from_int(180)));
+        assert_eq!(invalid_name(&with_stump("180", "dragon")), "tree");
+        assert_eq!(invalid_name(&with_stump("0", "stump")), "stump");
+        let plain = GameData::from_ron(SANDBOX).unwrap();
+        assert_ne!(data.checksum(), plain.checksum(), "covered by the checksum");
+        let mut longer = data.clone();
+        let i = usize::from(stump.0);
+        longer.unit_types[i].lifetime = Some(Fixed::from_int(181));
+        assert_ne!(data.checksum(), longer.checksum());
     }
 
     #[test]

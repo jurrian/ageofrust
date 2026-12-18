@@ -124,6 +124,7 @@ impl Sim {
                 })
                 .collect(),
             progress: u.progress.raw(),
+            decay: u.decay,
             garrisoned: u.garrisoned.iter().map(|g| self.unit_save(g)).collect(),
         }
     }
@@ -289,6 +290,10 @@ impl Sim {
                 path: u.path.iter().map(|&p| from_raw2(p)).collect(),
                 queue,
                 progress: Fixed::from_raw(u.progress),
+                // Only what has a lifetime decays; a unit whose type lost it stays.
+                decay: u
+                    .decay
+                    .filter(|_| data.unit_type(unit_type).lifetime.is_some()),
                 garrisoned: Vec::new(),
             })
         };

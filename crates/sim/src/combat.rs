@@ -15,7 +15,7 @@ use crate::sim::Sim;
 use crate::unit::{Task, UnitId};
 
 /// Whole ticks in `seconds`, rounded up.
-fn ticks(seconds: Fixed) -> u32 {
+pub(crate) fn ticks(seconds: Fixed) -> u32 {
     let ticks = seconds * Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
     let whole = (ticks.raw() + (1 << Fixed::FRAC_BITS) - 1) >> Fixed::FRAC_BITS;
     u32::try_from(whole).expect("fits u32 ticks")

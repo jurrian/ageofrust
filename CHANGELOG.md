@@ -7,6 +7,18 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-18
+
+### Added
+
+- **Stumps:** a felled tree leaves a stump where it stood. The stump lasts 3 minutes and then vanishes, as DE's data says. Reconvert the game data to get stumps.
+
+### Changed
+
+- **Saves:** the save format is now 3 (the time a stump has left). Saves from formats 1 and 2 still load.
+- **Multiplayer:** the protocol number is 5, so 0.8 cannot play against older versions.
+- **Converted data:** the data format is now 4. Old data is refused with a message to reconvert.
+
 ## [0.7.0] - 2026-12-18
 
 ### Changed

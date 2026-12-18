@@ -19,6 +19,7 @@ pub mod compat;
 pub mod schema;
 mod sim;
 mod v1;
+mod v2;
 
 use std::fmt;
 
@@ -29,7 +30,7 @@ pub use compat::{Compat, check};
 pub use schema::*;
 
 /// The save file format written by this game.
-pub const SAVE_FORMAT: u32 = 2;
+pub const SAVE_FORMAT: u32 = 3;
 /// The game version, written into every save.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -122,6 +123,9 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
         ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))
     } else if format == 1 {
         let old: v1::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
+        Ok(old.migrate().migrate())
+    } else if format == 2 {
+        let old: v2::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
         Ok(old.migrate())
     } else if format > SAVE_FORMAT {
         Err(SaveError::TooNew { format })
@@ -179,6 +183,7 @@ mod tests {
             path: vec![[1, -2], [i64::MAX, 0]],
             queue,
             progress: -1,
+            decay: Some(7),
             garrisoned: Vec::new(),
         }
     }

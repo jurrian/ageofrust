@@ -528,6 +528,7 @@ impl Sim {
         }
         self.enter_buildings();
         self.remove_exhausted_sites();
+        self.decay_units();
         self.remove_dead();
     }
 

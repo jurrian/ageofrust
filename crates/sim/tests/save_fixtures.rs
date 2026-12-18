@@ -47,6 +47,7 @@ fn facts(n: u32) -> Facts {
     match n {
         1 => FACTS_1,
         2 => FACTS_2,
+        3 => FACTS_3,
         _ => panic!("no facts for fixture format-{n}; add a row to facts()"),
     }
 }
@@ -94,6 +95,9 @@ const FACTS_2: Facts = Facts {
     ],
     inside: &[(0, 3)],
 };
+
+/// Format 3: the same game; units now carry a decay timer, none decaying here.
+const FACTS_3: Facts = FACTS_2;
 
 /// Parses `format-N.save.ron` with N a plain number without leading zeros.
 fn parse_fixture_name(name: &str) -> Result<u32, String> {
@@ -227,6 +231,23 @@ fn a_format_1_save_is_migrated_to_the_current_format() {
         "nothing was ever inside a building"
     );
     assert_eq!(file.sim.units.len(), FACTS_1.units, "no unit was lost");
+}
+
+#[test]
+fn a_format_2_save_is_migrated_to_the_current_format() {
+    let text = std::fs::read_to_string(fixture_path(2)).unwrap();
+    let file = from_text(&text).unwrap();
+    assert_eq!(file.format, SAVE_FORMAT);
+    assert!(
+        file.sim.units.iter().all(|u| u.decay.is_none()),
+        "nothing was ever decaying"
+    );
+    assert_eq!(file.sim.units.len(), FACTS_2.units, "no unit was lost");
+    assert_eq!(
+        file.sim.units[0].garrisoned.len(),
+        1,
+        "the garrison survives the migration"
+    );
 }
 
 #[test]

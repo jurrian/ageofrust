@@ -35,6 +35,13 @@ const RESOURCE_CLASSES: [i16; 7] = [7, 8, 9, 10, 15, 32, 58];
 /// schema has no place for.
 const FARM_CLASS: i16 = 49;
 
+/// The class of trees, which leave a stump when they are felled.
+const TREE_CLASS: i16 = 15;
+
+/// The resource that counts down how long a stump or a carcass lasts: its
+/// amount is the time, and `resource_decay` how much of it goes each second.
+const DECAY_TIME: i16 = 12;
+
 /// A farm's food in DE.
 const FARM_FOOD: u32 = 175;
 
@@ -108,9 +115,24 @@ fn selected(dat: &Dat) -> Vec<usize> {
             (RESOURCE_CLASSES.contains(&u.object.head.unit_class) && holds).then_some(id)
         }));
     }
+    // What felled trees leave, so that it can be drawn and counted down.
+    let stumps: Vec<usize> = ids
+        .iter()
+        .filter_map(|&id| leftover_of(dat, id))
+        .filter(|&id| source(dat, id).is_some())
+        .collect();
+    ids.extend(stumps);
     ids.sort_unstable();
     ids.dedup();
     ids
+}
+
+/// The unit a tree leaves when it is used up: its dead unit.
+fn leftover_of(dat: &Dat, id: usize) -> Option<usize> {
+    let head = &source(dat, id)?.object.head;
+    (head.unit_class == TREE_CLASS)
+        .then(|| usize::try_from(head.dead_unit_id).ok())
+        .flatten()
 }
 
 /// Converts the selected units.
@@ -140,6 +162,13 @@ pub fn convert_units(dat: &Dat, names: &mut Names<'_>, report: &mut Report) -> U
         })
         .collect();
     let index: BTreeMap<usize, usize> = ids.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+
+    // Trees leave a stump.
+    for (t, &id) in types.iter_mut().zip(&ids) {
+        if let Some(stump) = leftover_of(dat, id).and_then(|s| index.get(&s)) {
+            t.leaves = Some(name_of[&ids[*stump]].clone());
+        }
+    }
 
     // Gathering and drop sites come from the villager's per-task variants.
     if let Some(&v) = index.get(&VILLAGER) {
@@ -480,6 +509,14 @@ fn unit_type(
         train_ids: Vec::new(),
         build_ids: Vec::new(),
         garrison: None,
+        leaves: None,
+        leaves_id: None,
+        lifetime: head
+            .resource_storage
+            .iter()
+            .find(|s| s.kind == DECAY_TIME && s.amount > 0.0)
+            .filter(|_| head.resource_decay > 0.0)
+            .map(|s| fixed(s.amount / head.resource_decay).max(Fixed::ONE)),
     }
 }
 
