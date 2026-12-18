@@ -20,3 +20,12 @@ quinn = { version = "0.11", default-features = false, features = ["runtime-tokio
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rcgen = "0.14"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "sync", "io-util", "time"] }
+
+# Dependencies are built optimised even in debug builds: an unoptimised
+# Bevy is too slow to play. The workspace's own crates stay quick to build
+# and easy to debug.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev]
+opt-level = 1

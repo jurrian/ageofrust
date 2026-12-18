@@ -817,17 +817,20 @@ fn sync_views(
     mut cues: ResMut<audio::Cues>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
-    mut views: Query<(&mut UnitView, &mut MeshMaterial2d<ColorMaterial>)>,
+    // Every view counts, with sprites or a plain shape.
+    mut views: Query<(&mut UnitView, Option<&mut MeshMaterial2d<ColorMaterial>>)>,
 ) {
     let sim = &game.sim;
     let mut drawn = BTreeSet::new();
-    for (mut view, mut material) in &mut views {
+    for (mut view, material) in &mut views {
         drawn.insert(view.0);
         if let Some(unit) = sim.unit(view.0)
             && unit.is_complete() != view.1
         {
             view.1 = unit.is_complete();
-            material.0 = materials.add(unit_color(sim, unit));
+            if let Some(mut material) = material {
+                material.0 = materials.add(unit_color(sim, unit));
+            }
         }
     }
     for unit in sim.units().iter().filter(|u| !drawn.contains(&u.id)) {
@@ -1497,6 +1500,53 @@ mod tests {
         assert_eq!(state(&app), AppState::Menu);
         assert!(app.world().get_resource::<Game>().is_none());
         button(&mut app, Action::Play);
+    }
+
+    #[test]
+    fn each_unit_drawn_with_sprites_gets_one_view() {
+        use oar_data::{SpriteManifest, UnitGraphics};
+
+        let mut app = app(Mode::Offline);
+        let mut content = crate::content::sandbox(None);
+        let units = content
+            .data
+            .unit_types
+            .iter()
+            .map(|t| {
+                let graphics = UnitGraphics {
+                    idle: Some(format!("{}_idle", t.name)),
+                    walk: None,
+                    attack: None,
+                    death: None,
+                    annexes: Vec::new(),
+                    jobs: Default::default(),
+                };
+                (t.name.clone(), graphics)
+            })
+            .collect();
+        content.sprites = Some(std::sync::Arc::new(crate::content::Sprites {
+            dir: std::env::temp_dir(),
+            manifest: SpriteManifest {
+                units,
+                ..SpriteManifest::default()
+            },
+        }));
+        app.insert_resource(content);
+        app.add_systems(
+            Update,
+            super::sync_views.run_if(in_state(AppState::Playing)),
+        );
+        enter(&mut app, AppState::Playing);
+        for _ in 0..3 {
+            app.update();
+        }
+        let units = app.world().resource::<Game>().sim.units().len();
+        let views = app
+            .world_mut()
+            .query::<&super::UnitView>()
+            .iter(app.world())
+            .count();
+        assert_eq!(views, units, "one view per unit, however many frames pass");
     }
 
     #[test]
