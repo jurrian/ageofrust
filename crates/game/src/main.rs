@@ -5,6 +5,7 @@ mod audio;
 mod bench;
 mod content;
 mod de_hud;
+mod enemies;
 mod fog;
 mod fps;
 mod hud;
@@ -138,7 +139,14 @@ fn main() -> AppExit {
         eprintln!("{}", content::unknown_civ(&content.data, civ));
         return AppExit::error();
     }
-    app.insert_resource(CivChoice(options.civ.clone()));
+    if let Some((name, _)) = &options.enemy
+        && content.data.unit_type_id(name).is_none()
+    {
+        eprintln!("unknown unit {name:?} for --enemy");
+        return AppExit::error();
+    }
+    app.insert_resource(CivChoice(options.civ.clone()))
+        .insert_resource(EnemyChoice(options.enemy.clone()));
     let skin = skin::for_content(
         &content,
         &mut app.world_mut().resource_mut::<Assets<Image>>(),
@@ -245,6 +253,10 @@ struct MapChoice {
     seed: Option<u64>,
 }
 
+/// The enemies to place next to the local town centre, from `--enemy`.
+#[derive(Resource, Clone, Debug, Default)]
+struct EnemyChoice(Option<(String, usize)>);
+
 /// The civilisation the local player plays, from `--civ`.
 #[derive(Resource, Clone, Debug, Default)]
 struct CivChoice(Option<String>);
@@ -261,6 +273,7 @@ fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
         .init_resource::<view::Viewport>()
         .init_resource::<AiChoice>()
         .init_resource::<CivChoice>()
+        .init_resource::<EnemyChoice>()
         .insert_resource(StopAt(stop_at))
         .insert_state(initial)
         .add_systems(
@@ -290,6 +303,7 @@ fn start_game(
     ai: Res<AiChoice>,
     bench: Option<Res<bench::BenchRun>>,
     civ: Res<CivChoice>,
+    enemy: Res<EnemyChoice>,
     mut next: ResMut<NextState<AppState>>,
 ) {
     let data = content.data.clone();
@@ -308,6 +322,18 @@ fn start_game(
     if let (Some(civ), Mode::Offline) = (&civ.0, &launch.mode) {
         content::choose_civ(&mut setup, &data, civ, sandbox::LOCAL_PLAYER)
             .expect("checked at startup");
+    }
+    // `--enemy` puts units of player 2 next to the local town centre.
+    if let (Some((name, count)), Mode::Offline) = (&enemy.0, &launch.mode) {
+        enemies::add_enemies(
+            &mut setup,
+            &data,
+            name,
+            *count,
+            sandbox::LOCAL_PLAYER,
+            PlayerId(1),
+        )
+        .unwrap_or_else(|e| warn!("--enemy: {e}"));
     }
     let players = setup.players;
     let sim = Sim::new(data.clone(), &setup).expect("sandbox setup is valid");
@@ -1096,7 +1122,7 @@ fn animate_sprites(
                 sprited.facing = Some(d.to_angle());
             }
         }
-        let role = sprites::role(moving, working);
+        let role = sprites::role_of(sim.type_of(unit).footprint.is_some(), moving, working);
         let carrying = unit
             .carrying
             .is_some_and(|(_, amount)| amount > oar_core::Fixed::ZERO);

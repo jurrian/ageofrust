@@ -889,7 +889,11 @@ mod tests {
         let info = selection_info(&sim, &[tree].into()).unwrap();
         assert_eq!(info.title, "Tree");
         assert_eq!(info.owner, None, "nobody's");
-        assert_eq!((info.hp, info.armour, info.attack), (None, None, None), "a tree has no figures");
+        assert_eq!(
+            (info.hp, info.armour, info.attack),
+            (None, None, None),
+            "a tree has no figures"
+        );
         assert!(
             info.details.iter().any(|l| l.starts_with("Wood left")),
             "{:?}",
