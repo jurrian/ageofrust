@@ -1,0 +1,372 @@
+//! Named save slots: one `<name>.save.ron` file per slot in the saves folder.
+#![allow(dead_code)] // Tasks 6 and 7 use it; remove with them.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use oar_sim::save::{self, Compat, Header, SaveFile};
+
+const EXTENSION: &str = ".save.ron";
+const MAX_STEM: usize = 60;
+
+/// The `saves` folder next to the settings file.
+pub fn saves_dir() -> Option<PathBuf> {
+    Some(crate::settings::settings_path()?.parent()?.join("saves"))
+}
+
+fn is_reserved(stem: &str) -> bool {
+    let s = stem.trim().to_lowercase();
+    matches!(s.as_str(), "con" | "prn" | "aux" | "nul")
+        || ["com", "lpt"]
+            .iter()
+            .any(|p| matches!(s.strip_prefix(p), Some(d) if d.len() == 1 && matches!(d.as_bytes()[0], b'1'..=b'9')))
+}
+
+/// The file name for a slot name. Two names with the same result are the same
+/// slot. The result never contains a path separator.
+pub fn slot_file_name(name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("The save name is empty.".to_string());
+    }
+    let mut stem = String::new();
+    let mut last_space = false;
+    for c in name.chars() {
+        if c == ' ' {
+            if !last_space {
+                stem.push(' ');
+            }
+            last_space = true;
+            continue;
+        }
+        last_space = false;
+        if c.is_alphanumeric() || c == '-' || c == '_' {
+            stem.push(c);
+        } else {
+            stem.push('_');
+        }
+    }
+    let stem: String = stem.to_lowercase().chars().take(MAX_STEM).collect();
+    let stem = stem.trim_end_matches(['.', ' ']).to_string();
+    if stem.is_empty() {
+        return Err("The save name has no usable characters.".to_string());
+    }
+    let before_dot = name.split('.').next().unwrap_or("");
+    let stem = if is_reserved(&stem) || is_reserved(before_dot) {
+        format!("_{stem}")
+    } else {
+        stem
+    };
+    Ok(format!("{stem}{EXTENSION}"))
+}
+
+/// One entry of the save list.
+#[derive(Clone, Debug)]
+pub struct SlotInfo {
+    pub file: String,
+    pub header: Result<Header, String>,
+    pub compat: Option<Compat>,
+}
+
+/// Every `*.save.ron` in the folder, newest first. Broken files are listed
+/// with their error. A missing folder is an empty list.
+pub fn list_slots(dir: &Path, running_version: &str) -> Vec<SlotInfo> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut slots: Vec<SlotInfo> = entries
+        .flatten()
+        .filter_map(|e| {
+            let file = e.file_name().into_string().ok()?;
+            if !file.ends_with(EXTENSION) || !e.path().is_file() {
+                return None;
+            }
+            let header = fs::read_to_string(e.path())
+                .map_err(|err| format!("The save file could not be read: {err}"))
+                .and_then(|text| save::peek(&text).map_err(|err| err.to_string()));
+            let compat = header
+                .as_ref()
+                .ok()
+                .map(|h| save::check(h.format, &h.version, running_version));
+            Some(SlotInfo {
+                file,
+                header,
+                compat,
+            })
+        })
+        .collect();
+    let key = |s: &SlotInfo| s.header.as_ref().map_or(0, |h| h.saved_at);
+    slots.sort_by(|a, b| key(b).cmp(&key(a)).then_with(|| a.file.cmp(&b.file)));
+    slots
+}
+
+/// Writes a save to its slot: a temporary file in the same folder, then a
+/// rename over the slot, so a failed write keeps the old save.
+pub fn save_slot(dir: &Path, file: &SaveFile) -> Result<(), String> {
+    let slot = slot_file_name(&file.name)?;
+    let text = save::to_text(file).map_err(|e| e.to_string())?;
+    fs::create_dir_all(dir).map_err(|e| format!("Could not create the saves folder: {e}"))?;
+    let target = dir.join(&slot);
+    let tmp = dir.join(format!("{slot}.tmp"));
+    if tmp.is_file() {
+        fs::remove_file(&tmp)
+            .map_err(|e| format!("Could not remove a stale temporary file: {e}"))?;
+    }
+    let written = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .and_then(|mut f| {
+            f.write_all(text.as_bytes())?;
+            f.sync_all()
+        });
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("Could not write the save: {e}"));
+    }
+    fs::rename(&tmp, &target).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("Could not replace the save: {e}")
+    })
+}
+
+/// Loads a slot. Refuses saves of another major version and of newer formats;
+/// a newer minor version loads and is returned as `Compat::Warn`.
+pub fn load_slot(
+    dir: &Path,
+    name: &str,
+    running_version: &str,
+) -> Result<(SaveFile, Compat), String> {
+    let path = dir.join(slot_file_name(name)?);
+    let text =
+        fs::read_to_string(&path).map_err(|e| format!("The save file could not be read: {e}"))?;
+    let header = save::peek(&text).map_err(|e| e.to_string())?;
+    let compat = save::check(header.format, &header.version, running_version);
+    match &compat {
+        Compat::Incompatible { saved, running } => Err(format!(
+            "This save was made by version {saved} and cannot be loaded by version {running}: \
+             a different major version may break saves."
+        )),
+        Compat::TooNew { format } => Err(format!(
+            "This save uses format {format}, which is newer than this game understands. \
+             Please update the game."
+        )),
+        _ => Ok((save::from_text(&text).map_err(|e| e.to_string())?, compat)),
+    }
+}
+
+/// Deletes one slot.
+pub fn delete_slot(dir: &Path, name: &str) -> Result<(), String> {
+    fs::remove_file(dir.join(slot_file_name(name)?))
+        .map_err(|e| format!("Could not delete the save: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oar_core::Checksum;
+    use oar_sim::save::{ClientSave, FogSave, MapSave, SAVE_FORMAT, SimSave};
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+    struct Dir(PathBuf);
+    impl Dir {
+        fn new() -> Dir {
+            let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+            let p = std::env::temp_dir().join(format!("oar-saves-test-{}-{n}", std::process::id()));
+            let _ = fs::remove_dir_all(&p);
+            Dir(p.join("saves"))
+        }
+    }
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(self.0.parent().unwrap());
+        }
+    }
+
+    fn save_file(name: &str, version: &str, saved_at: u64) -> SaveFile {
+        SaveFile {
+            format: SAVE_FORMAT,
+            version: version.to_string(),
+            name: name.to_string(),
+            saved_at,
+            tick: 7,
+            data: Checksum(1),
+            state: Checksum(2),
+            sim: SimSave {
+                tick: 7,
+                rng: [1, 2, 3, 4],
+                next_id: 1,
+                defeated: vec![false],
+                stockpiles: vec![[0; 4]],
+                players: vec![],
+                map: MapSave {
+                    width: 0,
+                    height: 0,
+                    terrains: vec![],
+                    tiles: vec![],
+                },
+                units: vec![],
+            },
+            client: ClientSave {
+                player: 0,
+                ai: vec![],
+                start_units: 0,
+                fog: FogSave {
+                    width: 0,
+                    height: 0,
+                    explored: String::new(),
+                    seen: vec![],
+                },
+                camera: [0.0, 0.0, 1.0],
+                selected: vec![],
+            },
+        }
+    }
+
+    #[test]
+    fn file_names() {
+        assert_eq!(slot_file_name("My game").unwrap(), "my game.save.ron");
+        for bad in ["../x", "a/b", "C:\\x", "..\\..\\y", "/etc/passwd"] {
+            let dir = Path::new("/base/saves");
+            let f = slot_file_name(bad).unwrap();
+            assert!(!f.contains(['/', '\\', ':']), "{f}");
+            assert_eq!(dir.join(&f).parent().unwrap(), dir, "{bad}");
+        }
+        for r in ["CON", "nul.txt", "COM1", "lpt9", "Aux"] {
+            assert!(slot_file_name(r).unwrap().starts_with('_'), "{r}");
+        }
+        assert!(!slot_file_name("com10").unwrap().starts_with('_'));
+        assert!(!slot_file_name("Game.").unwrap().contains(".."));
+        assert!(
+            !slot_file_name("Game.")
+                .unwrap()
+                .trim_end_matches(EXTENSION)
+                .ends_with('.')
+        );
+        for n in ["ÄÖ", "🙂"] {
+            let f = slot_file_name(n).unwrap();
+            assert!(f.ends_with(EXTENSION) && f.len() > EXTENSION.len());
+        }
+        assert_eq!(slot_file_name("ÄÖ").unwrap(), "äö.save.ron");
+        let long = slot_file_name(&"x".repeat(500)).unwrap();
+        assert!(long.len() - EXTENSION.len() <= 60);
+        assert_eq!(slot_file_name("A").unwrap(), slot_file_name("a").unwrap());
+        assert_eq!(slot_file_name("a  b").unwrap(), "a b.save.ron");
+        assert!(slot_file_name("").is_err());
+        assert!(slot_file_name("   ").is_err());
+    }
+
+    #[test]
+    fn save_then_load_round_trips() {
+        let d = Dir::new();
+        let f = save_file("One", "0.1.0", 10);
+        save_slot(&d.0, &f).unwrap();
+        let (loaded, compat) = load_slot(&d.0, "one", "0.1.0+5.abc").unwrap();
+        assert_eq!(loaded, f);
+        assert_eq!(compat, Compat::Fine);
+    }
+
+    #[test]
+    fn overwrite_replaces_the_slot() {
+        let d = Dir::new();
+        save_slot(&d.0, &save_file("One", "0.1.0", 10)).unwrap();
+        save_slot(&d.0, &save_file("ONE", "0.1.0", 20)).unwrap();
+        let list = list_slots(&d.0, "0.1.0");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].header.as_ref().unwrap().saved_at, 20);
+    }
+
+    #[test]
+    fn a_failed_write_keeps_the_old_save() {
+        let d = Dir::new();
+        save_slot(&d.0, &save_file("One", "0.1.0", 10)).unwrap();
+        let slot = d.0.join("one.save.ron");
+        let old = fs::read_to_string(&slot).unwrap();
+        fs::create_dir(d.0.join("one.save.ron.tmp")).unwrap();
+        assert!(save_slot(&d.0, &save_file("One", "0.1.0", 99)).is_err());
+        assert_eq!(fs::read_to_string(&slot).unwrap(), old);
+    }
+
+    #[test]
+    fn a_stale_tmp_file_is_replaced() {
+        let d = Dir::new();
+        fs::create_dir_all(&d.0).unwrap();
+        fs::write(d.0.join("one.save.ron.tmp"), "junk").unwrap();
+        save_slot(&d.0, &save_file("One", "0.1.0", 10)).unwrap();
+        assert!(!d.0.join("one.save.ron.tmp").exists());
+    }
+
+    #[test]
+    fn list_is_newest_first_and_includes_broken_files() {
+        let d = Dir::new();
+        save_slot(&d.0, &save_file("old", "0.1.0", 1)).unwrap();
+        save_slot(&d.0, &save_file("new", "0.1.0", 3)).unwrap();
+        save_slot(&d.0, &save_file("mid", "0.1.0", 2)).unwrap();
+        fs::write(d.0.join("broken.save.ron"), "garbage").unwrap();
+        fs::write(d.0.join("x.save.ron.tmp"), "half").unwrap();
+        let list = list_slots(&d.0, "0.1.0");
+        let files: Vec<_> = list.iter().map(|s| s.file.as_str()).collect();
+        assert_eq!(
+            files,
+            [
+                "new.save.ron",
+                "mid.save.ron",
+                "old.save.ron",
+                "broken.save.ron"
+            ]
+        );
+        assert!(list[3].header.is_err() && list[3].compat.is_none());
+        assert_eq!(list[0].compat, Some(Compat::Fine));
+    }
+
+    #[test]
+    fn load_refuses_another_major_and_names_both_versions() {
+        let d = Dir::new();
+        save_slot(&d.0, &save_file("One", "1.0.0", 1)).unwrap();
+        let e = load_slot(&d.0, "One", "0.1.0+3.abc").unwrap_err();
+        assert!(e.contains("1.0.0") && e.contains("0.1.0"), "{e}");
+    }
+
+    #[test]
+    fn load_refuses_a_newer_format() {
+        let d = Dir::new();
+        let mut f = save_file("One", "0.1.0", 1);
+        f.format = SAVE_FORMAT + 1;
+        save_slot(&d.0, &f).unwrap();
+        assert!(
+            load_slot(&d.0, "One", "0.1.0")
+                .unwrap_err()
+                .contains("update")
+        );
+    }
+
+    #[test]
+    fn load_warns_for_a_newer_minor() {
+        let d = Dir::new();
+        save_slot(&d.0, &save_file("One", "0.2.0", 1)).unwrap();
+        let (_, compat) = load_slot(&d.0, "One", "0.1.0").unwrap();
+        assert!(matches!(compat, Compat::Warn { .. }));
+    }
+
+    #[test]
+    fn a_missing_folder_lists_nothing() {
+        let d = Dir::new();
+        assert!(list_slots(&d.0, "0.1.0").is_empty());
+        assert!(load_slot(&d.0, "nope", "0.1.0").is_err());
+    }
+
+    #[test]
+    fn delete_removes_only_that_slot() {
+        let d = Dir::new();
+        save_slot(&d.0, &save_file("a", "0.1.0", 1)).unwrap();
+        save_slot(&d.0, &save_file("b", "0.1.0", 2)).unwrap();
+        delete_slot(&d.0, "A").unwrap();
+        let list = list_slots(&d.0, "0.1.0");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].file, "b.save.ron");
+        assert!(delete_slot(&d.0, "a").is_err());
+    }
+}

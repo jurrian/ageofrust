@@ -12,6 +12,7 @@ mod minimap;
 mod net;
 mod opus_audio;
 mod sandbox;
+mod saves;
 mod settings;
 mod sprites;
 mod start;
