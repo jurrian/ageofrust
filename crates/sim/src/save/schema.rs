@@ -1,0 +1,87 @@
+//! The current save schema (format `SAVE_FORMAT`). Older formats are frozen
+//! copies in `v<N>.rs`; see the module documentation.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SimSave {
+    pub tick: u64,
+    pub rng: [u64; 4],
+    pub next_id: u32,
+    pub defeated: Vec<bool>,
+    pub stockpiles: Vec<[u32; 4]>,
+    pub players: Vec<PlayerSave>,
+    pub map: MapSave,
+    pub units: Vec<UnitSave>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayerSave {
+    pub civ: String,
+    /// Techs in the order researched.
+    pub researched: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MapSave {
+    pub width: u16,
+    pub height: u16,
+    pub terrains: Vec<String>,
+    /// Indices into `terrains`, row-major.
+    pub tiles: Vec<u16>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnitSave {
+    pub id: u32,
+    pub owner: Option<u8>,
+    pub unit_type: String,
+    /// `[ne, se]`, raw fixed-point.
+    pub pos: [i64; 2],
+    pub hp: u32,
+    pub supply_left: Option<u32>,
+    /// Resource index 0 to 3 and the raw amount.
+    pub carrying: Option<(u8, i64)>,
+    pub cooldown: u32,
+    pub construction: Option<i64>,
+    pub task: TaskSave,
+    pub path: Vec<[i64; 2]>,
+    pub queue: Vec<ProductionSave>,
+    pub progress: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TaskSave {
+    Idle,
+    Move,
+    Gather { site: u32 },
+    Deliver { site: u32, dropsite: u32 },
+    Attack { target: u32 },
+    Build { site: u32 },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProductionSave {
+    Unit(String),
+    Tech(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ClientSave {
+    pub player: u8,
+    pub ai: Vec<u8>,
+    pub start_units: u32,
+    pub fog: FogSave,
+    /// x, y, zoom.
+    pub camera: [f32; 3],
+    pub selected: Vec<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FogSave {
+    pub width: u16,
+    pub height: u16,
+    /// Hex bits, see `pack_bits`.
+    pub explored: String,
+    pub seen: Vec<u32>,
+}

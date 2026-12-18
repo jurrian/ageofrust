@@ -4,7 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use oar_core::{Checksum, Fixed, Hasher, Phys2, Rng, StateHash, Tile};
-use oar_data::{CivId, GameData, UnitType, UnitTypeId};
+use oar_data::{CivId, GameData, TechId, UnitType, UnitTypeId};
 use serde::{Deserialize, Serialize};
 
 use crate::command::{
@@ -50,13 +50,15 @@ pub(crate) struct PlayerState {
     pub(crate) types: Vec<UnitType>,
     /// Which techs are researched, indexed by [`TechId`].
     pub(crate) researched: Vec<bool>,
+    /// The techs in the order they were researched.
+    pub(crate) research_order: Vec<TechId>,
     /// The player's civilization.
     pub(crate) civ: CivId,
 }
 
 impl PlayerState {
     /// A player of `civ` at the start: its bonuses applied, nothing researched.
-    fn new(data: &GameData, civ: CivId) -> PlayerState {
+    pub(crate) fn new(data: &GameData, civ: CivId) -> PlayerState {
         let mut types = data.unit_types.clone();
         for effect in &data.civ(civ).bonuses {
             for &id in &effect.unit_ids {
@@ -66,8 +68,30 @@ impl PlayerState {
         PlayerState {
             types,
             researched: vec![false; data.techs.len()],
+            research_order: Vec::new(),
             civ,
         }
+    }
+
+    /// Marks a tech researched and applies its effects to the unit types.
+    /// Returns the hp each effect added to a unit type, non-zero only; units
+    /// already in play gain it, see `Sim::complete_research`.
+    pub(crate) fn apply_tech(&mut self, data: &GameData, tech: TechId) -> Vec<(UnitTypeId, u32)> {
+        self.researched[usize::from(tech.0)] = true;
+        self.research_order.push(tech);
+        let mut gains = Vec::new();
+        for effect in &data.tech(tech).effects {
+            for &id in &effect.unit_ids {
+                let t = &mut self.types[usize::from(id.0)];
+                let before = t.hp;
+                effect.apply(t);
+                let gained = t.hp.saturating_sub(before);
+                if gained > 0 {
+                    gains.push((id, gained));
+                }
+            }
+        }
+        gains
     }
 }
 
@@ -117,8 +141,8 @@ impl std::error::Error for SetupError {}
 #[derive(Clone, Debug)]
 pub struct Sim {
     pub(crate) data: Arc<GameData>,
-    tick: Tick,
-    rng: Rng,
+    pub(crate) tick: Tick,
+    pub(crate) rng: Rng,
     pub(crate) defeated: Vec<bool>,
     /// Resources per player, indexed by [`ResourceKind::index`].
     pub(crate) stockpiles: Vec<[u32; 4]>,
@@ -126,14 +150,14 @@ pub struct Sim {
     pub(crate) players: Vec<PlayerState>,
     /// Commands of the last step that the game state did not allow; not part of the checksum.
     pub(crate) rejections: Vec<Rejected>,
-    map: Map,
+    pub(crate) map: Map,
     pub(crate) units: Vec<Unit>,
     /// ID of the next unit to appear; IDs are never reused.
-    next_id: u32,
+    pub(crate) next_id: u32,
     /// Tiles covered by unit footprints, row-major as [`Map::index`].
-    blocked: Vec<bool>,
+    pub(crate) blocked: Vec<bool>,
     /// Path fields shared within a tick; not part of the game state.
-    fields: crate::pathfinding::FieldCache,
+    pub(crate) fields: crate::pathfinding::FieldCache,
     /// Units by area during a tick; not part of the game state.
     pub(crate) buckets: crate::buckets::Buckets,
 }

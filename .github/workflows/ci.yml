@@ -19,6 +19,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -31,6 +33,36 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Saved-game fixtures stay unchanged
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
+            # A push to main: check what this push added.
+            if [ -z "$BEFORE" ] || [ "${BEFORE//0/}" = "" ]; then
+              echo "No previous commit to compare with (first push); skipping the fixture check."
+              exit 0
+            fi
+            range="$BEFORE..HEAD"
+            base="$BEFORE"
+          else
+            range="origin/main...HEAD"
+            base="origin/main"
+          fi
+          if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+            echo "::error::Cannot check the saved-game fixtures: the base $base is not in this checkout."
+            exit 1
+          fi
+          # Everything except Added: modified, deleted, type changed, ...
+          changed=$(git diff --name-only --no-renames --diff-filter=a "$range" -- crates/sim/tests/saves)
+          if [ -n "$changed" ]; then
+            echo "::error::Saved-game fixtures were changed or deleted, which breaks old saves. That needs a MAJOR version and the user's approval: $changed"
+            exit 1
+          fi
       - name: Test
         run: cargo test --workspace
       - name: Simulation benchmark

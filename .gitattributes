@@ -1,2 +1,4 @@
 # Same bytes on every platform: data files and tests rely on LF line endings.
 * text=auto eol=lf
+# Fixtures are compared byte for byte, so never convert their line endings.
+crates/sim/tests/saves/*.ron -text

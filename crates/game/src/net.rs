@@ -40,6 +40,10 @@ pub struct Options {
     pub ai: bool,
     /// Whether the game starts silent, leaving the saved volumes alone.
     pub mute: bool,
+    /// Continue the game saved in this slot.
+    pub load: Option<String>,
+    /// Save the game to this slot at the `exit_at` tick.
+    pub save: Option<String>,
     /// The converted name of the civilisation the local player plays, in a
     /// single player game; the data's first civ when not given.
     pub civ: Option<String>,
@@ -60,7 +64,7 @@ pub enum Content {
 }
 
 /// How to use the options.
-pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--map NAME] [--seed N] [--no-ai] [--mute] [--civ NAME] [--enemy NAME[:COUNT]] [--name NAME] [--exit-at TICK] [--screenshot PATH.png] [--bench FILE] | --version";
+pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--map NAME] [--seed N] [--no-ai] [--mute] [--civ NAME] [--enemy NAME[:COUNT]] [--name NAME] [--load SLOT] [--save SLOT] [--exit-at TICK] [--screenshot PATH.png] [--bench FILE] | --version";
 
 /// Parses the command-line arguments, without the program name.
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -75,9 +79,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
         seed: None,
         ai: true,
         mute: false,
+        load: None,
+        save: None,
         civ: None,
         enemy: None,
     };
+    let mut map_given = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -89,7 +96,10 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
             "--host" => options.mode = Some(Mode::Host(port(&value()?)?)),
             "--join" => options.mode = Some(Mode::Join(address(&value()?)?)),
             "--name" => options.name = value()?,
-            "--map" => options.map = value()?.to_lowercase(),
+            "--map" => {
+                options.map = value()?.to_lowercase();
+                map_given = true;
+            }
             "--no-ai" => options.ai = false,
             "--mute" => options.mute = true,
             "--civ" => options.civ = Some(value()?.to_lowercase()),
@@ -108,11 +118,32 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
                 options.bench = Some(value()?.into());
                 options.mode.get_or_insert(Mode::Offline);
             }
+            "--load" => options.load = Some(value()?),
+            "--save" => options.save = Some(value()?),
             "--exit-at" => {
                 let tick = value()?;
                 options.exit_at = Some(tick.parse().map_err(|_| format!("bad tick {tick:?}"))?);
             }
             _ => return Err(format!("unknown option {arg:?}")),
+        }
+    }
+    if options.load.is_some() {
+        if options.mode.is_some() || map_given || options.seed.is_some() || !options.ai {
+            return Err(
+                "--load excludes --play, --host, --join, --bench, --map, --seed and --no-ai".into(),
+            );
+        }
+        options.mode = Some(Mode::Offline);
+    }
+    if options.save.is_some() {
+        if options.exit_at.is_none() {
+            return Err("--save needs --exit-at".into());
+        }
+        if options.bench.is_some() || matches!(options.mode, Some(Mode::Host(_) | Mode::Join(_))) {
+            return Err(
+                "--save works only in a single player game, not with --host, --join or --bench"
+                    .into(),
+            );
         }
     }
     if (options.civ.is_some() || options.enemy.is_some())
@@ -199,11 +230,64 @@ mod tests {
                 seed: None,
                 ai: true,
                 mute: false,
+                load: None,
+                save: None,
                 civ: None,
                 enemy: None,
             })
         );
         assert_eq!(args("--play").unwrap().mode, Some(Mode::Offline));
+    }
+
+    #[test]
+    fn load_excludes_network_and_map_flags() {
+        for flag in [
+            "--host 1",
+            "--join 1.2.3.4:5",
+            "--play",
+            "--map arabia",
+            "--seed 1",
+            "--no-ai",
+            "--bench f",
+        ] {
+            for line in [format!("--load x {flag}"), format!("{flag} --load x")] {
+                let e = args(&line).unwrap_err();
+                assert!(e.contains("--load"), "{line}: {e}");
+            }
+        }
+    }
+
+    #[test]
+    fn load_allows_data_choice() {
+        assert_eq!(
+            args("--load x --sandbox").unwrap().content,
+            Content::Sandbox
+        );
+        assert_eq!(
+            args("--load x --data dir").unwrap().content,
+            Content::Dir("dir".into())
+        );
+        assert_eq!(
+            args("--sandbox --load x").unwrap().load.as_deref(),
+            Some("x")
+        );
+    }
+
+    #[test]
+    fn load_starts_offline() {
+        assert_eq!(args("--load x").unwrap().mode, Some(Mode::Offline));
+    }
+
+    #[test]
+    fn save_needs_exit_at_and_an_offline_game() {
+        assert!(args("--save x").is_err());
+        assert!(args("--save x --host 1").is_err());
+        assert!(args("--save x --exit-at 5 --host 1").is_err());
+        assert!(args("--save x --bench f").is_err());
+        assert!(args("--save x --bench f --exit-at 5").is_err());
+        let o = args("--save x --exit-at 5").unwrap();
+        assert_eq!(o.save.as_deref(), Some("x"));
+        assert_eq!(o.mode, Some(Mode::Offline));
     }
 
     #[test]

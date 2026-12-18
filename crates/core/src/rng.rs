@@ -66,11 +66,26 @@ impl Rng {
     pub fn state(&self) -> [u64; 4] {
         self.s
     }
+
+    /// Restores a generator from its [`Rng::state`]; `None` for all zeros,
+    /// which xoshiro256** never reaches.
+    pub fn from_state(state: [u64; 4]) -> Option<Rng> {
+        (state != [0; 4]).then_some(Rng { s: state })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::Rng;
+
+    #[test]
+    fn state_round_trips_and_zero_is_refused() {
+        let mut a = Rng::new(7);
+        a.next_u64();
+        let mut b = Rng::from_state(a.state()).unwrap();
+        assert_eq!(a.next_u64(), b.next_u64());
+        assert!(Rng::from_state([0; 4]).is_none());
+    }
 
     #[test]
     fn matches_reference_implementation() {
