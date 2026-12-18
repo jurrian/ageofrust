@@ -31,6 +31,8 @@ const TARGETS: [(ResourceKind, i64); 4] = [
 ];
 
 const MAX_VILLAGERS: usize = 30;
+/// Wild food this close to the town centre, in tiles, keeps the AI from farming.
+const WILD_FOOD_RADIUS: i64 = 12;
 /// A stock this large needs no more gatherers for now.
 const PLENTY: u32 = 400;
 const BARRACKS_AT: usize = 10;
@@ -92,6 +94,39 @@ impl<'a> Mind<'a> {
             && self.sim.meets_requirements(self.player, unit_type)
     }
 
+    /// Whether this player's villagers may gather `u`: Gaia's resources and
+    /// its own finished farms.
+    fn gatherable(&self, u: &Unit) -> bool {
+        u.supply_left.is_some_and(|n| n > 0)
+            && (u.owner.is_none() || (u.owner == Some(self.player) && u.is_complete()))
+    }
+
+    /// Builds a farm when no wild food is left near the town centre and
+    /// fewer farms stand than half the villagers.
+    fn farm(&mut self, villagers: &[&Unit], centre: Option<&Unit>) {
+        let (Some(_), Some(centre)) = (self.id("farm"), centre) else {
+            return;
+        };
+        let wild_food = self.sim.units().iter().any(|u| {
+            u.owner.is_none()
+                && u.supply_left.is_some_and(|n| n > 0)
+                && self
+                    .sim
+                    .type_of(u)
+                    .supply
+                    .is_some_and(|s| s.kind == ResourceKind::Food)
+                && distance2(u.pos, centre.pos) <= tiles2(WILD_FOOD_RADIUS)
+        });
+        let farms = self.own("farm");
+        if wild_food
+            || farms.len() * 2 >= villagers.len().max(2)
+            || farms.iter().any(|f| !f.is_complete())
+        {
+            return;
+        }
+        self.build("farm", villagers, Some(centre));
+    }
+
     /// What a villager gathers now, if anything.
     fn gathering(&self, unit: &Unit) -> Option<ResourceKind> {
         match unit.task() {
@@ -139,7 +174,7 @@ impl<'a> Mind<'a> {
                 self.sim
                     .units()
                     .iter()
-                    .filter(|u| u.owner.is_none() && u.supply_left.is_some_and(|n| n > 0))
+                    .filter(|u| self.gatherable(u))
                     .filter(|u| self.sim.type_of(u).supply.is_some_and(|s| s.kind == kind))
                     .min_by_key(|u| (distance2(u.pos, v.pos), u.id))
                     .map(|u| (kind, u.id))
@@ -339,6 +374,7 @@ pub fn think(sim: &Sim, player: PlayerId) -> Vec<CommandPayload> {
     if space.saturating_sub(used) <= 2 && space < 200 && !building(&mind.own("house")) {
         mind.build("house", &villagers, centre);
     }
+    mind.farm(&villagers, centre);
     mind.drop_site("mill", &[ResourceKind::Food], &villagers, 3, centre);
     mind.drop_site("lumber_camp", &[ResourceKind::Wood], &villagers, 3, centre);
     mind.drop_site(
@@ -546,6 +582,98 @@ mod tests {
                 CommandPayload::Resign => panic!("the AI never resigns"),
             }
         }
+    }
+
+    /// The sandbox data with a farm: a villager-built 3-tile field of 175 food.
+    fn with_farm() -> GameData {
+        let mut data = data();
+        let mut farm = data
+            .unit_types
+            .iter()
+            .find(|t| t.name == "house")
+            .unwrap()
+            .clone();
+        farm.name = "farm".into();
+        farm.pop_space = 0;
+        farm.footprint = Some(3);
+        farm.supply = Some(oar_data::Supply {
+            kind: oar_data::ResourceKind::Food,
+            amount: 175,
+        });
+        data.unit_types.push(farm);
+        for t in data.unit_types.iter_mut().filter(|t| t.name == "villager") {
+            t.builds.push("farm".into());
+        }
+        // Through RON so that names resolve to ids again.
+        GameData::from_ron(&ron::ser::to_string(&data).unwrap()).unwrap()
+    }
+
+    /// One player with a town centre, three villagers and no wild food.
+    fn sim_without_food(data: GameData) -> Sim {
+        let data = Arc::new(data);
+        let unit = |n: &str| data.unit_type_id(n).unwrap();
+        let mut units = vec![StartUnit {
+            owner: Some(PlayerId(0)),
+            unit_type: unit("town_center"),
+            pos: Tile::new(10, 10).center(),
+        }];
+        for i in 0..3 {
+            units.push(StartUnit {
+                owner: Some(PlayerId(0)),
+                unit_type: unit("villager"),
+                pos: Tile::new(10 + i, 16).center(),
+            });
+        }
+        let setup = GameSetup {
+            seed: 1,
+            players: 1,
+            resources: [200, 300, 0, 0],
+            civs: vec![CivId(0)],
+            map: Map::new(32, 32, data.terrain_id("grass").unwrap()),
+            units,
+        };
+        Sim::new(data, &setup).unwrap()
+    }
+
+    #[test]
+    fn farms_are_built_when_wild_food_runs_out_and_worked() {
+        let mut sim = sim_without_food(with_farm());
+        let farm = sim.data().unit_type_id("farm").unwrap();
+        let commands = think(&sim, PlayerId(0));
+        assert!(
+            commands.iter().any(
+                |c| matches!(c, CommandPayload::Build { unit_type, .. } if *unit_type == farm)
+            ),
+            "{commands:?}"
+        );
+        // Once the farm stands, idle villagers work it.
+        for tick in 0..2000u64 {
+            let commands: Vec<Command> = if tick % THINK_EVERY == 0 {
+                think(&sim, PlayerId(0))
+                    .into_iter()
+                    .map(|payload| Command {
+                        tick,
+                        player: PlayerId(0),
+                        payload,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            sim.step(&commands).unwrap();
+        }
+        let farms: Vec<oar_sim::UnitId> = mine(&sim, 0, "farm");
+        assert!(!farms.is_empty(), "a farm stands");
+        let working = sim
+            .units()
+            .iter()
+            .filter(|u| matches!(u.task(), oar_sim::Task::Gather { site } if farms.contains(&site)))
+            .count();
+        assert!(working >= 1, "villagers work the farms");
+        assert!(
+            sim.stockpile(PlayerId(0))[0] > 0 || mine(&sim, 0, "villager").len() > 3,
+            "food comes in"
+        );
     }
 
     #[test]
