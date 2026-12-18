@@ -46,3 +46,19 @@ Sixth part of milestone 1, after [1e](2026-12-18-m1e-terrain-design.md). The mai
   - Vorbis media;
   - positional audio and volume settings;
   - civilisation voice languages beyond what the events give.
+
+## Status: paused after task 1
+
+Tracing real unit events changed the picture:
+
+- **Structure:** event → play action → switch container (one voice set per civilisation; 181 children for the villager's selection) → random containers → sounds.
+  - A sound's media id is at offset 5 of its body, after the plugin id (u32) and stream type (u8).
+  - Container bodies also hold their parent's id, so a child scan must check that each child's parent field points back.
+- **Codecs:**
+  - Most unit sounds are embedded in the banks as **Wwise Vorbis** (plugin `0x00040001`): 2,658 of the first 3,000 sounds. Only 241 are Opus (`0x00140001`) and 72 PCM. Opus is mostly long streamed audio (voices, music).
+  - DE's Wwise Vorbis uses packed setup headers that refer to an external codebook library (ww2ogg's `packed_codebooks_aoTuV_603.bin`, BSD), which is not in the game files.
+  - Playing unit sounds therefore needs a port of ww2ogg's header and codebook rebuilding into standard Ogg Vorbis, which Bevy plays with its pure-Rust decoder, plus bundling that codebook file.
+- **Build:** Bevy audio on Linux needs the ALSA development headers (`libasound2-dev`), which are not installed on the development machine; installing them needs the user's consent.
+
+Done and kept: reading AKPK packages, and converting Wwise Opus to Ogg Opus without re-encoding (task 1).
+Next, when the user agrees: the ww2ogg port with bundled codebooks, the event resolution above, and the ALSA headers.
