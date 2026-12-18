@@ -760,7 +760,7 @@ pub fn update_queue(
     let (Some(skin), Ok(grid)) = (skin, grid.single()) else {
         return;
     };
-    let queue = crate::hud::selection_info(&game.sim, &game.selected)
+    let queue = crate::hud::selection_info(&game.sim, &game.described())
         .map(|i| i.queue)
         .unwrap_or_default();
     let wanted: Vec<(String, bool)> = queue.iter().map(|q| (q.name.clone(), q.tech)).collect();
@@ -853,9 +853,10 @@ pub fn update_selection(
     mut visibility: Query<(&SelPart, &mut Visibility)>,
     mut portrait: Query<(&SelPart, &mut ImageNode)>,
     mut fills: Query<(&SelPart, &mut Node)>,
+    mut colors: Query<(&SelPart, &mut TextColor)>,
 ) {
     let Some(skin) = skin else { return };
-    let info = crate::hud::selection_info(&game.sim, &game.selected);
+    let info = crate::hud::selection_info(&game.sim, &game.described());
     let shown = |part: SelPart| match (&info, part) {
         (None, _) => false,
         (Some(i), SelPart::Portrait) => i.portrait.is_some(),
@@ -873,11 +874,17 @@ pub fn update_selection(
         });
     }
     let Some(info) = info else { return };
-    let civ = crate::hud::pretty(&game.sim.data().civ(game.sim.civ(game.player)).name);
+    let civ_of =
+        |p: u8| crate::hud::pretty(&game.sim.data().civ(game.sim.civ(oar_sim::PlayerId(p))).name);
+    let owner = match info.owner {
+        Some(p) if p == game.player.0 => format!("{} ({})", launch.name, civ_of(p)),
+        Some(p) => format!("Player {} ({})", u16::from(p) + 1, civ_of(p)),
+        None => String::new(),
+    };
     for (part, mut text) in &mut texts {
         let new = match part {
             SelPart::Name => info.title.clone(),
-            SelPart::Owner => format!("{} ({civ})", launch.name),
+            SelPart::Owner => owner.clone(),
             SelPart::HpText => info.hp.map_or(String::new(), |(h, m)| format!("{h}/{m}")),
             SelPart::AttackText => info.attack.map_or(String::new(), |a| a.0.to_string()),
             SelPart::RangeText => info.attack.map_or(String::new(), |a| a.1.to_string()),
@@ -897,6 +904,15 @@ pub fn update_selection(
         };
         if text.0 != new {
             text.0 = new;
+        }
+    }
+    // The owner's name is in the owner's colour.
+    if let Some(p) = info.owner {
+        let wanted = TextColor(crate::PLAYER_COLORS[usize::from(p) % crate::PLAYER_COLORS.len()]);
+        for (part, mut color) in &mut colors {
+            if *part == SelPart::Owner && color.0 != wanted.0 {
+                *color = wanted;
+            }
         }
     }
     for (part, mut image) in &mut portrait {

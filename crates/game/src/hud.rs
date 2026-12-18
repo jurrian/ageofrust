@@ -197,6 +197,9 @@ pub struct SelectionInfo {
     pub members: Vec<(String, usize)>,
     /// What a building is training or researching, front first.
     pub queue: Vec<QueueItem>,
+    /// For one unit: its owner's player number, `None` for the map's own
+    /// things such as trees and animals.
+    pub owner: Option<u8>,
 }
 
 /// One place in a building's queue.
@@ -247,19 +250,23 @@ pub fn selection_info(sim: &Sim, selected: &BTreeSet<UnitId>) -> Option<Selectio
                 data.armor_class_by_number(number)
                     .map_or(0, |c| t.armor_against(c))
             };
+            let plain_resource = t.supply.is_some() && t.attack.is_none() && t.speed.is_none();
             Some(SelectionInfo {
                 title: pretty(&t.name),
                 portrait: Some(t.name.clone()),
-                hp: Some((unit.hp, t.hp)),
+                // A tree or a mine, which cannot fight or move, shows no health
+                // and no armour, only what it holds.
+                hp: (t.hp > 0 && !plain_resource).then_some((unit.hp, t.hp)),
                 attack: t
                     .attack
                     .as_ref()
                     .and_then(|a| attack_figures(data, a))
                     .map(|(_, amount, range)| (amount, range)),
-                armour: Some((armour(MELEE), armour(PIERCE))),
+                armour: (!plain_resource).then_some((armour(MELEE), armour(PIERCE))),
                 details: detail_lines(sim, unit, false),
                 members: Vec::new(),
                 queue: queue_items(sim, unit),
+                owner: unit.owner.map(|p| p.0),
             })
         }
         many => {
@@ -868,6 +875,35 @@ mod tests {
             text.contains("Training"),
             "the plain text still says it: {text:?}"
         );
+    }
+
+    #[test]
+    fn a_tree_or_an_enemy_can_be_described_too() {
+        let sim = sim();
+        let tree = sim
+            .units()
+            .iter()
+            .find(|u| sim.type_of(u).name == "tree")
+            .map(|u| u.id)
+            .unwrap();
+        let info = selection_info(&sim, &[tree].into()).unwrap();
+        assert_eq!(info.title, "Tree");
+        assert_eq!(info.owner, None, "nobody's");
+        assert_eq!((info.hp, info.armour, info.attack), (None, None, None), "a tree has no figures");
+        assert!(
+            info.details.iter().any(|l| l.starts_with("Wood left")),
+            "{:?}",
+            info.details
+        );
+        let enemy = sim
+            .units()
+            .iter()
+            .find(|u| sim.type_of(u).name == "militia")
+            .map(|u| u.id)
+            .unwrap();
+        let info = selection_info(&sim, &[enemy].into()).unwrap();
+        assert_eq!(info.owner, Some(1), "the other player");
+        assert!(info.hp.is_some() && info.attack.is_some());
     }
 
     #[test]

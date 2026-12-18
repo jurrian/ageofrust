@@ -107,6 +107,14 @@ pub fn select(
     if let Some(first) = picked.first().and_then(|&id| game.sim.unit(id)) {
         voice(&mut cues, game, first.id, crate::audio::Occasion::Select);
     }
+    // A click on something that is not the player's, and that they see,
+    // shows its figures without selecting it.
+    let clicked = rect.width().max(rect.height()) < CLICK_SLOP;
+    game.inspected = if picked.is_empty() && clicked {
+        pick_any(&game.sim, &game.fog, game.player, pos)
+    } else {
+        None
+    };
     game.selected = picked.into_iter().collect();
 }
 
@@ -129,10 +137,17 @@ pub(crate) fn voice(
 /// ground; a building on any tile of its footprint. A unit in front of a
 /// building wins, and of several units the one nearest the click.
 pub fn pick_own(sim: &Sim, player: PlayerId, at: Vec2) -> Option<UnitId> {
+    pick_where(sim, at, |u| u.owner == Some(player))
+}
+
+/// The unit among those `accept`s whose body or footprint is under the
+/// screen position `at`: a unit on its body, a building or resource on its
+/// footprint; units in front win, then the one nearest the click.
+fn pick_where(sim: &Sim, at: Vec2, accept: impl Fn(&oar_sim::Unit) -> bool) -> Option<UnitId> {
     let tile = view::phys_of(at).tile();
     sim.units()
         .iter()
-        .filter(|u| u.owner == Some(player))
+        .filter(|u| accept(u))
         .filter_map(|u| {
             let feet = view::screen_of(u.pos);
             match sim.type_of(u).footprint {
@@ -152,6 +167,12 @@ pub fn pick_own(sim: &Sim, player: PlayerId, at: Vec2) -> Option<UnitId> {
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(id, _)| id)
+}
+
+/// Any unit, building or resource the player sees under the screen position
+/// `at`, whoever it belongs to: for looking at, not for giving orders.
+pub fn pick_any(sim: &Sim, fog: &Fog, player: PlayerId, at: Vec2) -> Option<UnitId> {
+    pick_where(sim, at, |u| fog.shows(sim, player, u))
 }
 
 /// How far a unit's body reaches, in screen pixels at normal zoom: half its
@@ -528,8 +549,8 @@ mod tests {
     use oar_sim::CommandPayload;
 
     use super::{
-        Ability, ActionKind, Outcome, able_to, outcome, pick_enemy, pick_own, pick_target,
-        placement_anchor, research_options, split_attackers, split_gatherers,
+        Ability, ActionKind, Outcome, able_to, outcome, pick_any, pick_enemy, pick_own,
+        pick_target, placement_anchor, research_options, split_attackers, split_gatherers,
     };
     use crate::fog::Fog;
     use crate::sandbox;
@@ -683,6 +704,40 @@ mod tests {
             pick_own(&sim, sandbox::LOCAL_PLAYER, middle),
             Some(town_center)
         );
+    }
+
+    #[test]
+    fn anything_the_player_sees_can_be_looked_at() {
+        let sim = sim();
+        let me = sandbox::LOCAL_PLAYER;
+        let seen = revealed(&sim);
+        // A tree, drawn on its footprint tile.
+        let tree = named(&sim, "tree");
+        let tree_at = view::screen_of(sim.unit(tree).unwrap().pos);
+        assert_eq!(pick_any(&sim, &seen, me, tree_at), Some(tree));
+        // An enemy soldier, on its body.
+        let enemy = named(&sim, "militia");
+        let body = view::screen_of(sim.unit(enemy).unwrap().pos) + Vec2::new(0.0, 25.0);
+        assert_eq!(pick_any(&sim, &seen, me, body), Some(enemy));
+        // Own units too.
+        let villager = own(&sim, "villager");
+        let own_body = view::screen_of(sim.unit(villager).unwrap().pos) + Vec2::new(0.0, 25.0);
+        assert_eq!(pick_any(&sim, &seen, me, own_body), Some(villager));
+        assert_eq!(
+            pick_any(&sim, &seen, me, Vec2::new(-5000.0, 5000.0)),
+            None,
+            "empty ground"
+        );
+    }
+
+    #[test]
+    fn what_the_fog_hides_cannot_be_looked_at() {
+        let sim = sim();
+        let mut fog = Fog::new(sim.map().width(), sim.map().height());
+        fog.update(&sim, sandbox::LOCAL_PLAYER);
+        let enemy = named(&sim, "militia");
+        let body = view::screen_of(sim.unit(enemy).unwrap().pos) + Vec2::new(0.0, 25.0);
+        assert_eq!(pick_any(&sim, &fog, sandbox::LOCAL_PLAYER, body), None);
     }
 
     #[test]

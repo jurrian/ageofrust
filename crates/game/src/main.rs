@@ -336,6 +336,7 @@ fn start_game(
         accumulator: Duration::ZERO,
         pending: Vec::new(),
         selected: BTreeSet::new(),
+        inspected: None,
         placing: None,
         feedback: None,
         menu_open: false,
@@ -516,6 +517,9 @@ pub struct Game {
     pub pending: Vec<CommandPayload>,
     /// The local player's selected units.
     pub selected: BTreeSet<UnitId>,
+    /// Something the player clicked that is not theirs to command, such as
+    /// an enemy or a resource: only its figures are shown.
+    pub inspected: Option<UnitId>,
     /// The building type being placed, if any.
     pub placing: Option<UnitTypeId>,
     /// The latest refusal of a local order, and the real time it is still shown.
@@ -529,6 +533,16 @@ pub struct Game {
 }
 
 impl Game {
+    /// What the selection panel describes: the selected units, or else the
+    /// thing the player looked at.
+    pub fn described(&self) -> BTreeSet<UnitId> {
+        if self.selected.is_empty() {
+            self.inspected.into_iter().collect()
+        } else {
+            self.selected.clone()
+        }
+    }
+
     /// Whether the simulation waits: a single-player game with its menu open.
     pub fn paused(&self) -> bool {
         self.menu_open && matches!(self.net, Net::Offline)
