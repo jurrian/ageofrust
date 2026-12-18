@@ -374,6 +374,78 @@ pub struct ActionButton {
     pub cost: String,
     /// Whether the player has the resources.
     pub affordable: bool,
+    /// Whether what it asks for is unlocked: the age and technologies it
+    /// needs are researched.
+    pub unlocked: bool,
+}
+
+/// Buttons in a page when there are several pages; the last slot of a page
+/// is the button for the next one.
+pub const PAGE_SIZE: usize = 14;
+
+/// Where the grid has room for every button, there is no paging.
+pub const GRID_SLOTS: usize = 15;
+
+/// The place of a building among the others in the build menu: the economy
+/// first, then the military, then the defences. Unlisted buildings come after.
+/// This order is the game's own choice, not yet checked against DE's pages.
+pub fn build_rank(name: &str) -> usize {
+    const ORDER: [&str; 30] = [
+        "house",
+        "mill",
+        "lumber_camp",
+        "mining_camp",
+        "farm",
+        "dock",
+        "market",
+        "town_center",
+        "blacksmith",
+        "university",
+        "monastery",
+        "barracks",
+        "archery_range",
+        "stable",
+        "siege_workshop",
+        "castle",
+        "outpost",
+        "palisade_wall",
+        "stone_wall",
+        "fortified_wall",
+        "palisade_gate",
+        "gate",
+        "watch_tower",
+        "guard_tower",
+        "keep",
+        "bombard_tower",
+        "krepost",
+        "donjon",
+        "wonder",
+        "feitoria",
+    ];
+    ORDER.iter().position(|&n| n == name).unwrap_or(ORDER.len())
+}
+
+/// The buttons of one page: all of them when they fit the grid, else
+/// `PAGE_SIZE` of them and a button for the next page; `page` counts round.
+pub fn page_of(buttons: &[ActionButton], page: usize) -> Vec<ActionButton> {
+    if buttons.len() <= GRID_SLOTS {
+        return buttons.to_vec();
+    }
+    let pages = buttons.len().div_ceil(PAGE_SIZE);
+    let mut shown = buttons
+        .chunks(PAGE_SIZE)
+        .nth(page % pages)
+        .map(<[ActionButton]>::to_vec)
+        .unwrap_or_default();
+    shown.push(ActionButton {
+        kind: ActionKind::NextPage,
+        name: "next_page".into(),
+        key: String::new(),
+        cost: String::new(),
+        affordable: true,
+        unlocked: true,
+    });
+    shown
 }
 
 /// The buttons for what the selection can build, train and research, in that
@@ -392,31 +464,46 @@ pub fn action_buttons(
             .all(|(&c, have)| have >= c)
     };
     let mut buttons = Vec::new();
-    let types = [
-        (
-            &BUILD_KEYS[..],
-            Ability::Build as fn(_) -> _,
-            ActionKind::Build as fn(_) -> _,
-        ),
-        (&TRAIN_KEYS[..], Ability::Train, ActionKind::Train),
-    ];
-    for (keys, ability, kind) in types {
-        for &(key, name) in keys {
-            let Some(id) = data.unit_type_id(name) else {
-                continue;
-            };
-            if !sim.is_available(player, id) || able_to(sim, selected, ability(id)).is_empty() {
-                continue;
-            }
-            let cost = &data.unit_type(id).cost;
-            buttons.push(ActionButton {
-                kind: kind(id),
-                name: name.to_string(),
-                key: key_name(key),
-                cost: cost_text(cost),
-                affordable: affordable(cost),
-            });
+    // Every building the selected builders can build, in the menu's order.
+    let mut builds: Vec<oar_data::UnitTypeId> = selected
+        .iter()
+        .filter_map(|&id| sim.unit(id))
+        .flat_map(|u| sim.type_of(u).build_ids.iter().copied())
+        .filter(|&b| sim.is_available(player, b))
+        .collect();
+    builds.sort_by_key(|&b| (build_rank(&data.unit_type(b).name), b));
+    builds.dedup();
+    for id in builds {
+        let t = data.unit_type(id);
+        let key = BUILD_KEYS
+            .iter()
+            .find(|(_, name)| *name == t.name)
+            .map_or(String::new(), |&(key, _)| key_name(key));
+        buttons.push(ActionButton {
+            kind: ActionKind::Build(id),
+            name: t.name.clone(),
+            key,
+            cost: cost_text(&t.cost),
+            affordable: affordable(&t.cost),
+            unlocked: sim.meets_requirements(player, id),
+        });
+    }
+    for &(key, name) in &TRAIN_KEYS {
+        let Some(id) = data.unit_type_id(name) else {
+            continue;
+        };
+        if !sim.is_available(player, id) || able_to(sim, selected, Ability::Train(id)).is_empty() {
+            continue;
         }
+        let cost = &data.unit_type(id).cost;
+        buttons.push(ActionButton {
+            kind: ActionKind::Train(id),
+            name: name.to_string(),
+            key: key_name(key),
+            cost: cost_text(cost),
+            affordable: affordable(cost),
+            unlocked: sim.meets_requirements(player, id),
+        });
     }
     for (n, (building, tech)) in research_options(sim, player, selected)
         .into_iter()
@@ -430,6 +517,7 @@ pub fn action_buttons(
             key: (n + 1).to_string(),
             cost: cost_text(&t.cost),
             affordable: affordable(&t.cost),
+            unlocked: true,
         });
     }
     buttons
@@ -715,8 +803,8 @@ mod tests {
     use oar_sim::{Command, CommandPayload, Sim, UnitId};
 
     use super::{
-        action_buttons, actions, attack_line, selection, selection_info, top_bar, top_bar_counts,
-        top_bar_values,
+        ActionButton, GRID_SLOTS, PAGE_SIZE, action_buttons, actions, attack_line, build_rank,
+        page_of, selection, selection_info, top_bar, top_bar_counts, top_bar_values,
     };
     use crate::input::ActionKind;
     use crate::sandbox;
@@ -1033,6 +1121,85 @@ mod tests {
         assert!(
             text.contains("4 villager") && text.contains("1 scout"),
             "{text:?}"
+        );
+    }
+
+    fn named(name: &str) -> ActionButton {
+        ActionButton {
+            kind: ActionKind::Train(oar_data::UnitTypeId(0)),
+            name: name.into(),
+            key: String::new(),
+            cost: String::new(),
+            affordable: true,
+            unlocked: true,
+        }
+    }
+
+    #[test]
+    fn buildings_come_economy_first_then_military_then_defence() {
+        let rank = |n: &str| build_rank(n);
+        assert!(rank("house") < rank("mill") && rank("mill") < rank("farm"));
+        assert!(rank("farm") < rank("barracks"), "economy before military");
+        assert!(
+            rank("stable") < rank("watch_tower"),
+            "military before defence"
+        );
+        assert!(rank("wonder") < rank("settlement"), "unlisted ones last");
+        assert_eq!(rank("settlement"), rank("shipyard2"));
+    }
+
+    #[test]
+    fn many_buttons_are_paged_with_a_button_for_the_next_page() {
+        let all: Vec<ActionButton> = (0..20).map(|n| named(&format!("b{n}"))).collect();
+        let first = page_of(&all, 0);
+        assert_eq!(first.len(), PAGE_SIZE + 1);
+        assert_eq!(first[0].name, "b0");
+        assert_eq!(first[PAGE_SIZE - 1].name, "b13");
+        assert_eq!(first[PAGE_SIZE].kind, ActionKind::NextPage);
+        let second = page_of(&all, 1);
+        assert_eq!(second.len(), 6 + 1, "six left and the page button");
+        assert_eq!(second[0].name, "b14");
+        assert_eq!(page_of(&all, 2), first, "it wraps round to the first page");
+        assert_eq!(page_of(&all, 5), second);
+    }
+
+    #[test]
+    fn buttons_that_fit_the_grid_are_not_paged() {
+        let few: Vec<ActionButton> = (0..GRID_SLOTS).map(|n| named(&format!("b{n}"))).collect();
+        assert_eq!(page_of(&few, 0), few);
+        assert_eq!(page_of(&few, 7), few, "no page to turn to");
+        assert!(page_of(&[], 3).is_empty());
+    }
+
+    #[test]
+    fn a_builder_is_offered_every_building_its_type_builds() {
+        let sim = sim();
+        let me = sandbox::LOCAL_PLAYER;
+        let villager = *one(&sim, "villager").iter().next().unwrap();
+        let t = sim.type_of(sim.unit(villager).unwrap());
+        let mut expected: Vec<&str> = t
+            .build_ids
+            .iter()
+            .filter(|&&b| sim.is_available(me, b))
+            .map(|&b| sim.data().unit_type(b).name.as_str())
+            .collect();
+        expected.sort_by_key(|n| build_rank(n));
+        let buttons = action_buttons(&sim, me, &one(&sim, "villager"));
+        let built: Vec<&str> = buttons
+            .iter()
+            .filter(|b| matches!(b.kind, ActionKind::Build(_)))
+            .map(|b| b.name.as_str())
+            .collect();
+        assert_eq!(built, expected);
+        let house = buttons.iter().find(|b| b.name == "house").unwrap();
+        assert_eq!(house.key, "H", "buildings with a hotkey show it");
+        assert!(
+            buttons
+                .iter()
+                .filter(|b| matches!(b.kind, ActionKind::Build(_)))
+                .any(|b| b.key.is_empty())
+                || built.len() <= 5,
+            "the others have no key"
         );
     }
 
