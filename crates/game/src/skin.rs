@@ -89,6 +89,10 @@ pub struct Skin {
     pub button: ButtonArt,
     /// The grey frame of dialogs and panels, sliced like a button.
     pub panel: Handle<Image>,
+    /// The stone strip of the top bar, which repeats along it.
+    pub top_bar: Handle<Image>,
+    /// Icons of food, wood, gold and stone.
+    pub resources: [Handle<Image>; 4],
 }
 
 /// Pixels of an `npanel` piece.
@@ -135,9 +139,22 @@ impl Skin {
             bevy::asset::RenderAssetUsages::default(),
         );
         panel.sampler = ImageSampler::nearest();
+        let mut picture = |path: std::path::PathBuf| {
+            crate::sprites::load_png(&path).map(|image| images.add(image))
+        };
+        let top_bar = picture(panels.join("top-bar_tile.png"))?;
+        let icons = dir.join("ingame/staticons");
+        let resources = [
+            picture(icons.join("food.png"))?,
+            picture(icons.join("wood.png"))?,
+            picture(icons.join("gold.png"))?,
+            picture(icons.join("stone.png"))?,
+        ];
         Some(Skin {
             button,
             panel: images.add(panel),
+            top_bar,
+            resources,
         })
     }
 }

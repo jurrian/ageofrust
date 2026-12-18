@@ -40,7 +40,7 @@ fn spawn(mut commands: Commands) {
         GlobalZIndex(i32::MAX),
         Node {
             position_type: PositionType::Absolute,
-            top: Val::Px(8.0),
+            top: Val::Px(44.0),
             right: Val::Px(12.0),
             ..default()
         },

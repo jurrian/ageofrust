@@ -11,6 +11,7 @@ use oar_sim::{PlayerId, Production, Sim, UnitId};
 
 use crate::input::{Ability, BUILD_KEYS, TRAIN_KEYS, able_to, key_name, research_options};
 use crate::net::Net;
+use crate::skin::Skin;
 use crate::{AppState, Game, HudNode};
 
 /// Background of the panels.
@@ -66,17 +67,39 @@ fn percent(done: Fixed, total: Fixed) -> i64 {
     }
 }
 
-/// Resources, population, civilization and age.
-pub fn top_bar(sim: &Sim, player: PlayerId) -> String {
-    let [food, wood, gold, stone] = sim.stockpile(player);
+/// What the top bar shows: each resource, the population, civilization and age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TopBarValues {
+    /// Food, wood, gold and stone.
+    pub stockpile: [String; 4],
+    /// Used and available, such as `4/5`.
+    pub population: String,
+    /// Such as `Britons, Dark Age`.
+    pub civ_age: String,
+}
+
+/// The values of the top bar.
+pub fn top_bar_values(sim: &Sim, player: PlayerId) -> TopBarValues {
     let (used, space) = sim.population(player);
     let age = match sim.data().tech_id("feudal_age") {
         Some(feudal) if sim.has_researched(player, feudal) => "Feudal Age",
         _ => "Dark Age",
     };
     let civ = pretty(&sim.data().civ(sim.civ(player)).name);
+    TopBarValues {
+        stockpile: sim.stockpile(player).map(|n| n.to_string()),
+        population: format!("{used}/{space}"),
+        civ_age: format!("{civ}, {age}"),
+    }
+}
+
+/// Resources, population, civilization and age.
+pub fn top_bar(sim: &Sim, player: PlayerId) -> String {
+    let v = top_bar_values(sim, player);
+    let [food, wood, gold, stone] = &v.stockpile;
     format!(
-        "Food {food}    Wood {wood}    Gold {gold}    Stone {stone}    Pop {used}/{space}        {civ}, {age}"
+        "Food {food}    Wood {wood}    Gold {gold}    Stone {stone}    Pop {}        {}",
+        v.population, v.civ_age
     )
 }
 
@@ -262,43 +285,163 @@ fn messages(game: &Game) -> String {
     lines.join("\n")
 }
 
-/// A dark panel with a text inside, taking the mouse.
-fn panel(commands: &mut Commands, marker: impl Component, node: Node) {
+/// A panel with a text inside, taking the mouse: DE's frame behind it, or a
+/// dark colour without the skin.
+fn panel(commands: &mut Commands, skin: Option<&Skin>, marker: impl Component, node: Node) {
+    let mut panel = commands.spawn((
+        marker,
+        HudNode,
+        DespawnOnExit(AppState::Playing),
+        RelativeCursorPosition::default(),
+        node,
+    ));
+    match skin {
+        Some(skin) => {
+            // The frame fills the panel behind its text, padding included.
+            panel.with_child((
+                skin.panel_node(),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(0.0),
+                    top: px(0.0),
+                    right: px(0.0),
+                    bottom: px(0.0),
+                    ..default()
+                },
+            ));
+        }
+        None => {
+            panel.insert(BackgroundColor(PANEL));
+        }
+    }
+    panel.with_child((
+        Text::new(""),
+        TextFont {
+            font_size: FontSize::Px(15.0),
+            ..default()
+        },
+        TextShadow::default(),
+    ));
+}
+
+/// A value shown in the skinned top bar.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TopBarValue {
+    /// Food, wood, gold or stone, by index.
+    Stock(usize),
+    Population,
+    CivAge,
+}
+
+/// The top bar in DE's look: the stone strip, each resource's icon before its
+/// number.
+fn skinned_top_bar(commands: &mut Commands, skin: &Skin, node: Node) {
+    let text = |value| {
+        (
+            value,
+            Text::new(""),
+            TextFont {
+                font_size: FontSize::Px(16.0),
+                ..default()
+            },
+            TextShadow::default(),
+        )
+    };
     commands
         .spawn((
-            marker,
+            TopBar,
             HudNode,
             DespawnOnExit(AppState::Playing),
             RelativeCursorPosition::default(),
-            BackgroundColor(PANEL),
-            node,
-        ))
-        .with_child((
-            Text::new(""),
-            TextFont {
-                font_size: FontSize::Px(15.0),
-                ..default()
+            ImageNode::new(skin.top_bar.clone()).with_mode(NodeImageMode::Tiled {
+                tile_x: true,
+                tile_y: false,
+                stretch_value: 1.0,
+            }),
+            Node {
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                column_gap: px(26.0),
+                height: px(40.0),
+                // No padding: the image would not fill it. Spacers instead.
+                padding: UiRect::ZERO,
+                ..node
             },
-        ));
+        ))
+        .with_children(|bar| {
+            bar.spawn(Node {
+                width: px(0.0),
+                ..default()
+            });
+            for (i, icon) in skin.resources.iter().enumerate() {
+                bar.spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    column_gap: px(6.0),
+                    ..default()
+                })
+                .with_children(|item| {
+                    item.spawn((
+                        ImageNode::new(icon.clone()),
+                        Node {
+                            width: px(28.0),
+                            height: px(28.0),
+                            ..default()
+                        },
+                    ));
+                    item.spawn(text(TopBarValue::Stock(i)));
+                });
+            }
+            bar.spawn(text(TopBarValue::Population));
+            bar.spawn(Node {
+                flex_grow: 1.0,
+                ..default()
+            });
+            bar.spawn(text(TopBarValue::CivAge));
+            bar.spawn(Node {
+                width: px(0.0),
+                ..default()
+            });
+        });
+}
+
+/// Fills in the numbers of the skinned top bar.
+pub fn draw_top_bar(game: Res<Game>, mut values: Query<(&TopBarValue, &mut Text)>) {
+    if values.is_empty() {
+        return;
+    }
+    let v = top_bar_values(&game.sim, game.player);
+    for (value, mut text) in &mut values {
+        let new = match value {
+            TopBarValue::Stock(i) => &v.stockpile[*i],
+            TopBarValue::Population => &v.population,
+            TopBarValue::CivAge => &v.civ_age,
+        };
+        if &text.0 != new {
+            text.0.clone_from(new);
+        }
+    }
 }
 
 /// Spawns the HUD's panels.
-pub fn spawn(mut commands: Commands) {
+pub fn spawn(mut commands: Commands, skin: Option<Res<Skin>>) {
+    let skin = skin.as_deref();
     let padding = UiRect::axes(Val::Px(12.0), Val::Px(6.0));
+    let top = Node {
+        position_type: PositionType::Absolute,
+        top: Val::Px(0.0),
+        left: Val::Px(0.0),
+        right: Val::Px(0.0),
+        padding,
+        ..default()
+    };
+    match skin {
+        Some(skin) => skinned_top_bar(&mut commands, skin, top),
+        None => panel(&mut commands, None, TopBar, top),
+    }
     panel(
         &mut commands,
-        TopBar,
-        Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(0.0),
-            left: Val::Px(0.0),
-            right: Val::Px(0.0),
-            padding,
-            ..default()
-        },
-    );
-    panel(
-        &mut commands,
+        skin,
         SelectionPanel,
         Node {
             position_type: PositionType::Absolute,
@@ -312,6 +455,7 @@ pub fn spawn(mut commands: Commands) {
     );
     panel(
         &mut commands,
+        skin,
         ActionsPanel,
         Node {
             position_type: PositionType::Absolute,
@@ -399,7 +543,7 @@ mod tests {
     use oar_data::GameData;
     use oar_sim::{Command, CommandPayload, Sim, UnitId};
 
-    use super::{actions, attack_line, selection, top_bar};
+    use super::{actions, attack_line, selection, top_bar, top_bar_values};
     use crate::sandbox;
 
     fn attack(
@@ -460,6 +604,27 @@ mod tests {
 
     fn one(sim: &Sim, name: &str) -> BTreeSet<UnitId> {
         all(sim, name).into_iter().take(1).collect()
+    }
+
+    #[test]
+    fn the_top_bar_values_are_what_each_icon_shows() {
+        let v = top_bar_values(&sim(), sandbox::LOCAL_PLAYER);
+        assert_eq!(
+            v.stockpile,
+            ["1000", "1000", "1000", "1000"].map(String::from)
+        );
+        assert_eq!(v.population, "5/5");
+        assert_eq!(v.civ_age, "Britons, Dark Age");
+    }
+
+    #[test]
+    fn the_top_bar_text_is_made_of_its_values() {
+        let sim = sim();
+        let v = top_bar_values(&sim, sandbox::LOCAL_PLAYER);
+        let text = top_bar(&sim, sandbox::LOCAL_PLAYER);
+        assert!(text.contains(&format!("Food {}", v.stockpile[0])));
+        assert!(text.contains(&format!("Pop {}", v.population)));
+        assert!(text.ends_with(&v.civ_age));
     }
 
     #[test]

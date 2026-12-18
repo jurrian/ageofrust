@@ -178,6 +178,7 @@ fn add_game_systems(app: &mut App) {
             draw_health,
             minimap::draw,
             hud::draw,
+            hud::draw_top_bar,
             exit_at,
         )
             .chain()
