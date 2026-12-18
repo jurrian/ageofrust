@@ -20,6 +20,7 @@ pub mod timer;
 pub mod train;
 pub mod unit;
 
+pub use combat::damage;
 pub use command::{
     Command, CommandError, CommandPayload, PlayerId, Rejected, Rejection, TICKS_PER_SECOND, Tick,
 };

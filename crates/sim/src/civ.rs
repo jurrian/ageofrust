@@ -112,7 +112,15 @@ mod tests {
     #[test]
     fn bonuses_and_research_stack() {
         let mut sim = sim(vec![BRITONS, GENERIC]);
-        let range = |sim: &Sim, p| sim.unit_type(Some(p), ARCHER).attack.unwrap().range.raw() >> 16;
+        let range = |sim: &Sim, p| {
+            sim.unit_type(Some(p), ARCHER)
+                .attack
+                .as_ref()
+                .unwrap()
+                .range
+                .raw()
+                >> 16
+        };
         assert_eq!((range(&sim, P0), range(&sim, P1)), (5, 4));
         feudal(&mut sim, P0);
         let fletching = sim.data().tech_id("fletching").unwrap();

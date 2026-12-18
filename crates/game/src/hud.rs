@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use oar_core::Fixed;
-use oar_data::{Cost, DamageKind};
+use oar_data::{Cost, MELEE, PIERCE};
 use oar_sim::{PlayerId, Production, Sim, UnitId};
 
 use crate::input::{Ability, BUILD_KEYS, TRAIN_KEYS, able_to, key_name, research_options};
@@ -88,19 +88,24 @@ pub fn selection(sim: &Sim, selected: &BTreeSet<UnitId>) -> String {
         [unit] => {
             let t = sim.type_of(unit);
             let mut lines = vec![pretty(&t.name), format!("HP {}/{}", unit.hp, t.hp)];
-            if let Some(a) = t.attack {
-                let kind = match a.kind {
-                    DamageKind::Melee => "melee",
-                    DamageKind::Pierce => "pierce",
+            let data = sim.data();
+            let class = |number| data.armor_class_by_number(number);
+            if let Some(a) = &t.attack {
+                let (kind, number) = if a.ranged {
+                    ("pierce", PIERCE)
+                } else {
+                    ("melee", MELEE)
                 };
+                let amount = class(number).and_then(|c| a.amount(c)).unwrap_or(0);
                 let range = if a.range > Fixed::ZERO {
                     format!(", range {}", whole(a.range))
                 } else {
                     String::new()
                 };
-                lines.push(format!("Attack {} {kind}{range}", a.damage));
+                lines.push(format!("Attack {amount} {kind}{range}"));
             }
-            lines.push(format!("Armour {}/{}", t.armor.melee, t.armor.pierce));
+            let armour = |number| class(number).map_or(0, |c| t.armor_against(c));
+            lines.push(format!("Armour {}/{}", armour(MELEE), armour(PIERCE)));
             if let Some((kind, amount)) = unit.carrying {
                 lines.push(format!(
                     "Carrying {} {}",

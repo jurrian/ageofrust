@@ -206,7 +206,12 @@ mod tests {
             "existing villagers gain the hp"
         );
         let mine = sim.unit_type(Some(P0), VILLAGER);
-        assert_eq!((mine.hp, mine.armor.melee, mine.armor.pierce), (40, 1, 2));
+        let data = sim.data();
+        let against = |number| mine.armor_against(data.armor_class_by_number(number).unwrap());
+        assert_eq!(
+            (mine.hp, against(oar_data::MELEE), against(oar_data::PIERCE)),
+            (40, 1, 2)
+        );
         assert_eq!(sim.unit(UnitId(2)).unwrap().hp, 25);
         assert_eq!(sim.unit_type(Some(P1), VILLAGER).hp, 25);
         assert_eq!(sim.unit_type(None, VILLAGER).hp, 25);

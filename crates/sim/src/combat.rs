@@ -2,15 +2,37 @@
 //!
 //! An attacker walks toward its target until the gap between them is within
 //! its range, then hits whenever its reload has passed. Hits are instant and
-//! deal `max(1, damage - armor)`. Units at 0 hp are removed at the end of the
+//! deal the sum over the attack's armour classes of `max(0, attack - armor)`
+//! (see [`damage`]), at least 1. Units at 0 hp are removed at the end of the
 //! tick; a player left without units is defeated.
 
 use oar_core::{Fixed, Phys2};
+use oar_data::{Attack, GameData, MELEE, PIERCE, UnitType};
 
 use crate::command::{PlayerId, Rejected, Rejection, TICKS_PER_SECOND};
 use crate::pathfinding::find_path;
 use crate::sim::Sim;
 use crate::unit::{Task, UnitId};
+
+/// The damage `attack` deals to `target`: for each class the attack lists,
+/// `max(0, attack - armor)`, with the parts of classes other than melee and
+/// pierce scaled by `1 - bonus_damage_resistance`; summed, rounded, at least 1.
+pub fn damage(data: &GameData, attack: &Attack, target: &UnitType) -> u32 {
+    let mut sum = Fixed::ZERO;
+    for hit in &attack.hits {
+        let part = Fixed::from_int((hit.amount - target.armor_against(hit.class_id)).max(0));
+        let number = data.armor_class(hit.class_id).number;
+        sum += if number == MELEE || number == PIERCE {
+            part
+        } else {
+            part * (Fixed::ONE - target.bonus_damage_resistance)
+        };
+    }
+    // Temporary until hp is fixed point (milestone 4c): round to nearest,
+    // halves up, then at least 1.
+    let rounded = (sum.raw() + (1 << (Fixed::FRAC_BITS - 1))) >> Fixed::FRAC_BITS;
+    u32::try_from(rounded).unwrap_or(0).max(1)
+}
 
 /// Slack added to every range, in tiles, so attackers standing on a tile next
 /// to their target (diagonally too) are in reach.
@@ -57,11 +79,13 @@ impl Sim {
             self.idle(i);
             return;
         };
-        let attack = self
+        let range = self
             .type_of(&self.units[i])
             .attack
-            .expect("attackers have an attack");
-        if self.gap(i, j) <= attack.range + contact() {
+            .as_ref()
+            .expect("attackers have an attack")
+            .range;
+        if self.gap(i, j) <= range + contact() {
             self.units[i].path.clear();
             if self.units[i].cooldown == 0 {
                 self.hit(i, j);
@@ -117,15 +141,17 @@ impl Sim {
 
     /// Unit `i` hits unit `j` and starts reloading.
     fn hit(&mut self, i: usize, j: usize) {
+        let data = self.data();
         let attack = self
             .type_of(&self.units[i])
             .attack
+            .as_ref()
             .expect("attackers have an attack");
-        let armor = self.type_of(&self.units[j]).armor.against(attack.kind);
-        let damage = attack.damage.saturating_sub(armor).max(1);
+        let reload = attack.reload;
+        let damage = damage(data, attack, self.type_of(&self.units[j]));
         self.units[j].hp = self.units[j].hp.saturating_sub(damage);
-        let ticks = attack.reload
-            * Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
+        let ticks =
+            reload * Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
         let whole = (ticks.raw() + (1 << Fixed::FRAC_BITS) - 1) >> Fixed::FRAC_BITS;
         self.units[i].cooldown = u32::try_from(whole).expect("reload fits u32 ticks");
     }
@@ -186,7 +212,7 @@ mod tests {
     use std::sync::Arc;
 
     use oar_core::Tile;
-    use oar_data::{CivId, GameData, TerrainId, UnitTypeId};
+    use oar_data::{CivId, GameData, Hit, TerrainId, UnitTypeId};
 
     use crate::command::{Command, CommandPayload, PlayerId, Rejected, Rejection};
     use crate::map::Map;
@@ -200,6 +226,7 @@ mod tests {
     const TOWN_CENTER: UnitTypeId = UnitTypeId(7);
     const HOUSE: UnitTypeId = UnitTypeId(8);
     const ARCHER: UnitTypeId = UnitTypeId(10);
+    const SPEARMAN: UnitTypeId = UnitTypeId(13);
     const P0: PlayerId = PlayerId(0);
     const P1: PlayerId = PlayerId(1);
 
@@ -547,4 +574,68 @@ mod tests {
         let (mut a, mut b) = (sim(units()), sim(units()));
         assert_ne!(a.step(&attack(&a, &[0], 1)).unwrap(), b.step(&[]).unwrap());
     }
+
+    fn damage_of(data: &GameData, attacker: UnitTypeId, target: &oar_data::UnitType) -> u32 {
+        let attack = data.unit_type(attacker).attack.as_ref().unwrap();
+        super::damage(data, attack, target)
+    }
+
+    fn scout(data: &GameData) -> oar_data::UnitType {
+        data.unit_type(SCOUT).clone()
+    }
+
+    #[test]
+    fn bonuses_add_up() {
+        let data = data_with(&[]);
+        // 3 melee + 15 cavalry; the building hit meets default armor 10000.
+        assert_eq!(damage_of(&data, SPEARMAN, &scout(&data)), 18);
+    }
+
+    #[test]
+    fn unlisted_classes_use_default_armor() {
+        let data = data_with(&[]);
+        let mut target = scout(&data);
+        target.armor.clear();
+        target.default_armor = 10000;
+        assert_eq!(damage_of(&data, SPEARMAN, &target), 1, "every part ignored");
+        target.default_armor = 0;
+        assert_eq!(damage_of(&data, SPEARMAN, &target), 19);
+    }
+
+    #[test]
+    fn negative_armor_adds_damage() {
+        let data = data_with(&[]);
+        let mut target = data.unit_type(VILLAGER).clone();
+        let melee = data.armor_class_by_number(oar_data::MELEE).unwrap();
+        target.armor = vec![Hit {
+            class: "melee".into(),
+            amount: -2,
+            class_id: melee,
+        }];
+        assert_eq!(damage_of(&data, MILITIA, &target), 6);
+    }
+
+    #[test]
+    fn damage_is_at_least_one() {
+        let data = data_with(&[]);
+        let mut target = scout(&data);
+        target.default_armor = 10000;
+        for h in &mut target.armor {
+            h.amount = 10000;
+        }
+        assert_eq!(damage_of(&data, SPEARMAN, &target), 1);
+    }
+
+    #[test]
+    fn resistance_scales_bonus_classes_only() {
+        let data = data_with(&[]);
+        let mut target = scout(&data);
+        target.bonus_damage_resistance = oar_core::Fixed::from_ratio(1, 2);
+        // 3 melee (not reduced) + 15 * 0.5 = 10.5, rounded half up.
+        assert_eq!(damage_of(&data, SPEARMAN, &target), 11);
+    }
+
+    #[test]
+    #[ignore = "unconfirmed in DE: measure whether the minimum of 1 applies before or after resistance"]
+    fn resistance_and_minimum_match_de() {}
 }
