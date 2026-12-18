@@ -33,7 +33,7 @@ Several Claude Code sessions may work on this repo at the same time. To keep the
 - **Build number:** the commits behind the build and the short hash, added as SemVer build metadata, such as `0.1.0+142.8525149`. `crates/game/build.rs` makes it at build time from git; `OAR_BUILD` in the environment overrides it. Never write it into a file.
 - **When to bump:**
   - **major:** the only kind of change that may break savegames (see Savegames). Until the first major bump, `1.0.0`, no save ever breaks either: the whole `0.x` series keeps old saves loading. `1.0.0` is also the first release where AoE2 DE matches can be played online across Windows, macOS and Ubuntu. **Never bump major on your own:** stop, tell the user in capitals that it is a MAJOR VERSION and why, and wait for a yes.
-  - **minor:** a feature or the next part of a milestone, and any change that breaks old replays, the network protocol or converted data;
+  - **minor:** a feature or the next part of a milestone, and any change that breaks old replays, the network protocol or converted data. A change to what the simulation does, or to a message or command, also raises `PROTOCOL_VERSION` in `crates/net/src/message.rs`, so the lobby refuses the older release; a change to converted data raises `DATA_FORMAT` in `crates/data/src/lib.rs`;
   - **patch:** a fix, or a small change that doesn't add a feature;
   - **none:** docs, CI, tests or refactors that change nothing the player sees. They get no changelog entry either.
 - **Changelog:** `CHANGELOG.md`, newest first. Add one line per change under *Unreleased* as you work, in words a player understands, under *Added*, *Changed*, *Fixed* or *Removed*.

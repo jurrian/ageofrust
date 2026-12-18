@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-18
+
+### Fixed
+
+- **Multiplayer:** a game on 0.3.0 and one on 0.2.0 no longer start together and then drift apart: 0.3.0 changed the simulation and added a command, so the lobby's protocol number went from 1 to 2 and refuses the older version.
+
 ## [0.3.0] - 2026-12-18
 
 ### Added

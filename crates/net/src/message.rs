@@ -11,7 +11,11 @@ use oar_sim::{CommandPayload, GameSetup, PlayerId, Tick};
 use serde::{Deserialize, Serialize};
 
 /// Version of the messages and their meaning; peers must match exactly.
-pub const PROTOCOL_VERSION: u32 = 1;
+///
+/// Raise it in any release that changes a message, adds a command, or changes
+/// what the simulation does: peers on different releases would start together
+/// and then drift apart. 2: `Reseed`, and gatherers keep to sites they may use.
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// A message between peers.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
