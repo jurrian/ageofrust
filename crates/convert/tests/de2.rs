@@ -225,3 +225,95 @@ fn a_voice_line_converts_to_ogg_opus() {
         std::fs::write(out, &ogg).unwrap();
     }
 }
+
+#[test]
+fn arabia_generates_for_two_players() {
+    let Some(game) = game() else { return };
+    let dat = Dat::read(&inflate(&std::fs::read(game.join(DAT_PATH)).unwrap()).unwrap()).unwrap();
+    let strings = Strings::parse(
+        &std::fs::read_to_string(
+            game.join("resources/en/strings/key-value/key-value-strings-utf8.txt"),
+        )
+        .unwrap(),
+    );
+    let data = converted(&game);
+    let ids = oar_convert::map::map_ids(&dat, &strings);
+    let dir = game.join(oar_convert::maps::SCRIPTS_DIR);
+    let text = format!(
+        "#include_drs random_map.def\n{}",
+        std::fs::read_to_string(dir.join("Arabia.rms")).unwrap()
+    );
+    let loader = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+    let generate = |seed| {
+        let script = oar_maps::script::Script::parse(
+            &text,
+            &oar_maps::script::Context::standard(2),
+            &mut oar_core::Rng::new(seed),
+            &loader,
+        )
+        .unwrap();
+        oar_maps::generate::generate(&script, &ids, &data, 2, &mut oar_core::Rng::new(seed))
+            .unwrap()
+    };
+    let g = generate(4);
+    let count = |name: &str, owner: Option<u8>| {
+        let id = data
+            .unit_type_id(name)
+            .unwrap_or_else(|| panic!("no {name}"));
+        g.units
+            .iter()
+            .filter(|u| u.unit_type == id && u.owner.map(|p| p.0) == owner)
+            .count()
+    };
+    eprintln!(
+        "map {}x{}, {} units",
+        g.map.width(),
+        g.map.height(),
+        g.units.len()
+    );
+    let mut kinds = std::collections::BTreeMap::new();
+    for u in &g.units {
+        *kinds
+            .entry((
+                data.unit_type(u.unit_type).name.clone(),
+                u.owner.map(|p| p.0),
+            ))
+            .or_insert(0) += 1;
+    }
+    eprintln!("{kinds:?}");
+    eprintln!("skipped: {:?}", g.skipped);
+    let mut terrains = std::collections::BTreeMap::new();
+    for ne in 0..120 {
+        for se in 0..120 {
+            *terrains
+                .entry(
+                    data.terrain(g.map.get(oar_core::Tile::new(ne, se)).unwrap())
+                        .name
+                        .clone(),
+                )
+                .or_insert(0) += 1;
+        }
+    }
+    eprintln!("terrains: {terrains:?}");
+    for p in 0..2 {
+        assert_eq!(count("town_center", Some(p)), 1, "player {p}'s town centre");
+        assert!(count("villager", Some(p)) >= 3, "player {p}'s villagers");
+    }
+    assert!(count("gold_mine", None) >= 8 && count("stone_mine", None) >= 5);
+    assert!(g.units.len() > 500, "forests");
+    assert_eq!(generate(4), g, "same seed, same map");
+    // The generated start plays.
+    let setup = oar_sim::GameSetup {
+        seed: 4,
+        players: 2,
+        resources: [200; 4],
+        civs: vec![oar_data::CivId(0), oar_data::CivId(1)],
+        map: g.map.clone(),
+        units: g.units.clone(),
+    };
+    let mut sim =
+        oar_sim::Sim::new(std::sync::Arc::new(data.clone()), &setup).expect("a valid start");
+    for _ in 0..100 {
+        sim.step(&[]).unwrap();
+    }
+}

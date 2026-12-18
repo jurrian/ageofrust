@@ -3,6 +3,7 @@
 
 #![deny(clippy::float_arithmetic)]
 
+pub mod generate;
 pub mod ids;
 pub mod script;
 
