@@ -7,4 +7,5 @@ pub mod map;
 pub mod paths;
 pub mod reader;
 pub mod sld;
+pub mod sprites;
 pub mod strings;

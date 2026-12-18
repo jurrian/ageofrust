@@ -3366,6 +3366,7 @@ dependencies = [
  "oar-core",
  "oar-data",
  "oar-sim",
+ "png",
  "ron",
  "serde",
 ]

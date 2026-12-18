@@ -76,6 +76,11 @@ pub fn convert(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> (GameData, 
     (data, report)
 }
 
+/// The names [`convert`] gives the converted unit types, by source unit id.
+pub fn unit_names(dat: &Dat, strings: &Strings) -> BTreeMap<usize, String> {
+    units::convert_units(dat, &mut Names::new(strings), &mut Report::default()).names
+}
+
 /// The enabled terrains; passable where villagers may walk.
 fn terrains(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> Vec<Terrain> {
     let restriction = dat

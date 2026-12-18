@@ -67,7 +67,7 @@ pub(crate) fn resource(kind: i16) -> Option<ResourceKind> {
 
 /// The copy of unit `id` to convert: civilisation 1's, else the first
 /// civilisation's that has it.
-fn source(dat: &Dat, id: usize) -> Option<&Unit> {
+pub(crate) fn source(dat: &Dat, id: usize) -> Option<&Unit> {
     fn has(c: &crate::dat::units::Civ, id: usize) -> Option<&Unit> {
         c.units.get(id).and_then(Option::as_ref)
     }

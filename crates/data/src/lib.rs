@@ -8,9 +8,11 @@
 use std::fmt;
 
 mod civ;
+mod sprites;
 mod tech;
 
 pub use civ::{Civ, CivId};
+pub use sprites::{SpriteDelta, SpriteFrame, SpriteGraphic, SpriteManifest, UnitGraphics};
 pub use tech::{Attribute, Effect, Op, Tech, TechId};
 
 use oar_core::{Checksum, Fixed, Hasher, StateHash};

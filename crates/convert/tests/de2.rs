@@ -157,3 +157,40 @@ fn the_villagers_idle_sprite_decodes() {
         "villagers wear player colour"
     );
 }
+
+#[test]
+fn the_villagers_sprites_export_to_sheets_matching_the_manifest() {
+    let Some(game) = game() else { return };
+    let dat = Dat::read(&inflate(&std::fs::read(game.join(DAT_PATH)).unwrap()).unwrap()).unwrap();
+    let out = std::env::temp_dir().join(format!("oar-sprites-{}", std::process::id()));
+    let units = std::collections::BTreeMap::from([(83, "villager".to_string())]);
+    let mut report = oar_convert::map::Report::default();
+    let (manifest, bytes) =
+        oar_convert::sprites::export(&dat, &units, &game, &out, 4, &mut report).unwrap();
+    assert!(bytes > 0);
+    let villager = &manifest.units["villager"];
+    let idle = villager.idle.as_ref().expect("an idle graphic");
+    assert!(villager.walk.is_some() && villager.death.is_some());
+    let graphic = &manifest.graphics[idle];
+    assert_eq!(
+        (graphic.angles, graphic.frames.len()),
+        (16, 16 * usize::from(graphic.frames_per_angle))
+    );
+    assert!(graphic.mask, "villagers wear player colour");
+    let decoder = png::Decoder::new(std::io::BufReader::new(
+        std::fs::File::open(out.join(format!("{idle}.png"))).unwrap(),
+    ));
+    let info = decoder.read_info().unwrap();
+    assert_eq!(
+        (info.info().width, info.info().height),
+        (graphic.sheet_width, graphic.sheet_height)
+    );
+    assert!(
+        graphic
+            .frames
+            .iter()
+            .all(|f| f.x + f.w <= graphic.sheet_width && f.y + f.h <= graphic.sheet_height)
+    );
+    assert!(out.join(format!("{idle}_mask.png")).exists());
+    std::fs::remove_dir_all(&out).unwrap();
+}

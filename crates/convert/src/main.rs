@@ -12,8 +12,7 @@ const PALETTE_PATH: &str = "resources/_common/palettes/original.pal";
 /// The English strings, relative to the game folder.
 const STRINGS_PATH: &str = "resources/en/strings/key-value/key-value-strings-utf8.txt";
 
-const USAGE: &str =
-    "usage: oar-convert info [--game PATH]\n       oar-convert convert [--game PATH] [--out DIR]";
+const USAGE: &str = "usage: oar-convert info [--game PATH]\n       oar-convert convert [--game PATH] [--out DIR] [--no-sprites | --sprites-only]";
 
 fn main() -> ExitCode {
     match run(std::env::args().skip(1).collect()) {
@@ -30,9 +29,12 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let command = args.next().ok_or(USAGE)?;
     let mut game_path = None;
     let mut out = None;
+    let (mut sprites, mut data_too) = (true, true);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--game" => game_path = Some(PathBuf::from(args.next().ok_or("--game needs a path")?)),
+            "--no-sprites" => sprites = false,
+            "--sprites-only" => data_too = false,
             "--out" => out = Some(PathBuf::from(args.next().ok_or("--out needs a folder")?)),
             _ => return Err(format!("unknown option {arg:?}\n{USAGE}")),
         }
@@ -62,25 +64,49 @@ fn run(args: Vec<String>) -> Result<(), String> {
         let palette_path = game_path.join(PALETTE_PATH);
         let palette = std::fs::read_to_string(&palette_path)
             .map_err(|e| format!("cannot read {}: {e}", palette_path.display()))?;
-        let (data, report) = oar_convert::map::convert(
-            &dat,
-            &oar_convert::strings::Strings::parse(&text),
-            &oar_convert::map::parse_palette(&palette),
-        );
-        let ron = ron::ser::to_string_pretty(&data, ron::ser::PrettyConfig::default())
-            .map_err(|e| e.to_string())?;
+        let strings = oar_convert::strings::Strings::parse(&text);
+        let (data, mut report) =
+            oar_convert::map::convert(&dat, &strings, &oar_convert::map::parse_palette(&palette));
         std::fs::create_dir_all(&out)
             .map_err(|e| format!("cannot create {}: {e}", out.display()))?;
-        std::fs::write(out.join("data.ron"), ron).map_err(|e| e.to_string())?;
+        if data_too {
+            let ron = ron::ser::to_string_pretty(&data, ron::ser::PrettyConfig::default())
+                .map_err(|e| e.to_string())?;
+            std::fs::write(out.join("data.ron"), ron).map_err(|e| e.to_string())?;
+            println!(
+                "wrote {} terrains, {} unit types, {} technologies and {} civilisations to {}",
+                data.terrains.len(),
+                data.unit_types.len(),
+                data.techs.len(),
+                data.civs.len(),
+                out.display()
+            );
+        }
+        if sprites {
+            // Each thread holds a whole decoded graphic; more would use too much memory.
+            let threads = std::thread::available_parallelism()
+                .map_or(4, |n| n.get())
+                .min(6);
+            let units = oar_convert::map::unit_names(&dat, &strings);
+            let started = std::time::Instant::now();
+            let (manifest, bytes) = oar_convert::sprites::export(
+                &dat,
+                &units,
+                &game_path,
+                &out.join("sprites"),
+                threads,
+                &mut report,
+            )?;
+            let ron = ron::ser::to_string(&manifest).map_err(|e| e.to_string())?;
+            std::fs::write(out.join("sprites.ron"), ron).map_err(|e| e.to_string())?;
+            println!(
+                "wrote {} sprite sheets ({} MB) in {:.0?}",
+                manifest.graphics.len(),
+                bytes / 1_000_000,
+                started.elapsed()
+            );
+        }
         std::fs::write(out.join("report.txt"), report.to_string()).map_err(|e| e.to_string())?;
-        println!(
-            "wrote {} terrains, {} unit types, {} technologies and {} civilisations to {}",
-            data.terrains.len(),
-            data.unit_types.len(),
-            data.techs.len(),
-            data.civs.len(),
-            out.display()
-        );
         print!("left out or changed:\n{report}");
         return Ok(());
     }

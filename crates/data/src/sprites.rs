@@ -1,0 +1,63 @@
+//! Sprite sheets converted from the game: what each sheet holds and which
+//! graphics each unit type uses.
+
+use std::collections::BTreeMap;
+
+use oar_core::Fixed;
+use serde::{Deserialize, Serialize};
+
+/// The sprite sheets of a conversion.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpriteManifest {
+    /// By graphic name; the sheet is `<name>.png`, its mask `<name>_mask.png`.
+    pub graphics: BTreeMap<String, SpriteGraphic>,
+    /// By unit type name.
+    pub units: BTreeMap<String, UnitGraphics>,
+}
+
+/// One animated graphic: frames angle by angle.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpriteGraphic {
+    /// Directions it is drawn from.
+    pub angles: u16,
+    pub frames_per_angle: u16,
+    /// Seconds per frame; zero for a still graphic.
+    pub frame_time: Fixed,
+    /// `angles * frames_per_angle` frames, angle by angle.
+    pub frames: Vec<SpriteFrame>,
+    /// Graphics drawn with this one, such as the parts of a building.
+    pub deltas: Vec<SpriteDelta>,
+    /// Whether a player colour mask sheet exists.
+    pub mask: bool,
+    pub sheet_width: u32,
+    pub sheet_height: u32,
+}
+
+/// Where one frame is in its sheet, and the pixel of it that sits on the
+/// unit's position. An empty frame has zero width and height.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpriteFrame {
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+    pub anchor_x: i32,
+    pub anchor_y: i32,
+}
+
+/// Another graphic drawn at an offset in pixels.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpriteDelta {
+    pub graphic: String,
+    pub offset_x: i32,
+    pub offset_y: i32,
+}
+
+/// The graphics a unit type shows, by what it is doing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnitGraphics {
+    pub idle: Option<String>,
+    pub walk: Option<String>,
+    pub attack: Option<String>,
+    pub death: Option<String>,
+}
