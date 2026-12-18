@@ -4,11 +4,11 @@ use std::collections::BTreeMap;
 
 use oar_core::Fixed;
 use oar_data::{
-    Animal, ArmorClassId, Attack, Cost, GatherRate, Gatherer, Hit, ResourceKind, Supply, UnitType,
+    Animal, ArmorClassId, Attack, Cost, GatherRate, Gatherer, Hit, Projectile, ResourceKind,
+    Supply, UnitType,
 };
 
 use crate::dat::Dat;
-use crate::dat::graphics::Graphic;
 use crate::dat::units::{CombatPart, HitType, Unit};
 use crate::map::armor::class_name;
 use crate::map::{Report, VILLAGER};
@@ -168,7 +168,7 @@ pub fn convert_units(dat: &Dat, names: &mut Names<'_>, report: &mut Report) -> U
             unit_type(
                 source(dat, id).expect("selected units exist"),
                 name_of[&id].clone(),
-                &dat.graphics,
+                dat,
                 report,
             )
         })
@@ -231,7 +231,7 @@ pub fn convert_units(dat: &Dat, names: &mut Names<'_>, report: &mut Report) -> U
                 rates,
                 hunt: hunter
                     .and_then(|u| u.combat.as_ref())
-                    .and_then(|c| convert_attack(c, &dat.graphics, report)),
+                    .and_then(|c| convert_attack(c, dat, report)),
                 hunt_rate: hunter
                     .and_then(|u| u.action.as_ref())
                     .map(|a| fixed(a.head.work_rate))
@@ -412,12 +412,7 @@ fn hits(records: &[HitType], report: &mut Report) -> Vec<Hit> {
     out
 }
 
-fn unit_type(
-    unit: &Unit,
-    name: String,
-    graphics: &[Option<Graphic>],
-    report: &mut Report,
-) -> UnitType {
+fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitType {
     let head = &unit.object.head;
     let hp = if head.hit_points < 1 {
         report.note(CLAMPED);
@@ -506,7 +501,7 @@ fn unit_type(
     };
     let (attack, armor, default_armor, bonus_damage_resistance) = match &unit.combat {
         Some(combat) => {
-            let attack = convert_attack(combat, graphics, report);
+            let attack = convert_attack(combat, dat, report);
             (
                 attack,
                 hits(&combat.armors, report),
@@ -555,12 +550,9 @@ fn unit_type(
 }
 
 /// A fighting part's attack: `None` if it deals no damage. `swing` is the
-/// attack animation: its frames times the time of a frame.
-fn convert_attack(
-    combat: &CombatPart,
-    graphics: &[Option<Graphic>],
-    report: &mut Report,
-) -> Option<Attack> {
+/// attack animation: its frames times the time of a frame; `launch`, when
+/// the projectile leaves, is `frame_delay` frames of it.
+fn convert_attack(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option<Attack> {
     let attack_hits = hits(&combat.attacks, report);
     attack_hits.iter().any(|h| h.amount > 0).then(|| {
         let reload = at_least(
@@ -568,25 +560,54 @@ fn convert_attack(
             Fixed::from_ratio(1, 10),
             report,
         );
-        let swing = usize::try_from(combat.tail.attack_sprite_id)
+        let graphic = usize::try_from(combat.tail.attack_sprite_id)
             .ok()
-            .and_then(|id| graphics.get(id)?.as_ref())
+            .and_then(|id| dat.graphics.get(id)?.as_ref());
+        let frame_time = graphic.map_or(Fixed::ZERO, |g| fixed(g.head.frame_rate).max(Fixed::ZERO));
+        let swing = graphic
             .map_or(Fixed::ZERO, |g| {
-                Fixed::from_int(i32::from(g.head.frame_count))
-                    * fixed(g.head.frame_rate).max(Fixed::ZERO)
+                Fixed::from_int(i32::from(g.head.frame_count)) * frame_time
             })
             .min(reload);
+        let projectile = projectile_of(combat, dat, report);
+        let launch =
+            (Fixed::from_int(i32::from(combat.tail.frame_delay.max(0))) * frame_time).min(swing);
         Attack {
             hits: attack_hits,
             ranged: combat.tail.projectile_id0 >= 0,
             range: fixed(combat.tail.weapon_range_max).max(Fixed::ZERO),
             reload,
             swing,
-            accuracy: Fixed::from_int(100),
-            dispersion: Fixed::ZERO,
-            launch: Fixed::ZERO,
-            projectile: None,
+            accuracy: Fixed::from_int(i32::from(combat.tail.accuracy.clamp(0, 100))),
+            dispersion: fixed(combat.tail.accuracy_dispersion).max(Fixed::ZERO),
+            launch: if projectile.is_some() {
+                launch
+            } else {
+                Fixed::ZERO
+            },
+            projectile,
         }
+    })
+}
+
+/// The projectile an attack shoots: its unit's speed and arc.
+fn projectile_of(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option<Projectile> {
+    let id = usize::try_from(combat.tail.projectile_id0).ok()?;
+    let unit = source(dat, id);
+    let speed = unit
+        .and_then(|u| u.speed)
+        .map(fixed)
+        .filter(|&s| s > Fixed::ZERO);
+    let (Some(unit), Some(speed)) = (unit, speed) else {
+        report.note("projectiles without a unit or a speed, shot at once");
+        return None;
+    };
+    Some(Projectile {
+        speed,
+        arc: unit
+            .missile
+            .as_ref()
+            .map_or(Fixed::ZERO, |m| fixed(m.projectile_arc)),
     })
 }
 

@@ -902,3 +902,33 @@ fn a_villager_hunts_a_deer_on_arabia_and_brings_the_meat_home() {
     eprintln!("deer dead at tick {killed_at}; food {food_before} -> {food}");
     assert!(food > food_before, "the meat reached the town centre");
 }
+
+#[test]
+fn archers_shoot_projectiles_with_accuracy() {
+    let Some(game) = game() else { return };
+    let data = converted(&game);
+    let near = |a: oar_core::Fixed, b: f64| (f64::from(a.to_f32()) - b).abs() < 0.02;
+    let archer = data.unit_type(data.unit_type_id("archer").expect("an archer"));
+    let a = archer.attack.as_ref().unwrap();
+    assert_eq!(a.accuracy, oar_core::Fixed::from_int(80));
+    assert!(near(a.dispersion, 0.33), "dispersion {:?}", a.dispersion);
+    assert_eq!(
+        a.projectile.expect("an arrow").speed,
+        oar_core::Fixed::from_int(7)
+    );
+    assert!(
+        a.launch > oar_core::Fixed::ZERO && a.launch <= a.reload,
+        "launch {:?}",
+        a.launch
+    );
+    eprintln!("archer: launch {:?} swing {:?}", a.launch, a.swing);
+    // The hunting villager's arrow.
+    let villager = data.unit_type(data.unit_type_id("villager").unwrap());
+    let hunt = villager.gatherer.as_ref().unwrap().hunt.as_ref().unwrap();
+    assert_eq!(hunt.accuracy, oar_core::Fixed::from_int(100));
+    assert!(hunt.projectile.is_some() && hunt.launch > oar_core::Fixed::ZERO);
+    // Melee strikes at the start, with nothing flying.
+    let militia = data.unit_type(data.unit_type_id("militia").expect("a militia"));
+    let m = militia.attack.as_ref().unwrap();
+    assert!(m.projectile.is_none() && m.launch == oar_core::Fixed::ZERO);
+}
