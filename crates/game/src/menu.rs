@@ -8,6 +8,8 @@ use bevy::text::{EditableText, TextCursorStyle};
 use bevy::ui::RelativeCursorPosition;
 use bevy::ui_widgets::{Activate, Button, TextInput};
 
+use crate::settings::{Volumes, volume_rows};
+
 use crate::net::{Choice, menu_mode};
 use crate::{AppState, Game, HudNode, Launch};
 
@@ -83,7 +85,7 @@ pub fn add(app: &mut App) {
         .add_observer(activate);
 }
 
-fn spawn(mut commands: Commands, launch: Res<Launch>) {
+fn spawn(mut commands: Commands, launch: Res<Launch>, volumes: Res<Volumes>) {
     commands
         .spawn((
             DespawnOnExit(AppState::Menu),
@@ -130,6 +132,8 @@ fn spawn(mut commands: Commands, launch: Res<Launch>) {
                     false,
                 );
                 button(panel, Action::Join, "Join a game");
+                label(panel, "Sound");
+                volume_rows(panel, &volumes, BUTTON);
                 button(panel, Action::Quit, "Quit");
                 panel.spawn((
                     StatusLine,
@@ -277,7 +281,12 @@ pub fn toggle(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
 }
 
 /// Shows the in-game menu while it is open.
-fn show_game_menu(mut commands: Commands, game: Res<Game>, shown: Query<Entity, With<GameMenu>>) {
+fn show_game_menu(
+    mut commands: Commands,
+    game: Res<Game>,
+    volumes: Res<Volumes>,
+    shown: Query<Entity, With<GameMenu>>,
+) {
     match (game.menu_open, shown.single()) {
         (true, Err(_)) => {
             let title = if game.paused() {
@@ -324,6 +333,7 @@ fn show_game_menu(mut commands: Commands, game: Res<Game>, shown: Query<Entity, 
                             },
                         ));
                         button(panel, Action::Resume, "Resume");
+                        volume_rows(panel, &volumes, BUTTON);
                         button(panel, Action::Leave, "Leave game");
                         button(panel, Action::Quit, "Quit");
                     });
