@@ -70,6 +70,13 @@ fn main() -> AppExit {
     .init_resource::<sprites::SheetCache>()
     .add_systems(Startup, spawn_camera)
     .add_systems(Update, present_by_focus);
+    if std::env::var_os("OAR_FPS").is_some() {
+        // Logs frames per second and frame time every second.
+        app.add_plugins((
+            bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(),
+            bevy::diagnostic::LogDiagnosticsPlugin::default(),
+        ));
+    }
     let initial = if options.mode.is_some() {
         AppState::Playing
     } else {
