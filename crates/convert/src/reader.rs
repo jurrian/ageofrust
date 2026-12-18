@@ -139,6 +139,61 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// A value read from the data by its type.
+pub trait Field: Sized {
+    /// Reads one value; `field` names it in errors.
+    fn read(r: &mut Reader<'_>, field: &str) -> Result<Self>;
+}
+
+macro_rules! number_field {
+    ($($ty:ident),*) => {$(
+        impl Field for $ty {
+            fn read(r: &mut Reader<'_>, field: &str) -> Result<Self> {
+                r.$ty(field)
+            }
+        }
+    )*};
+}
+
+number_field!(u8, i8, u16, i16, u32, i32, f32);
+
+/// A DE2 string: the marker, a length and the bytes.
+impl Field for String {
+    fn read(r: &mut Reader<'_>, field: &str) -> Result<Self> {
+        r.string(field)
+    }
+}
+
+impl<T: Field, const N: usize> Field for [T; N] {
+    fn read(r: &mut Reader<'_>, field: &str) -> Result<Self> {
+        let items = r.array(N, |r| T::read(r, field))?;
+        match items.try_into() {
+            Ok(array) => Ok(array),
+            Err(_) => unreachable!("exactly N items were read"),
+        }
+    }
+}
+
+/// Declares a record whose fields are read one after another in order.
+#[macro_export]
+macro_rules! record {
+    ($(#[$meta:meta])* pub struct $name:ident { $($(#[$field_meta:meta])* pub $field:ident: $ty:ty,)* }) => {
+        $(#[$meta])*
+        #[derive(Clone, Debug, PartialEq)]
+        pub struct $name {
+            $($(#[$field_meta])* pub $field: $ty,)*
+        }
+
+        impl $crate::reader::Field for $name {
+            fn read(r: &mut $crate::reader::Reader<'_>, _field: &str) -> $crate::reader::Result<Self> {
+                Ok($name {
+                    $($field: <$ty as $crate::reader::Field>::read(r, concat!(stringify!($name), ".", stringify!($field)))?,)*
+                })
+            }
+        }
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ErrorKind, Reader};

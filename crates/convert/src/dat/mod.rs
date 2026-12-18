@@ -1,5 +1,7 @@
 //! The records of `empires2_x2_p1.dat`.
 
+pub mod graphics;
+
 /// Inflates the raw-deflate `.dat` file.
 pub fn inflate(packed: &[u8]) -> Result<Vec<u8>, String> {
     miniz_oxide::inflate::decompress_to_vec(packed)
@@ -35,5 +37,41 @@ mod tests {
             check_version("VER 7.8"),
             Err("unsupported .dat version \"VER 7.8\", expected VER 8.x".into())
         );
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod bytes {
+    /// Little-endian bytes built field by field.
+    #[derive(Default)]
+    pub struct Bytes(pub Vec<u8>);
+
+    impl Bytes {
+        pub fn i8(mut self, v: i8) -> Self {
+            self.0.extend(v.to_le_bytes());
+            self
+        }
+        pub fn i16(mut self, v: i16) -> Self {
+            self.0.extend(v.to_le_bytes());
+            self
+        }
+        pub fn i32(mut self, v: i32) -> Self {
+            self.0.extend(v.to_le_bytes());
+            self
+        }
+        pub fn f32(mut self, v: f32) -> Self {
+            self.0.extend(v.to_le_bytes());
+            self
+        }
+        pub fn zeros(mut self, n: usize) -> Self {
+            self.0.extend(std::iter::repeat_n(0, n));
+            self
+        }
+        pub fn string(mut self, s: &str) -> Self {
+            self.0.extend(0x0A60u16.to_le_bytes());
+            self.0.extend(u16::try_from(s.len()).unwrap().to_le_bytes());
+            self.0.extend(s.as_bytes());
+            self
+        }
     }
 }
