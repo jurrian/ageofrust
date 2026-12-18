@@ -22,4 +22,6 @@ expect "at most ten" "10" "$(bash $R < fixtures/many.json | wc -l | tr -d ' ')"
 
 expect "empty list prints nothing" "" "$(echo '[]' | bash $R)"
 echo '[]' | bash $R; expect "empty list exits 0" "0" "$?"
+expect "two priority labels: the most urgent wins, null reactions ok" "#20  p0  Two labels" \
+"$(bash $R < fixtures/twop.json)"
 exit $fail

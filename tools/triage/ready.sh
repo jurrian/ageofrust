@@ -20,7 +20,7 @@ if [ -z "$branches" ]; then
 fi
 
 jq -r --rawfile b "$branches" '
-  def prio: [.labels[].name | select(test("^p[0-3]$"))] | first // null;
+  def prio: [.labels[].name | select(test("^p[0-3]$"))] | sort | first // null;
   def names: [.labels[].name];
   def up: ([.reactionGroups[]? | select(.content == "THUMBS_UP") | .users.totalCount] | add) // 0;
   [ .[]
