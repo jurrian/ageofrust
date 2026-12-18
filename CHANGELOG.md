@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-18
+
+### Added
+
+- **The game converts its own data:** at start, if the converted game data is missing or from an older data format, the game converts it again from your Age of Empires II: Definitive Edition install first (a few minutes, shown in the terminal; the window opens afterwards). If no install is found, or converting fails, it plays the sandbox and says why on the start screen. A folder you give with `--data` is used as it is.
+
+### Changed
+
+- **Data folders:** converted data now lives in a folder for each data format (`de2-f3`), so builds of different versions no longer convert over each other. The game keeps its own folder and the newest other one, removes older ones (several GB each) and moves an old unnumbered `de2` folder of the right format instead of converting again.
+- **Start screen:** the warning line is under the title, where it is not cut off.
+
 ## [0.7.0] - 2026-12-18
 
 ### Changed
