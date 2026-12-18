@@ -13,6 +13,7 @@ mod net;
 mod opus_audio;
 mod sandbox;
 mod settings;
+mod skin;
 mod sprites;
 mod start;
 mod terrain;
@@ -87,7 +88,7 @@ fn main() -> AppExit {
     })
     .init_resource::<sprites::SheetCache>()
     .add_systems(Startup, spawn_camera)
-    .add_systems(Update, present_by_focus);
+    .add_systems(Update, (present_by_focus, skin::skin_buttons));
     fps::add(&mut app);
     if std::env::var_os("OAR_FPS").is_some() {
         // Also logs frames per second and frame time every second.
@@ -120,6 +121,13 @@ fn main() -> AppExit {
             app.insert_resource(menu::MenuStatus(notice));
         }
         None => info!("playing converted data from {:?}", content.origin),
+    }
+    let skin = skin::for_content(
+        &content,
+        &mut app.world_mut().resource_mut::<Assets<Image>>(),
+    );
+    if let Some(skin) = skin {
+        app.insert_resource(skin);
     }
     app.insert_resource(content)
         .insert_resource(MapChoice {

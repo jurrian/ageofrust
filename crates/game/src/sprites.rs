@@ -173,7 +173,7 @@ pub fn parts(
     layers
 }
 
-fn load_png(path: &Path) -> Option<Image> {
+pub fn load_png(path: &Path) -> Option<Image> {
     let bytes = std::fs::read(path).ok()?;
     Image::from_buffer(
         &bytes,
