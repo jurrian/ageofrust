@@ -76,7 +76,7 @@ fn main() -> AppExit {
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
-            title: format!("ageofrust {}", version::full()),
+            title: version::window_title(),
             // Benchmarks measure the target resolution.
             resolution: if options.bench.is_some() {
                 bevy::window::WindowResolution::new(1920, 1080)
