@@ -1,5 +1,6 @@
 //! The game client: draws the simulation with Bevy and turns input into commands.
 
+mod content;
 mod fog;
 mod hud;
 mod input;
@@ -7,6 +8,7 @@ mod menu;
 mod minimap;
 mod net;
 mod sandbox;
+mod start;
 mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -67,6 +69,15 @@ fn main() -> AppExit {
         AppState::Menu
     };
     add_lifecycle(&mut app, initial, options.exit_at);
+    let content = content::load(&options.content);
+    match content.notice() {
+        Some(notice) => {
+            info!("{notice}");
+            app.insert_resource(menu::MenuStatus(notice));
+        }
+        None => info!("playing converted data from {:?}", content.origin),
+    }
+    app.insert_resource(content);
     app.add_systems(Update, screenshot_menu.run_if(in_state(AppState::Menu)));
     add_game_systems(&mut app);
     app.run()
@@ -124,10 +135,6 @@ pub struct Launch {
     pub name: String,
 }
 
-/// The game data, loaded once.
-#[derive(Resource)]
-struct Data(Arc<GameData>);
-
 /// The tick games stop at, from `--exit-at`.
 #[derive(Resource)]
 struct StopAt(Option<u64>);
@@ -135,7 +142,7 @@ struct StopAt(Option<u64>);
 /// Adds the app states, and creating and removing games on entering and
 /// leaving [`AppState::Playing`].
 fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
-    app.insert_resource(Data(load_data()))
+    app.insert_resource(content::sandbox(None))
         .insert_resource(StopAt(stop_at))
         .insert_state(initial)
         .add_systems(
@@ -151,13 +158,13 @@ fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
 /// `--exit-at`.
 fn start_game(
     mut commands: Commands,
-    data: Res<Data>,
+    content: Res<content::Content>,
     launch: Res<Launch>,
     stop_at: Res<StopAt>,
     mut next: ResMut<NextState<AppState>>,
 ) {
-    let data = data.0.clone();
-    let setup = sandbox::setup(&data);
+    let data = content.data.clone();
+    let setup = content.setup();
     let sim = Sim::new(data.clone(), &setup).expect("sandbox setup is valid");
     let net = connect(&launch, &data, &setup);
     if matches!(net, Net::Ended(_)) && stop_at.0.is_none() {
@@ -317,13 +324,6 @@ fn center_camera(mut game: ResMut<Game>, mut camera: Single<&mut Transform, With
     {
         camera.translation = view::screen_of(unit.pos).extend(camera.translation.z);
     }
-}
-
-/// Loads the sandbox data from the workspace's `assets/`.
-fn load_data() -> Arc<GameData> {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/sandbox.ron");
-    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("cannot read {path}: {e}"));
-    Arc::new(GameData::from_ron(&text).unwrap_or_else(|e| panic!("{path}: {e}")))
 }
 
 /// The simulation and what the client keeps around it.

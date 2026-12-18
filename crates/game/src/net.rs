@@ -28,10 +28,23 @@ pub struct Options {
     /// Save the window to this PNG: at the `exit_at` tick in a game, or
     /// after a second on the start screen.
     pub screenshot: Option<std::path::PathBuf>,
+    /// Which data to play.
+    pub content: Content,
+}
+
+/// Which data to play.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Content {
+    /// Converted data from the default folder if there is any, else the sandbox.
+    Default,
+    /// The hand-written sandbox.
+    Sandbox,
+    /// Converted data from this folder.
+    Dir(std::path::PathBuf),
 }
 
 /// How to use the options.
-pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--name NAME] [--exit-at TICK] [--screenshot PATH.png]";
+pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--name NAME] [--exit-at TICK] [--screenshot PATH.png]";
 
 /// Parses the command-line arguments, without the program name.
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -40,6 +53,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
         name: "player".into(),
         exit_at: None,
         screenshot: None,
+        content: Content::Default,
     };
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -52,6 +66,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
             "--host" => options.mode = Some(Mode::Host(port(&value()?)?)),
             "--join" => options.mode = Some(Mode::Join(address(&value()?)?)),
             "--name" => options.name = value()?,
+            "--sandbox" | "--data" if options.content != Content::Default => {
+                return Err("--sandbox and --data exclude each other".into());
+            }
+            "--sandbox" => options.content = Content::Sandbox,
+            "--data" => options.content = Content::Dir(value()?.into()),
             "--screenshot" => options.screenshot = Some(value()?.into()),
             "--exit-at" => {
                 let tick = value()?;
@@ -115,7 +134,7 @@ pub enum Net {
 
 #[cfg(test)]
 mod tests {
-    use super::{Choice, Mode, Options, menu_mode, parse};
+    use super::{Choice, Content, Mode, Options, menu_mode, parse};
 
     fn args(line: &str) -> Result<Options, String> {
         parse(line.split_whitespace().map(String::from))
@@ -129,7 +148,8 @@ mod tests {
                 mode: None,
                 name: "player".into(),
                 exit_at: None,
-                screenshot: None
+                screenshot: None,
+                content: Content::Default,
             })
         );
         assert_eq!(args("--play").unwrap().mode, Some(Mode::Offline));
@@ -182,6 +202,17 @@ mod tests {
         ] {
             assert!(args(line).is_err(), "{line}");
         }
+    }
+
+    #[test]
+    fn content_can_be_chosen() {
+        assert_eq!(args("--sandbox").unwrap().content, Content::Sandbox);
+        assert_eq!(
+            args("--data /x/de2").unwrap().content,
+            Content::Dir("/x/de2".into())
+        );
+        assert!(args("--sandbox --data /x").is_err());
+        assert!(args("--data").is_err());
     }
 
     #[test]
