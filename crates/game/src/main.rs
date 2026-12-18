@@ -934,6 +934,9 @@ fn sync_views(
                 Sprited {
                     death: graphics.death.clone(),
                     owner: unit.owner.map(|p| usize::from(p.0)),
+                    wood: unit_type
+                        .supply
+                        .is_some_and(|s| s.kind == ResourceKind::Wood),
                     ..default()
                 },
                 DespawnOnExit(AppState::Playing),
@@ -990,11 +993,15 @@ fn draw_units(
                     Some(transform.translation.truncate()),
                 );
             }
-            // A player's unit that disappears has died: leave its corpse.
+            // A player's unit that disappears has died, and a tree has been
+            // chopped down: leave what falls.
             match sprited.and_then(|mut s| {
+                if !sprites::leaves_corpse(s.death.is_some(), s.owner.is_some(), s.wood) {
+                    return None;
+                }
                 Some((
                     s.death.clone()?,
-                    s.owner?,
+                    s.owner.unwrap_or(0),
                     s.facing,
                     std::mem::take(&mut s.parts),
                 ))
@@ -1054,6 +1061,8 @@ struct Sprited {
     /// The death graphic, played when a player's unit disappears.
     death: Option<String>,
     owner: Option<usize>,
+    /// Whether it is a tree, which falls when it is chopped down.
+    wood: bool,
 }
 
 /// What is left of a dead unit: its death graphic playing once, then fading.

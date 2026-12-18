@@ -97,6 +97,13 @@ pub fn frame_index(graphic: &SpriteGraphic, angle: u16, elapsed: f32) -> usize {
     usize::from(angle % graphic.angles.max(1)) * per_angle + frame
 }
 
+/// Whether a unit that disappears leaves its death graphic playing: a
+/// player's unit that died, or a tree that was chopped down. A mine or a
+/// bush that ran dry just goes.
+pub fn leaves_corpse(has_death_graphic: bool, owned: bool, wood: bool) -> bool {
+    has_death_graphic && (owned || wood)
+}
+
 /// Seconds a corpse takes to fade after its death animation.
 pub const CORPSE_FADE: f32 = 2.0;
 
@@ -498,6 +505,18 @@ mod tests {
             vec![("back".to_string(), 0, 0)],
             "annexes only when idle"
         );
+    }
+
+    #[test]
+    fn a_felled_tree_and_a_dead_unit_leave_their_death_graphic() {
+        use super::leaves_corpse;
+        assert!(
+            leaves_corpse(true, true, false),
+            "a player's unit that died"
+        );
+        assert!(leaves_corpse(true, false, true), "a tree chopped down");
+        assert!(!leaves_corpse(true, false, false), "a mine that ran dry");
+        assert!(!leaves_corpse(false, true, true), "nothing to show");
     }
 
     #[test]

@@ -4,7 +4,6 @@ Things the user asked for that are not done yet. Remove an item when it is done.
 
 - Hotfix while playing for fun: when I find a bug or problem, I want to fix it immediately, rebuild and hot load the new version. While that happens the game must pause with a message that the game is being fixed.
   - In multiplayer, the host pauses the game and propagates the new version. The clients fetch it from GitHub and build it themselves. The game continues when all clients are on the new version.
-- Tree does not show as fallen when chopped.
 - The scout seems slow. Finding so far: its speed in the converted data is 1.2 tiles per second, the same as DE's `.dat`, and the simulation applies it as tiles per real second. But the game has no game-speed factor. DE's Normal speed is (from memory, a lead, not verified) 1.7 times real time for everything: movement, training, gathering, building. If so, everything here is 1.7 times too slow. Must be measured on DE: time a scout across a known number of tiles, and a training or gather cycle, at Normal speed.
 - Attacking a moving unit: the attacker should finish its attack movement (the swing or shot), then catch up. The user believes DE does this too (a lead, not verified: must be checked on DE). Now the attacker moves during the attack animation, so the animation does not show well.
 - Use a real map from DE. The current map looks generated, and the user wants one that is actually original. For now one map, later more.
