@@ -237,6 +237,13 @@ mod tests {
     }
 
     #[test]
+    fn huge_counts_fail_without_reserving_memory() {
+        let mut r = Reader::new(&[0; 8]);
+        let e = r.array(usize::MAX, |r| r.u32("x")).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::End);
+    }
+
+    #[test]
     fn arrays_read_each_item() {
         let mut r = Reader::new(&[1, 0, 2, 0]);
         assert_eq!(r.array(2, |r| r.i16("x")).unwrap(), vec![1, 2]);

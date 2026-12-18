@@ -61,7 +61,7 @@ pub fn read_techs(r: &mut Reader<'_>) -> Result<Vec<Tech>> {
         let repeatable = r.i8("Tech.repeatable")?;
         let location_count = r.i16("Tech.research_location_count")?;
         let location = ResearchLocation::read(r, "ResearchLocation")?;
-        let extra = usize::try_from(location_count - 1).unwrap_or(0);
+        let extra = usize::try_from(location_count.saturating_sub(1)).unwrap_or(0);
         let extra_locations = r.array(extra, |r| ResearchLocation::read(r, "ResearchLocation"))?;
         Ok(Tech {
             head,
@@ -286,6 +286,14 @@ mod tests {
         assert_eq!(techs[0].extra_locations.len(), 0);
         assert_eq!(techs[1].extra_locations.len(), 2);
         assert_eq!(techs[1].extra_locations[0].research_location_id, 82);
+    }
+
+    #[test]
+    fn negative_location_counts_read_no_extras() {
+        let mut b = Bytes::default().i16(1);
+        b.0.extend(tech("Odd", i16::MIN).0);
+        let techs = read_techs(&mut Reader::new(&b.0)).unwrap();
+        assert!(techs[0].extra_locations.is_empty());
     }
 
     #[test]

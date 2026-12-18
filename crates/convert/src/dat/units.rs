@@ -490,7 +490,7 @@ fn read_unit(r: &mut Reader<'_>) -> Result<Unit> {
     };
     let creatable = if at_least(70) {
         let head = CreatableHead::read(r, "CreatableHead")?;
-        let variants = usize::try_from(head.variant_count - 1).unwrap_or(0);
+        let variants = usize::try_from(head.variant_count.saturating_sub(1)).unwrap_or(0);
         Some(CreatablePart {
             head,
             variants: r.array(variants, |r| UnitVariant::read(r, "UnitVariant"))?,
