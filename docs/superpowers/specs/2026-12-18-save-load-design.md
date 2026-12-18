@@ -52,13 +52,14 @@ Saved games for single-player games: a versioned file format that keeps working 
 
 ### The file
 
-One RON file per slot: `SaveFile { format, version, name, saved_at, data, state, sim, client }`.
+One RON file per slot: `SaveFile { format, version, name, saved_at, tick, data, state, sim, client }`.
 
 - `format`: `SAVE_FORMAT`, starting at 1.
 - `version`: the full game version with build number of the saving build, such as `0.2.0+160.abc1234`.
-- `name`: the slot's name as the player typed it. `saved_at`: seconds since the Unix epoch, as an integer.
+- `name`: the slot's name as the player typed it. `saved_at`: seconds since the Unix epoch, as an integer. `tick`: the game's tick, so slots can be listed without reading the simulation.
 - `data`: checksum of the game data in use. `state`: `Sim::checksum()` at the save. Both are informational: a rebuilt game may legitimately differ. A difference is logged, never an error.
 - `sim`: the simulation (below). `client`: what the game keeps around it (below).
+- **Text:** pretty RON with `\n` line ends on every system, so the same save is the same bytes everywhere.
 - **Peeking:** `save::peek(text) -> Result<Header>` reads only the header, so listing slots does not parse whole games.
 
 ### The simulation part (`SimSave`)
@@ -91,7 +92,9 @@ What a player would notice missing: the local player; for each player the comput
 
 ### Migrations
 
-`SAVE_FORMAT` is the format the game writes. A chain `migrate_N_to_N+1` upgrades older files. **Migrations act on the file's generic RON value** (my call), so the old data structures need not be kept around. The first format is 1, so no migration exists yet; the chain, its test and the rules are in place from the start.
+`SAVE_FORMAT` is the format the game writes. **Each older format stays in the code as a frozen schema module** (`save/v1.rs`, `save/v2.rs`, ...), with a typed migration from it to the next one, chained up to the current schema (`save/schema.rs`). The compiler then checks every migration. The first format is 1 and `schema.rs` is it, so no frozen module and no migration exist yet; the dispatch on the format number, the tests and the rules are in place from the start. To change what a save holds: copy `schema.rs` to `v<N>.rs` and never touch it again, change `schema.rs`, raise `SAVE_FORMAT`, and write `v<N>` to current.
+
+*My earlier call was to migrate on generic RON values so old types need not be kept. It does not work: `ron::Value` cannot represent enums (a task such as `Gather(site: 3)` reads back as a plain map and cannot be converted back), and the save holds enums.*
 
 ### Slots (`oar-game`)
 
