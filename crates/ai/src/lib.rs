@@ -107,12 +107,37 @@ impl<'a> Mind<'a> {
             && (u.owner.is_none() || (u.owner == Some(self.player) && u.is_complete()))
     }
 
-    /// Builds a farm when no wild food is left near the town centre and
-    /// fewer farms stand than half the villagers.
+    /// Reseeds its farms that ran dry, as far as the stockpile pays; true
+    /// if it did.
+    fn reseed_farms(&mut self) -> bool {
+        let mut budget = self.sim.stockpile(self.player);
+        let mut any = false;
+        for farm in self.own("farm") {
+            if !farm.is_complete() || farm.supply_left != Some(0) {
+                continue;
+            }
+            let cost = self.sim.type_of(farm).cost.as_array();
+            if budget.iter().zip(cost).any(|(&have, need)| have < need) {
+                continue;
+            }
+            for (have, need) in budget.iter_mut().zip(cost) {
+                *have -= need;
+            }
+            self.commands.push(CommandPayload::Reseed { farm: farm.id });
+            any = true;
+        }
+        any
+    }
+
+    /// Reseeds emptied farms, else builds a farm when no wild food is left
+    /// near the town centre and fewer farms stand than half the villagers.
     fn farm(&mut self, villagers: &[&Unit], centre: Option<&Unit>) {
         let (Some(_), Some(centre)) = (self.id("farm"), centre) else {
             return;
         };
+        if self.reseed_farms() {
+            return;
+        }
         let wild_food = self.sim.units().iter().any(|u| {
             u.owner.is_none()
                 && u.supply_left.is_some_and(|n| n > 0)
@@ -615,6 +640,11 @@ mod tests {
 
     /// The sandbox data with a farm: a villager-built 3-tile field of 175 food.
     fn with_farm() -> GameData {
+        with_farm_of(175)
+    }
+
+    /// The sandbox data with a farm holding `food`.
+    fn with_farm_of(food: u32) -> GameData {
         let mut data = data();
         let mut farm = data
             .unit_types
@@ -627,7 +657,7 @@ mod tests {
         farm.footprint = Some(3);
         farm.supply = Some(oar_data::Supply {
             kind: oar_data::ResourceKind::Food,
-            amount: 175,
+            amount: food,
         });
         data.unit_types.push(farm);
         for t in data.unit_types.iter_mut().filter(|t| t.name == "villager") {
@@ -703,6 +733,34 @@ mod tests {
             sim.stockpile(PlayerId(0))[0] > 0 || mine(&sim, 0, "villager").len() > 3,
             "food comes in"
         );
+    }
+
+    #[test]
+    fn a_farm_that_runs_dry_is_reseeded() {
+        let mut sim = sim_without_food(with_farm_of(20));
+        let mut reseeded = 0;
+        for tick in 0..6000u64 {
+            let commands: Vec<Command> = if tick % THINK_EVERY == 0 {
+                think(&sim, PlayerId(0))
+                    .into_iter()
+                    .map(|payload| Command {
+                        tick,
+                        player: PlayerId(0),
+                        payload,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            reseeded += commands
+                .iter()
+                .filter(|c| matches!(c.payload, CommandPayload::Reseed { .. }))
+                .count();
+            sim.step(&commands).unwrap();
+        }
+        assert!(reseeded > 0, "an emptied farm is paid for and filled again");
+        // Reseeding is cheaper than a new farm each time and keeps the food coming.
+        assert!(sim.stockpile(PlayerId(0))[0] > 0 || mine(&sim, 0, "villager").len() > 3);
     }
 
     #[test]
