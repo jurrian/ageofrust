@@ -15,3 +15,4 @@ serde.workspace = true
 
 [dev-dependencies]
 oar-sim.workspace = true
+oar-ai.workspace = true

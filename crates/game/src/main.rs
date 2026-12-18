@@ -81,10 +81,12 @@ fn main() -> AppExit {
         }
         None => info!("playing converted data from {:?}", content.origin),
     }
-    app.insert_resource(content).insert_resource(MapChoice {
-        name: options.map.clone(),
-        seed: options.seed,
-    });
+    app.insert_resource(content)
+        .insert_resource(MapChoice {
+            name: options.map.clone(),
+            seed: options.seed,
+        })
+        .insert_resource(AiChoice(options.ai));
     app.add_systems(Update, screenshot_menu.run_if(in_state(AppState::Menu)));
     add_game_systems(&mut app);
     app.run()
@@ -144,6 +146,16 @@ pub struct Launch {
     pub name: String,
 }
 
+/// Whether the computer plays the other players in single player.
+#[derive(Resource, Clone, Copy, Debug)]
+struct AiChoice(bool);
+
+impl Default for AiChoice {
+    fn default() -> Self {
+        AiChoice(true)
+    }
+}
+
 /// Which random map script and seed games use.
 #[derive(Resource, Clone, Debug, Default)]
 struct MapChoice {
@@ -160,6 +172,7 @@ struct StopAt(Option<u64>);
 fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
     app.insert_resource(content::sandbox(None))
         .init_resource::<MapChoice>()
+        .init_resource::<AiChoice>()
         .insert_resource(StopAt(stop_at))
         .insert_state(initial)
         .add_systems(
@@ -179,6 +192,7 @@ fn start_game(
     launch: Res<Launch>,
     stop_at: Res<StopAt>,
     map_choice: Res<MapChoice>,
+    ai: Res<AiChoice>,
     mut next: ResMut<NextState<AppState>>,
 ) {
     let data = content.data.clone();
@@ -188,6 +202,7 @@ fn start_game(
             .map_or(1, |d| d.as_nanos() as u64)
     });
     let setup = content.setup(&map_choice.name, seed);
+    let players = setup.players;
     let sim = Sim::new(data.clone(), &setup).expect("sandbox setup is valid");
     let net = connect(&launch, &data, &setup);
     if matches!(net, Net::Ended(_)) && stop_at.0.is_none() {
@@ -210,6 +225,14 @@ fn start_game(
         placing: None,
         feedback: None,
         menu_open: false,
+        ai: if launch.mode == Mode::Offline && ai.0 {
+            (0..players)
+                .map(PlayerId)
+                .filter(|&p| p != sandbox::LOCAL_PLAYER)
+                .collect()
+        } else {
+            Vec::new()
+        },
     });
 }
 
@@ -384,6 +407,8 @@ pub struct Game {
     pub(crate) feedback: Option<(String, Duration)>,
     /// Whether the in-game menu is open.
     pub menu_open: bool,
+    /// Players the computer plays, in single player.
+    ai: Vec<PlayerId>,
 }
 
 impl Game {
@@ -666,7 +691,7 @@ fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>) {
                 && game.stop_at != Some(game.sim.tick())
             {
                 let at = game.sim.tick();
-                let commands: Vec<Command> = game
+                let mut commands: Vec<Command> = game
                     .pending
                     .drain(..)
                     .map(|payload| Command {
@@ -675,6 +700,16 @@ fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>) {
                         payload,
                     })
                     .collect();
+                if at.is_multiple_of(oar_ai::THINK_EVERY) {
+                    for &player in &game.ai {
+                        let thoughts = oar_ai::think(&game.sim, player);
+                        commands.extend(thoughts.into_iter().map(|payload| Command {
+                            tick: at,
+                            player,
+                            payload,
+                        }));
+                    }
+                }
                 step(game, &commands);
                 game.accumulator -= tick;
                 steps += 1;

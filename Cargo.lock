@@ -3372,6 +3372,7 @@ name = "oar-convert"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide 0.8.9",
+ "oar-ai",
  "oar-core",
  "oar-data",
  "oar-maps",
@@ -3403,6 +3404,7 @@ name = "oar-game"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "oar-ai",
  "oar-core",
  "oar-data",
  "oar-maps",

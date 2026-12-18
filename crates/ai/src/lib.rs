@@ -10,7 +10,19 @@ use oar_sim::{CommandPayload, PlayerId, Sim, Task, Unit, UnitId};
 /// How many ticks pass between two calls of [`think`] in a game.
 pub const THINK_EVERY: u64 = 10;
 
-/// The share of villagers each resource should have, in percent.
+/// The share of villagers each resource should have early on, in percent:
+/// food for more villagers, wood for houses.
+const OPENING: [(ResourceKind, i64); 4] = [
+    (ResourceKind::Food, 60),
+    (ResourceKind::Wood, 40),
+    (ResourceKind::Gold, 0),
+    (ResourceKind::Stone, 0),
+];
+
+/// The opening lasts until this many villagers.
+const OPENING_UNTIL: usize = 10;
+
+/// The share of villagers each resource should have later, in percent.
 const TARGETS: [(ResourceKind, i64); 4] = [
     (ResourceKind::Food, 45),
     (ResourceKind::Wood, 35),
@@ -107,7 +119,12 @@ impl<'a> Mind<'a> {
         {
             // Resources furthest below their share first.
             let stock = self.sim.stockpile(self.player);
-            let mut order = TARGETS.map(|(kind, share)| {
+            let shares = if villagers.len() < OPENING_UNTIL {
+                OPENING
+            } else {
+                TARGETS
+            };
+            let mut order = shares.map(|(kind, share)| {
                 (
                     kind,
                     if stock[kind.index()] > PLENTY {

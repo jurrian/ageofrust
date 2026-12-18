@@ -34,6 +34,8 @@ pub struct Options {
     pub map: String,
     /// The map seed; a fresh one each game when not given.
     pub seed: Option<u64>,
+    /// Whether the computer plays the other players in single player.
+    pub ai: bool,
 }
 
 /// Which data to play.
@@ -48,7 +50,7 @@ pub enum Content {
 }
 
 /// How to use the options.
-pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--map NAME] [--seed N] [--name NAME] [--exit-at TICK] [--screenshot PATH.png]";
+pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--map NAME] [--seed N] [--no-ai] [--name NAME] [--exit-at TICK] [--screenshot PATH.png]";
 
 /// Parses the command-line arguments, without the program name.
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -60,6 +62,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
         content: Content::Default,
         map: "arabia".into(),
         seed: None,
+        ai: true,
     };
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -73,6 +76,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
             "--join" => options.mode = Some(Mode::Join(address(&value()?)?)),
             "--name" => options.name = value()?,
             "--map" => options.map = value()?.to_lowercase(),
+            "--no-ai" => options.ai = false,
             "--seed" => {
                 let seed = value()?;
                 options.seed = Some(seed.parse().map_err(|_| format!("bad seed {seed:?}"))?);
@@ -163,6 +167,7 @@ mod tests {
                 content: Content::Default,
                 map: "arabia".into(),
                 seed: None,
+                ai: true,
             })
         );
         assert_eq!(args("--play").unwrap().mode, Some(Mode::Offline));
@@ -222,6 +227,7 @@ mod tests {
         let o = args("--map Black_Forest --seed 42").unwrap();
         assert_eq!((o.map.as_str(), o.seed), ("black_forest", Some(42)));
         assert!(args("--seed soon").is_err());
+        assert!(!args("--no-ai").unwrap().ai);
     }
 
     #[test]

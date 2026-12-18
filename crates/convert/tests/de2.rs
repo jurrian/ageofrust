@@ -317,3 +317,73 @@ fn arabia_generates_for_two_players() {
         sim.step(&[]).unwrap();
     }
 }
+
+#[test]
+fn the_ai_grows_on_arabia() {
+    let Some(game) = game() else { return };
+    let dat = Dat::read(&inflate(&std::fs::read(game.join(DAT_PATH)).unwrap()).unwrap()).unwrap();
+    let strings = Strings::parse(
+        &std::fs::read_to_string(
+            game.join("resources/en/strings/key-value/key-value-strings-utf8.txt"),
+        )
+        .unwrap(),
+    );
+    let data = converted(&game);
+    let ids = oar_convert::map::map_ids(&dat, &strings);
+    let dir = game.join(oar_convert::maps::SCRIPTS_DIR);
+    let text = format!(
+        "#include_drs random_map.def\n{}",
+        std::fs::read_to_string(dir.join("Arabia.rms")).unwrap()
+    );
+    let loader = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+    let script = oar_maps::script::Script::parse(
+        &text,
+        &oar_maps::script::Context::standard(2),
+        &mut oar_core::Rng::new(4),
+        &loader,
+    )
+    .unwrap();
+    let g =
+        oar_maps::generate::generate(&script, &ids, &data, 2, &mut oar_core::Rng::new(4)).unwrap();
+    let setup = GameSetup {
+        seed: 4,
+        players: 2,
+        resources: [200; 4],
+        civs: vec![oar_data::CivId(0), oar_data::CivId(1)],
+        map: g.map,
+        units: g.units,
+    };
+    let mut sim = Sim::new(Arc::new(data.clone()), &setup).unwrap();
+    let ai = PlayerId(1);
+    for tick in 0..3000u64 {
+        let commands: Vec<Command> = if tick % oar_ai::THINK_EVERY == 0 {
+            oar_ai::think(&sim, ai)
+                .into_iter()
+                .map(|payload| Command {
+                    tick,
+                    player: ai,
+                    payload,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        sim.step(&commands).unwrap();
+    }
+    let own = |name: &str| {
+        let id = data.unit_type_id(name).unwrap();
+        sim.units()
+            .iter()
+            .filter(|u| u.owner == Some(ai) && u.unit_type == id)
+            .count()
+    };
+    eprintln!(
+        "after 150 s: {} villagers, {} houses, stock {:?}",
+        own("villager"),
+        own("house"),
+        sim.stockpile(ai)
+    );
+    // Food comes only from foraging until the simulation has herding, hunting and farms.
+    assert!(own("villager") >= 6, "the AI trains villagers");
+    assert!(own("house") >= 1, "the AI builds houses");
+}
