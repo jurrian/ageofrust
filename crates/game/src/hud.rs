@@ -110,6 +110,38 @@ pub fn top_bar_counts(sim: &Sim, player: PlayerId) -> TopBarCounts {
     counts
 }
 
+/// One line of the list of players.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlayerRow {
+    /// The player's number, from 1.
+    pub number: u8,
+    /// Their name: the local player's own, else `Player 2`.
+    pub name: String,
+    /// Their civilisation, such as `Britons`.
+    pub civ: String,
+    /// Whether they have lost.
+    pub defeated: bool,
+}
+
+/// The rows of the list of players, in player order.
+pub fn player_rows(sim: &Sim, players: u8, local: PlayerId, local_name: &str) -> Vec<PlayerRow> {
+    (0..players)
+        .map(|p| {
+            let player = PlayerId(p);
+            PlayerRow {
+                number: p + 1,
+                name: if player == local {
+                    local_name.to_string()
+                } else {
+                    format!("Player {}", p + 1)
+                },
+                civ: pretty(&sim.data().civ(sim.civ(player)).name),
+                defeated: sim.is_defeated(player),
+            }
+        })
+        .collect()
+}
+
 /// The player's next idle villager after `after`, going round by unit
 /// number; the first one when `after` is none or was the last.
 pub fn next_idle_villager(sim: &Sim, player: PlayerId, after: Option<UnitId>) -> Option<UnitId> {
@@ -707,6 +739,7 @@ pub fn spawn(
     game: Res<Game>,
     mut images: ResMut<Assets<Image>>,
     minimap: Query<Entity, With<crate::minimap::Minimap>>,
+    launch: Res<crate::Launch>,
 ) {
     let skin = skin.as_deref();
     let padding = UiRect::axes(Val::Px(12.0), Val::Px(6.0));
@@ -726,6 +759,8 @@ pub fn spawn(
         crate::de_hud::spawn_bottom_left(&mut commands, skin, &art);
         crate::de_hud::spawn_bottom_right(&mut commands, skin, &art, minimap.single().ok());
         let crest = skin.crest_art(civ, &mut images);
+        let rows = player_rows(&game.sim, game.setup.players, game.player, &launch.name);
+        crate::de_hud::spawn_players(&mut commands, skin, &rows, game.player.0);
         crate::de_hud::spawn_top_right(&mut commands, skin, &art, crest);
         commands.insert_resource(crate::de_hud::DeStyle(art));
     } else {
@@ -843,8 +878,8 @@ mod tests {
 
     use super::{
         ActionButton, GRID_SLOTS, PAGE_SIZE, action_buttons, actions, attack_line, build_rank,
-        next_idle_villager, page_of, selection, selection_info, top_bar, top_bar_counts,
-        top_bar_values,
+        next_idle_villager, page_of, player_rows, selection, selection_info, top_bar,
+        top_bar_counts, top_bar_values,
     };
     use crate::input::ActionKind;
     use crate::sandbox;
@@ -1079,6 +1114,18 @@ mod tests {
             assert_eq!(u.owner, Some(me));
             assert!(sim.type_of(u).gatherer.is_some());
         }
+    }
+
+    #[test]
+    fn the_list_of_players_names_each_with_their_civ() {
+        let sim = sim();
+        let rows = player_rows(&sim, 2, sandbox::LOCAL_PLAYER, "ana");
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].number, rows[0].name.as_str()), (1, "ana"));
+        assert_eq!((rows[1].number, rows[1].name.as_str()), (2, "Player 2"));
+        assert_eq!(rows[0].civ, "Britons");
+        assert!(!rows[0].defeated && !rows[1].defeated);
+        assert!(player_rows(&sim, 0, sandbox::LOCAL_PLAYER, "ana").is_empty());
     }
 
     #[test]

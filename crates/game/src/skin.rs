@@ -133,6 +133,8 @@ pub struct Skin {
     pub crests: std::path::PathBuf,
     /// The arrow of the button for the next page of the command grid.
     pub next_page: Handle<Image>,
+    /// The button to make a control group, a placeholder for now.
+    pub control_group_add: ButtonArt,
 }
 
 /// The panel style a civ without an entry gets.
@@ -267,6 +269,17 @@ impl Skin {
         ];
         // The folder of the icons is `ingame/icons`; the arrow is a menu button.
         let next_page = icon("../../menu/buttons/button_right_normal.png".into())?;
+        let control_group_add = {
+            let mut state = |s: &str| icon(format!("../panels/ctrlgrp_add_{s}.png"));
+            let normal = state("normal")?;
+            ButtonArt::new(
+                normal.clone(),
+                state("hover")?,
+                state("active")?,
+                normal,
+                0.0,
+            )
+        };
         let techtree = {
             let mut state = |s: &str| icon(format!("menu_techtree_{s}.png"));
             let normal = state("normal")?;
@@ -298,6 +311,7 @@ impl Skin {
             techtree,
             crests: dir.join("crests"),
             next_page,
+            control_group_add,
         })
     }
 }

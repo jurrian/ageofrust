@@ -664,6 +664,97 @@ pub fn spawn_bottom_right(
     }
 }
 
+/// The list of players above the minimap, and a placeholder for the control
+/// groups: DE has both; their numbers and groups come later.
+pub fn spawn_players(
+    commands: &mut Commands,
+    skin: &Skin,
+    rows: &[crate::hud::PlayerRow],
+    local: u8,
+) {
+    commands
+        .spawn((
+            HudNode,
+            DespawnOnExit(AppState::Playing),
+            Node {
+                position_type: PositionType::Absolute,
+                right: px(4.0),
+                bottom: d(420.0),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::End,
+                row_gap: px(2.0),
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .with_children(|list| {
+            for row in rows {
+                let color =
+                    crate::PLAYER_COLORS[usize::from(row.number - 1) % crate::PLAYER_COLORS.len()];
+                list.spawn((
+                    Node {
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        column_gap: px(4.0),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ))
+                .with_children(|line| {
+                    let mut name = row.name.clone();
+                    if row.number - 1 != local {
+                        name = format!("{name} ({})", row.civ);
+                    }
+                    line.spawn((
+                        Text::new(if row.defeated {
+                            format!("{name} (defeated)")
+                        } else {
+                            name
+                        }),
+                        TextFont::from_font_size(13.0),
+                        TextColor(color),
+                    ));
+                    line.spawn((
+                        BackgroundColor(color),
+                        Node {
+                            width: px(16.0),
+                            height: px(16.0),
+                            justify_content: JustifyContent::Center,
+                            align_items: AlignItems::Center,
+                            ..default()
+                        },
+                    ))
+                    .with_child((
+                        Text::new(row.number.to_string()),
+                        TextFont::from_font_size(12.0),
+                        TextColor(Color::BLACK),
+                    ));
+                });
+            }
+        });
+    // Control groups are not implemented yet: DE's add button, as a placeholder.
+    commands.spawn((
+        HudNode,
+        DespawnOnExit(AppState::Playing),
+        Button,
+        Hovered::default(),
+        ImageNode::new(skin.control_group_add.image(ButtonState::Normal)),
+        ArtButton(skin.control_group_add.clone()),
+        Tooltip(format!(
+            "Control groups: {}",
+            NOT_IMPLEMENTED.to_lowercase()
+        )),
+        Node {
+            position_type: PositionType::Absolute,
+            right: d(870.0),
+            bottom: px(4.0),
+            width: d(80.0),
+            height: d(80.0),
+            ..default()
+        },
+    ));
+}
+
 /// What a button of the menu panel does.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelAction {

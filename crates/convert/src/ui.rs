@@ -27,6 +27,7 @@ pub const WANTED: &[(&str, &[&str])] = &[
             "menu-panel",
             "menu_bg",
             "frame_",
+            "ctrlgrp_",
             "collapse_button",
             "expand_button",
             "npanel_",

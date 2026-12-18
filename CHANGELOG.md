@@ -7,6 +7,13 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
+### Added
+
+- **List of players** above the minimap, each with a number tag and name in their colour, and their civilisation for the others. Defeated players are marked.
+- **Control groups:** DE's button for them is there as a placeholder with the tooltip "Not implemented yet". Reconvert to get its art.
+
 ## [0.3.2] - 2026-12-18
 
 ### Fixed
