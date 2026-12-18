@@ -65,3 +65,11 @@ Findings from the first runs of `--bench`, on a Ryzen 9 8940HX with its Radeon 6
 - **The release check therefore takes the median of five runs** at zoom 1 and zoom 3 (`OAR_BENCH_ZOOM`), and records all five in the release notes. A single bad run is not a failure; a median under the target is.
 - **The simulation benchmark is the stable gate in CI**, because it has no GPU in it. It stays the only automatic gate.
 - **Stand-in is not the reference.** The 610M and 8 cores are faster than an i5-8250U with UHD 620. The real reference machine still has to be measured before the milestone is called done.
+
+### Runs held back by the display
+
+A visible, focused window can be synced to the display's refresh rate by the compositor even when the game asks for no vsync. Such a run reports exactly 60 fps (59.999 to 60.27 were seen on both the RTX 5070 and the integrated GPU) and says nothing about the game. `--bench` therefore writes `display_capped: true` when the average sits within 0.5% of a common refresh rate (30, 60, 75, 90, 120, 144, 165). **The release check discards capped runs and repeats them**, with the window out of focus, until it has five uncapped ones.
+
+### Memory
+
+Peak resident memory of the eight-player benchmark is 1.2 GB with sprites loaded as they come into view, well inside an 8 GB machine. Video memory has not been measured yet: sheets are kept once per player, which palette-indexed textures would end.

@@ -130,7 +130,14 @@ pub struct FrameReport {
     pub low_1_percent_fps: f32,
     /// Simulation ticks per second reached, 20 when it keeps up.
     pub ticks_per_second: f32,
+    /// The average sits on a display's refresh rate: the compositor or the
+    /// display held the frames back, so the run says little about the game.
+    /// Run again with the window out of focus or on another display.
+    pub display_capped: bool,
 }
+
+/// Common refresh rates, in frames per second.
+const REFRESH_RATES: [f32; 7] = [30.0, 60.0, 75.0, 90.0, 120.0, 144.0, 165.0];
 
 /// Figures for frame times in seconds over a run that simulated `ticks`.
 pub fn summarize(frames: &[f32], ticks: u64) -> FrameReport {
@@ -152,6 +159,9 @@ pub fn summarize(frames: &[f32], ticks: u64) -> FrameReport {
         worst_ms: sorted[n - 1] * 1000.0,
         low_1_percent_fps: 1.0 / slowest_avg,
         ticks_per_second: ticks as f32 / total,
+        display_capped: REFRESH_RATES
+            .iter()
+            .any(|rate| (n as f32 / total - rate).abs() < rate * 0.005),
     }
 }
 
@@ -160,6 +170,21 @@ mod tests {
     use bevy::math::Vec2;
 
     use super::{DWELL, TRAVEL, camera_at, summarize};
+
+    #[test]
+    fn a_run_stuck_at_a_refresh_rate_is_flagged_as_capped_by_the_display() {
+        let at_60 = summarize(&vec![1.0 / 60.0; 600], 200);
+        assert!(at_60.display_capped, "{at_60:?}");
+        let at_144 = summarize(&vec![1.0 / 144.0; 600], 200);
+        assert!(at_144.display_capped, "{at_144:?}");
+        let fast = summarize(&vec![1.0 / 400.0; 600], 200);
+        assert!(!fast.display_capped, "{fast:?}");
+        let slow = summarize(&vec![1.0 / 47.0; 600], 200);
+        assert!(
+            !slow.display_capped,
+            "a slow game is a result, not a cap: {slow:?}"
+        );
+    }
 
     #[test]
     fn the_camera_stays_at_each_base_then_moves_to_the_next() {
