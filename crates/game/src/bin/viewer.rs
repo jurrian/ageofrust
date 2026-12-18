@@ -40,7 +40,7 @@ pub fn frame_index(graphic: &SpriteGraphic, angle: u16, elapsed: f32) -> usize {
 /// Colours the masked pixels of `rgba` in `color`, keeping their shading.
 pub fn tint(rgba: &[u8], mask: &[u8], color: [u8; 3]) -> Vec<u8> {
     let mut out = rgba.to_vec();
-    for (px, &m) in out.chunks_exact_mut(4).zip(mask) {
+    for (px, &m) in out.as_chunks_mut::<4>().0.iter_mut().zip(mask) {
         if m == 0 {
             continue;
         }
