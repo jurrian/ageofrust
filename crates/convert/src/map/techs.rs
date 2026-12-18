@@ -16,7 +16,8 @@ use crate::strings::Names;
 /// The age technologies: Feudal, Castle, Imperial and Dark Age.
 pub const AGES: [usize; 4] = [101, 102, 103, 104];
 
-/// Effect types mapped: add to and multiply an attribute.
+/// Effect types mapped: set, add to and multiply an attribute.
+const SET: u8 = 0;
 const ADD: u8 = 4;
 const MULTIPLY: u8 = 5;
 /// Effect type that upgrades unit a to unit b.
@@ -172,11 +173,14 @@ pub fn effects(dat: &Dat, bundle: i16, units: &Units, report: &mut Report) -> Ve
         .collect()
 }
 
-/// Splits an armour or attack value into its class and signed amount.
-fn class_and_amount(value: f32) -> (i32, i32) {
+/// Splits an armour or attack value into its class and signed amount: the
+/// class is the magnitude divided by 256, the amount its remainder with the
+/// sign of the value.
+fn class_and_amount(value: f32) -> (u32, i32) {
     let v = value.round() as i32;
-    let amount = i32::from((v & 0xff) as u8 as i8);
-    ((v - amount) >> 8, amount)
+    let magnitude = v.unsigned_abs();
+    let amount = (magnitude % 256) as i32;
+    (magnitude / 256, if v < 0 { -amount } else { amount })
 }
 
 pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Option<Effect> {
@@ -184,6 +188,7 @@ pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Optio
         return None;
     }
     let op = match e.type_id {
+        SET => Op::Set,
         ADD => Op::Add,
         MULTIPLY => Op::Multiply,
         other => {
@@ -221,19 +226,26 @@ pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Optio
         5 => (Attribute::Speed, fixed(e.attr_d)),
         12 => (Attribute::Range, fixed(e.attr_d)),
         14 => (Attribute::Capacity, fixed(e.attr_d)),
-        8 | 9 if op == Op::Add => {
+        24 => (Attribute::BonusDamageResistance, fixed(e.attr_d)),
+        8 | 9 => {
             let (class, amount) = class_and_amount(e.attr_d);
-            // Only melee and pierce for now; Task 4 decodes every class.
-            let attribute = match (e.attr_c, class) {
-                (8, 3 | 4) => Attribute::Armor,
-                (9, 3 | 4) => Attribute::Attack,
-                _ => {
-                    report.note("armour and attack effects on other classes left out");
-                    return None;
-                }
+            let Ok(class) = u16::try_from(class) else {
+                report.note("attack and armour effects on classes out of range left out");
+                return None;
             };
-            effect_class = Some(armor::class_name(u16::try_from(class).unwrap_or(0)));
-            (attribute, Fixed::from_int(amount))
+            let attribute = if e.attr_c == 8 {
+                Attribute::Armor
+            } else {
+                Attribute::Attack
+            };
+            effect_class = Some(armor::class_name(class));
+            // A multiplier is a percentage in the low byte, never negative.
+            let value = if op == Op::Multiply {
+                Fixed::from_ratio(i64::from(amount.abs()), 100)
+            } else {
+                Fixed::from_int(amount)
+            };
+            (attribute, value)
         }
         other => {
             report.note(format!("effects on attribute {other} left out"));
@@ -334,7 +346,8 @@ mod tests {
     use oar_core::Fixed;
     use oar_data::{Attribute, Op, ResourceKind};
 
-    use super::convert_techs;
+    use super::{class_and_amount, convert_techs, effect};
+    use crate::dat::world::Effect as DatEffect;
     use crate::map::Report;
     use crate::map::sample;
     use crate::map::units::convert_units;
@@ -420,6 +433,147 @@ mod tests {
             "the soldier class only"
         );
         assert_eq!(forging.effects[0].attribute, Attribute::Attack);
+        assert_eq!(forging.effects[0].class.as_deref(), Some("melee"));
+        assert_eq!(loom.effects[1].class.as_deref(), Some("melee"));
+        assert_eq!(loom.effects[2].class.as_deref(), Some("pierce"));
+    }
+
+    #[test]
+    fn class_values_decode_sign_and_magnitude() {
+        assert_eq!(class_and_amount(1025.0), (4, 1));
+        assert_eq!(class_and_amount(-1025.0), (4, -1));
+        assert_eq!(class_and_amount(-2819.0), (11, -3));
+        assert_eq!(class_and_amount(15365.0), (60, 5));
+        assert_eq!(class_and_amount(768.0), (3, 0));
+        assert_eq!(class_and_amount(-6914.0), (27, -2));
+    }
+
+    fn mapped(type_id: u8, attr: i16, value: f32) -> (Option<oar_data::Effect>, Report) {
+        let dat = sample::dat();
+        let strings = sample::strings();
+        let mut report = Report::default();
+        let units = convert_units(&dat, &mut Names::new(&strings), &mut report);
+        let e = DatEffect {
+            type_id,
+            attr_a: 83,
+            attr_b: -1,
+            attr_c: attr,
+            attr_d: value,
+        };
+        (effect(&e, &units, &mut report), report)
+    }
+
+    #[test]
+    fn attack_and_armor_effects_map_on_every_class() {
+        let check = |type_id, attr, value, want: (Attribute, Op, Fixed, Option<&str>)| {
+            let (e, _) = mapped(type_id, attr, value);
+            let e = e.unwrap();
+            assert_eq!(
+                (e.attribute, e.op, e.value, e.class.as_deref()),
+                want,
+                "{type_id} {attr} {value}"
+            );
+        };
+        check(
+            4,
+            9,
+            (27 * 256 + 2) as f32,
+            (
+                Attribute::Attack,
+                Op::Add,
+                Fixed::from_int(2),
+                Some("spearman"),
+            ),
+        );
+        check(
+            4,
+            8,
+            -(3 * 256 + 1) as f32,
+            (
+                Attribute::Armor,
+                Op::Add,
+                Fixed::from_int(-1),
+                Some("pierce"),
+            ),
+        );
+        check(
+            5,
+            9,
+            (4 * 256 + 125) as f32,
+            (
+                Attribute::Attack,
+                Op::Multiply,
+                Fixed::from_ratio(125, 100),
+                Some("melee"),
+            ),
+        );
+        check(
+            5,
+            9,
+            (4 * 256 + 150) as f32,
+            (
+                Attribute::Attack,
+                Op::Multiply,
+                Fixed::from_ratio(150, 100),
+                Some("melee"),
+            ),
+        );
+        check(
+            5,
+            8,
+            (3 * 256 + 200) as f32,
+            (
+                Attribute::Armor,
+                Op::Multiply,
+                Fixed::from_int(2),
+                Some("pierce"),
+            ),
+        );
+        check(
+            0,
+            9,
+            (3 * 256 + 7) as f32,
+            (
+                Attribute::Attack,
+                Op::Set,
+                Fixed::from_int(7),
+                Some("pierce"),
+            ),
+        );
+        check(
+            0,
+            24,
+            0.25,
+            (
+                Attribute::BonusDamageResistance,
+                Op::Set,
+                Fixed::from_ratio(1, 4),
+                None,
+            ),
+        );
+        check(
+            0,
+            0,
+            50.0,
+            (Attribute::Hp, Op::Set, Fixed::from_int(50), None),
+        );
+    }
+
+    #[test]
+    fn set_effects_are_no_longer_left_out() {
+        let (e, report) = mapped(0, 5, 1.5);
+        assert!(e.is_some());
+        assert_eq!(report.count("effect type 0 left out"), 0);
+    }
+
+    #[test]
+    fn out_of_range_classes_are_dropped_with_a_note() {
+        let (e, report) = mapped(4, 9, (70000 * 256 + 1) as f32);
+        assert!(e.is_none());
+        assert_eq!(
+            report.count("attack and armour effects on classes out of range left out"),
+            1
+        );
     }
 
     #[test]

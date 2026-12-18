@@ -234,12 +234,16 @@ fn amount(v: f32) -> u32 {
 }
 
 /// The hits of `.dat` records, in file order, named by DE's class table.
-fn hits(records: &[HitType]) -> Vec<Hit> {
+fn hits(records: &[HitType], report: &mut Report) -> Vec<Hit> {
     records
         .iter()
         .filter_map(|r| {
+            let Ok(class) = u16::try_from(r.class) else {
+                report.note("attack and armour values of a negative class left out");
+                return None;
+            };
             Some(Hit {
-                class: class_name(u16::try_from(r.class).ok()?),
+                class: class_name(class),
                 amount: i32::from(r.amount),
                 class_id: ArmorClassId::default(),
             })
@@ -323,7 +327,7 @@ fn unit_type(unit: &Unit, name: String, report: &mut Report) -> UnitType {
     };
     let (attack, armor, default_armor, bonus_damage_resistance) = match &unit.combat {
         Some(combat) => {
-            let attack_hits = hits(&combat.attacks);
+            let attack_hits = hits(&combat.attacks, report);
             let attack = attack_hits.iter().any(|h| h.amount > 0).then(|| Attack {
                 hits: attack_hits,
                 ranged: combat.tail.projectile_id0 >= 0,
@@ -336,7 +340,7 @@ fn unit_type(unit: &Unit, name: String, report: &mut Report) -> UnitType {
             });
             (
                 attack,
-                hits(&combat.armors),
+                hits(&combat.armors, report),
                 i32::from(combat.default_armor),
                 fixed(combat.tail.bonus_damage_resistance),
             )

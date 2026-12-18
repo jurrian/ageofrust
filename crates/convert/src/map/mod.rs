@@ -67,6 +67,7 @@ pub fn convert(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> (GameData, 
     let mut units = units::convert_units(dat, &mut names, &mut report);
     let techs = techs::convert_techs(dat, &mut names, &mut units, &mut report);
     let civs = civs::convert_civs(dat, &units, &techs, &mut report);
+    note_class_effects(&units.types, &techs.techs, &civs, &mut report);
     let armor_classes = armor::armor_classes(&units.types, &techs.techs, &civs);
     let data = GameData {
         armor_classes,
@@ -76,6 +77,50 @@ pub fn convert(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> (GameData, 
         civs,
     };
     (data, report)
+}
+
+/// Counts the effects the units cannot take as they are: those on a class a
+/// unit does not list (once per effect and unit), and bonus damage resistance.
+fn note_class_effects(
+    types: &[oar_data::UnitType],
+    techs: &[oar_data::Tech],
+    civs: &[oar_data::Civ],
+    report: &mut Report,
+) {
+    use oar_data::Attribute;
+    for _ in types
+        .iter()
+        .filter(|t| t.bonus_damage_resistance > oar_core::Fixed::ZERO)
+    {
+        report.note("bonus damage resistance rounded to whole damage until 4c");
+    }
+    let effects = techs
+        .iter()
+        .flat_map(|t| &t.effects)
+        .chain(civs.iter().flat_map(|c| &c.bonuses));
+    for e in effects {
+        if e.attribute == Attribute::BonusDamageResistance && e.value > oar_core::Fixed::ZERO {
+            report.note("bonus damage resistance rounded to whole damage until 4c");
+        }
+        let Some(class) = &e.class else { continue };
+        for name in &e.units {
+            let Some(unit) = types.iter().find(|t| &t.name == name) else {
+                continue;
+            };
+            let lists = match e.attribute {
+                Attribute::Attack => unit
+                    .attack
+                    .as_ref()
+                    .is_some_and(|a| a.hits.iter().any(|h| &h.class == class)),
+                _ => unit.armor.iter().any(|h| &h.class == class),
+            };
+            if !lists {
+                report.note(
+                    "attack and armour effects on classes a unit lacks: left unchanged (unconfirmed in DE)",
+                );
+            }
+        }
+    }
 }
 
 /// The names [`convert`] gives the converted unit types, by source unit id.
@@ -165,6 +210,23 @@ pub mod units;
 mod tests {
     use super::{convert, map_ids, parse_palette};
     use crate::map::sample;
+
+    #[test]
+    fn effects_on_classes_a_unit_lacks_are_noted() {
+        let mut dat = sample::dat();
+        // Loom's armour effects name melee and pierce; strip the villager's armour.
+        for civ in &mut dat.civs {
+            for u in civ.units.iter_mut().flatten() {
+                if let Some(c) = &mut u.combat {
+                    c.armors.clear();
+                }
+            }
+        }
+        let (_, report) = convert(&dat, &sample::strings(), &sample::palette());
+        let note =
+            "attack and armour effects on classes a unit lacks: left unchanged (unconfirmed in DE)";
+        assert!(report.count(note) >= 2, "{report}");
+    }
 
     #[test]
     fn terrains_are_passable_where_villagers_walk() {
