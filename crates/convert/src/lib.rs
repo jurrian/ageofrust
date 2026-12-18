@@ -11,6 +11,7 @@ pub mod maps;
 pub mod paths;
 pub mod pipeline;
 pub mod reader;
+pub mod shared;
 pub mod sld;
 pub mod sounds;
 pub mod sprites;

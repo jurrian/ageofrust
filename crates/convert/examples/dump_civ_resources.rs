@@ -21,9 +21,18 @@ fn main() {
         })
         .collect();
     // Resource i is named by string 15000 + i.
-    let n = dat.civs.iter().map(|c| c.resources.len()).max().unwrap_or(0);
+    let n = dat
+        .civs
+        .iter()
+        .map(|c| c.resources.len())
+        .max()
+        .unwrap_or(0);
     for i in 0..n {
-        let values: Vec<f32> = dat.civs.iter().map(|c| c.resources.get(i).copied().unwrap_or(0.0)).collect();
+        let values: Vec<f32> = dat
+            .civs
+            .iter()
+            .map(|c| c.resources.get(i).copied().unwrap_or(0.0))
+            .collect();
         if values.iter().all(|v| *v == 0.0) {
             continue;
         }
@@ -35,11 +44,26 @@ fn main() {
             for (c, v) in dat.civs.iter().zip(&values).skip(1) {
                 by.entry(v.to_string()).or_default().push(c.name.as_str());
             }
-            let parts: Vec<String> = by.iter().map(|(v, cs)| format!("{v}: {}", if cs.len() > 4 { format!("{} civs", cs.len()) } else { cs.join("/") })).collect();
+            let parts: Vec<String> = by
+                .iter()
+                .map(|(v, cs)| {
+                    format!(
+                        "{v}: {}",
+                        if cs.len() > 4 {
+                            format!("{} civs", cs.len())
+                        } else {
+                            cs.join("/")
+                        }
+                    )
+                })
+                .collect();
             format!("  BY CIV {}", parts.join("; "))
         } else {
             String::new()
         };
-        println!("{i:3} {name:<40} gaia={:<10} civ1={first:<10}{spread}", values[0]);
+        println!(
+            "{i:3} {name:<40} gaia={:<10} civ1={first:<10}{spread}",
+            values[0]
+        );
     }
 }

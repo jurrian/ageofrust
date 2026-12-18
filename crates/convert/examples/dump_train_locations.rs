@@ -1,6 +1,5 @@
-//! Lists units with more than one train location, decoding DE's layout
-//! (count x {train time i16, building i16, button u8, hotkey i32}) from the
-//! fields the converter reads as a head plus "variants".
+//! Lists units that DE trains in more than one building, with each
+//! building's train time: `dump_train_locations GAME_DIR`.
 
 use oar_convert::dat::{Dat, inflate};
 use oar_convert::game::DAT_PATH;
@@ -12,18 +11,24 @@ fn main() {
     let mut n = 0;
     for (id, unit) in civ.units.iter().enumerate() {
         let Some(u) = unit else { continue };
-        let Some(c) = u.creatable.as_ref() else { continue };
-        if c.variants.is_empty() {
+        let Some(c) = u.creatable.as_ref() else {
+            continue;
+        };
+        let locations: Vec<(i16, i16)> = c
+            .locations()
+            .map(|l| (l.building_id, l.train_time))
+            .collect();
+        if locations.len() < 2 {
             continue;
         }
         n += 1;
-        let mut locs = vec![(c.head.creation_time, c.head.train_location_id, c.head.creation_button_id)];
-        for v in &c.variants {
-            locs.push((v.unknown_2, v.unknown_3, v.unknown_4));
-        }
-        if n <= 25 {
-            println!("{id:5} {:<28} {:?}", u.object.tail.name, locs);
-        }
+        println!(
+            "{id:5} {:<28} (building, seconds): {locations:?}",
+            u.object.tail.name
+        );
     }
-    println!("{n} units with more than one train location (civ {})", civ.name);
+    println!(
+        "{n} units trained in more than one building (civ {})",
+        civ.name
+    );
 }

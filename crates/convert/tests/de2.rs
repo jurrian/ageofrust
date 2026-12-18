@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use oar_convert::dat::{Dat, inflate};
 use oar_convert::game::DAT_PATH;
-use oar_convert::map::{convert, parse_palette};
+use oar_convert::map::{convert_with, parse_palette};
 use oar_convert::strings::Strings;
 use oar_core::Tile;
 use oar_data::{CivId, GameData};
@@ -28,7 +28,14 @@ fn converted(game: &Path) -> GameData {
     .unwrap();
     let palette =
         std::fs::read_to_string(game.join("resources/_common/palettes/original.pal")).unwrap();
-    let (data, _) = convert(&dat, &Strings::parse(&strings), &parse_palette(&palette));
+    let shared = std::fs::read_to_string(game.join(oar_convert::shared::PATH)).unwrap();
+    let shared = oar_convert::shared::SharedBuildings::parse(&shared).unwrap();
+    let (data, _) = convert_with(
+        &dat,
+        &Strings::parse(&strings),
+        &parse_palette(&palette),
+        &shared,
+    );
     let ron = ron::ser::to_string(&data).unwrap();
     GameData::from_ron(&ron).unwrap_or_else(|e| panic!("converted data does not load: {e:?}"))
 }

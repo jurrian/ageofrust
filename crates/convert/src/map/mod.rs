@@ -6,6 +6,7 @@ use std::fmt;
 use oar_data::{GameData, Terrain};
 
 use crate::dat::Dat;
+use crate::shared::SharedBuildings;
 use crate::strings::{Names, Strings};
 
 /// What converting left out or changed, counted by kind.
@@ -60,11 +61,22 @@ const FALLBACK_COLOR: [u8; 3] = [128, 128, 128];
 
 /// The game data in `dat`, named from `strings`, and what was left out.
 pub fn convert(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> (GameData, Report) {
+    convert_with(dat, strings, palette, &SharedBuildings::default())
+}
+
+/// Like [`convert`], with DE's pairs of units that share two buildings
+/// (`sharedbuildings.json`).
+pub fn convert_with(
+    dat: &Dat,
+    strings: &Strings,
+    palette: &[[u8; 3]],
+    shared: &SharedBuildings,
+) -> (GameData, Report) {
     let mut report = Report::default();
     let terrains = terrains(dat, strings, palette);
     // Units and technologies share names: a civilisation disables both by name.
     let mut names = Names::new(strings);
-    let mut units = units::convert_units(dat, &mut names, &mut report);
+    let mut units = units::convert_units_with(dat, shared, &mut names, &mut report);
     let techs = techs::convert_techs(dat, &mut names, &mut units, &mut report);
     let civs = civs::convert_civs(dat, &units, &techs, &mut report);
     note_class_effects(&units.types, &techs.techs, &civs, &mut report);

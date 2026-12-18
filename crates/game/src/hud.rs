@@ -274,7 +274,8 @@ fn queue_items(sim: &Sim, unit: &oar_sim::Unit) -> Vec<QueueItem> {
             let (name, tech, time) = match *production {
                 Production::Unit(u) => {
                     let t = sim.data().unit_type(u);
-                    (t.name.clone(), false, t.create_time.unwrap_or(Fixed::ZERO))
+                    let time = t.create_time_at(&sim.type_of(unit).name);
+                    (t.name.clone(), false, time.unwrap_or(Fixed::ZERO))
                 }
                 Production::Tech(tech) => {
                     let t = sim.data().tech(tech);
@@ -371,7 +372,10 @@ fn detail_lines(sim: &Sim, unit: &oar_sim::Unit, with_queue: bool) -> Vec<String
             Production::Unit(u) => (
                 "Training",
                 sim.data().unit_type(u).name.clone(),
-                sim.data().unit_type(u).create_time.unwrap_or(Fixed::ZERO),
+                sim.data()
+                    .unit_type(u)
+                    .create_time_at(&t.name)
+                    .unwrap_or(Fixed::ZERO),
             ),
             Production::Tech(tech) => (
                 "Researching",
