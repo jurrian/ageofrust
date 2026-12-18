@@ -4,6 +4,7 @@ mod audio;
 mod bench;
 mod content;
 mod fog;
+mod fps;
 mod hud;
 mod input;
 mod menu;
@@ -14,6 +15,7 @@ mod sandbox;
 mod settings;
 mod sprites;
 mod start;
+mod terrain;
 mod view;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -28,7 +30,7 @@ use oar_sim::{
     Command, CommandPayload, GameSetup, PlayerId, Sim, TICKS_PER_SECOND, Task, Unit, UnitId,
 };
 
-use crate::fog::{Fog, TileFog};
+use crate::fog::Fog;
 use crate::net::{Mode, Net};
 
 /// Input delay of network games in ticks (200 ms).
@@ -38,7 +40,16 @@ const INPUT_DELAY: u64 = 4;
 const MAX_TICKS_PER_FRAME: u32 = 5;
 
 /// Colours of players 0, 1, ….
-const PLAYER_COLORS: [Color; 2] = [Color::srgb(0.2, 0.45, 0.95), Color::srgb(0.9, 0.2, 0.2)];
+const PLAYER_COLORS: [Color; 8] = [
+    Color::srgb(0.2, 0.45, 0.95),
+    Color::srgb(0.9, 0.2, 0.2),
+    Color::srgb(0.15, 0.7, 0.15),
+    Color::srgb(0.9, 0.85, 0.1),
+    Color::srgb(0.1, 0.8, 0.8),
+    Color::srgb(0.7, 0.2, 0.8),
+    Color::srgb(0.6, 0.6, 0.6),
+    Color::srgb(1.0, 0.55, 0.0),
+];
 
 /// Colour of gaia units without a resource.
 const GAIA_COLOR: Color = Color::srgb(0.1, 0.35, 0.1);
@@ -56,6 +67,12 @@ fn main() -> AppExit {
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: "ageofrust".into(),
+            // Benchmarks measure the target resolution.
+            resolution: if options.bench.is_some() {
+                bevy::window::WindowResolution::new(1920, 1080)
+            } else {
+                default()
+            },
             ..default()
         }),
         ..default()
@@ -71,12 +88,10 @@ fn main() -> AppExit {
     .init_resource::<sprites::SheetCache>()
     .add_systems(Startup, spawn_camera)
     .add_systems(Update, present_by_focus);
+    fps::add(&mut app);
     if std::env::var_os("OAR_FPS").is_some() {
-        // Logs frames per second and frame time every second.
-        app.add_plugins((
-            bevy::diagnostic::FrameTimeDiagnosticsPlugin::default(),
-            bevy::diagnostic::LogDiagnosticsPlugin::default(),
-        ));
+        // Also logs frames per second and frame time every second.
+        app.add_plugins(bevy::diagnostic::LogDiagnosticsPlugin::default());
     }
     let initial = if options.mode.is_some() {
         AppState::Playing
@@ -297,7 +312,6 @@ fn end_game(mut commands: Commands, game: Res<Game>, mut status: ResMut<menu::Me
         status.0.clone_from(reason);
     }
     commands.remove_resource::<Game>();
-    commands.remove_resource::<TerrainMaterials>();
     commands.remove_resource::<minimap::MinimapImage>();
 }
 
@@ -568,35 +582,19 @@ fn update_fog(mut game: ResMut<Game>) {
     }
 }
 
-/// A map tile and its terrain index.
-#[derive(Component)]
-struct TileView(oar_core::Tile, usize);
-
-/// Per terrain, its materials when visible, explored and unexplored.
-#[derive(Resource)]
-struct TerrainMaterials(Vec<[Handle<ColorMaterial>; 3]>);
-
-/// Gives every tile the material of its fog state when the fog changed.
+/// Gives terrain chunks the colours of their tiles' fog when the fog changed.
 fn draw_fog(
     game: Res<Game>,
-    materials: Res<TerrainMaterials>,
     mut drawn: Local<Option<u64>>,
-    mut tiles: Query<(&TileView, &mut MeshMaterial2d<ColorMaterial>)>,
+    mut chunks: Query<&mut terrain::TerrainChunk>,
+    mut meshes: ResMut<Assets<Mesh>>,
 ) {
     if *drawn == Some(game.fog.generation()) {
         return;
     }
     *drawn = Some(game.fog.generation());
-    for (tile, mut material) in &mut tiles {
-        let state = match game.fog.tile(tile.0) {
-            TileFog::Visible => 0,
-            TileFog::Explored => 1,
-            TileFog::Unexplored => 2,
-        };
-        let handle = &materials.0[tile.1][state];
-        if material.0 != *handle {
-            material.0 = handle.clone();
-        }
+    for mut chunk in &mut chunks {
+        chunk.show(&game.fog, &mut meshes);
     }
 }
 
@@ -618,41 +616,12 @@ pub(crate) fn unit_color(sim: &Sim, unit: &Unit) -> Color {
         (Some(ResourceKind::Wood), _) => Color::srgb(0.05, 0.3, 0.08),
         (Some(ResourceKind::Gold), _) => Color::srgb(0.95, 0.8, 0.1),
         (Some(ResourceKind::Stone), _) => Color::srgb(0.6, 0.6, 0.6),
-        (None, Some(p)) if unit.is_complete() => PLAYER_COLORS[usize::from(p.0)],
-        (None, Some(p)) => PLAYER_COLORS[usize::from(p.0)].with_alpha(0.35),
+        (None, Some(p)) if unit.is_complete() => {
+            PLAYER_COLORS[usize::from(p.0) % PLAYER_COLORS.len()]
+        }
+        (None, Some(p)) => PLAYER_COLORS[usize::from(p.0) % PLAYER_COLORS.len()].with_alpha(0.35),
         (None, None) => GAIA_COLOR,
     }
-}
-
-/// Tiles a ground texture repeats over, in each direction.
-const TEXTURE_TILES: i32 = 8;
-
-/// A tile's diamond with texture coordinates from its map position, so that
-/// textures repeat seamlessly across tiles.
-fn tile_mesh(ne: i32, se: i32) -> Mesh {
-    use bevy::asset::RenderAssetUsages;
-    use bevy::mesh::{Indices, PrimitiveTopology};
-    let corners = [(0, 0), (1, 0), (1, 1), (0, 1)];
-    let positions: Vec<[f32; 3]> = corners
-        .iter()
-        .map(|&(dn, ds)| {
-            let p = view::phys_to_screen(dn as f32 - 0.5, ds as f32 - 0.5);
-            [p.x, p.y, 0.0]
-        })
-        .collect();
-    let t = TEXTURE_TILES as f32;
-    let uvs: Vec<[f32; 2]> = corners
-        .iter()
-        .map(|&(dn, ds)| [(ne + dn) as f32 / t, (se + ds) as f32 / t])
-        .collect();
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::default(),
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; 4])
-    .with_inserted_indices(Indices::U32(vec![0, 2, 1, 0, 3, 2]))
 }
 
 fn spawn_world(
@@ -669,8 +638,7 @@ fn spawn_world(
         content::Origin::Converted(dir) => Some(dir.join("terrain")),
         content::Origin::Sandbox(_) => None,
     };
-    let unexplored = materials.add(Color::srgb(0.02, 0.02, 0.03));
-    let terrain_materials: Vec<[Handle<ColorMaterial>; 3]> = sim
+    let terrain_materials: Vec<Handle<ColorMaterial>> = sim
         .data()
         .terrains
         .iter()
@@ -680,48 +648,26 @@ fn spawn_world(
                 .zip(t.texture.as_ref())
                 .and_then(|(dir, name)| sprites::load_texture(&dir.join(format!("{name}.png"))))
                 .map(|image| images.add(image));
-            let (color, dimmed) = match &texture {
-                Some(_) => (Color::WHITE, Color::srgb(0.45, 0.45, 0.45)),
-                None => {
-                    let color = Color::srgb_u8(t.color[0], t.color[1], t.color[2]);
-                    (
-                        color,
-                        Color::Srgba((color.to_srgba() * 0.45).with_alpha(1.0)),
-                    )
-                }
+            // Fog dims through the vertex colours.
+            let color = match &texture {
+                Some(_) => Color::WHITE,
+                None => Color::srgb_u8(t.color[0], t.color[1], t.color[2]),
             };
-            let material = |color| ColorMaterial {
+            materials.add(ColorMaterial {
                 color,
-                texture: texture.clone(),
+                texture,
                 ..default()
-            };
-            [
-                materials.add(material(color)),
-                materials.add(material(dimmed)),
-                unexplored.clone(),
-            ]
+            })
         })
         .collect();
-    let mut tile_meshes = BTreeMap::new();
-    for se in 0..i32::from(map.height()) {
-        for ne in 0..i32::from(map.width()) {
-            let tile = oar_core::Tile::new(ne, se);
-            let terrain = map.get(tile).expect("tile on map");
-            let key = (ne.rem_euclid(TEXTURE_TILES), se.rem_euclid(TEXTURE_TILES));
-            let mesh = tile_meshes
-                .entry(key)
-                .or_insert_with(|| meshes.add(tile_mesh(key.0, key.1)))
-                .clone();
-            commands.spawn((
-                TileView(tile, usize::from(terrain.0)),
-                DespawnOnExit(AppState::Playing),
-                Mesh2d(mesh),
-                MeshMaterial2d(terrain_materials[usize::from(terrain.0)][2].clone()),
-                Transform::from_translation(view::screen_of(tile.center()).extend(0.0)),
-            ));
-        }
+    for chunk in terrain::chunks(map) {
+        let (material, bundle) = terrain::TerrainChunk::spawn(chunk, &game.fog, &mut meshes);
+        commands.spawn((
+            bundle,
+            MeshMaterial2d(terrain_materials[material].clone()),
+            DespawnOnExit(AppState::Playing),
+        ));
     }
-    commands.insert_resource(TerrainMaterials(terrain_materials));
 }
 
 /// Runs as many fixed ticks as real time demands, applying pending orders on
@@ -1339,7 +1285,7 @@ mod tests {
     use bevy::text::EditableText;
     use bevy::ui_widgets::Activate;
 
-    use super::{AppState, Game, Launch, TileView, add_lifecycle};
+    use super::{AppState, Game, Launch, add_lifecycle};
     use crate::menu::{Action, Field, MenuButton, MenuStatus};
     use crate::net::Mode;
 
@@ -1369,9 +1315,10 @@ mod tests {
 
     fn tiles(app: &mut App) -> usize {
         app.world_mut()
-            .query::<&TileView>()
+            .query::<&crate::terrain::TerrainChunk>()
             .iter(app.world())
-            .count()
+            .map(|c| c.tiles.len())
+            .sum()
     }
 
     fn button(app: &mut App, action: Action) -> Entity {
@@ -1533,6 +1480,31 @@ mod tests {
         assert_eq!(state(&app), AppState::Menu);
         assert!(app.world().get_resource::<Game>().is_none());
         button(&mut app, Action::Play);
+    }
+
+    #[test]
+    fn eight_players_have_eight_colours() {
+        let data = oar_bench::sandbox_data();
+        let sim = oar_sim::Sim::new(
+            data.clone(),
+            &oar_bench::battle(&data, oar_bench::Size::FULL),
+        )
+        .unwrap();
+        let mut colours = Vec::new();
+        for p in 0..8 {
+            let unit = sim
+                .units()
+                .iter()
+                .find(|u| {
+                    u.owner == Some(oar_sim::PlayerId(p))
+                        && u.is_complete()
+                        && sim.type_of(u).supply.is_none()
+                })
+                .expect("a unit of every player");
+            let c = super::unit_color(&sim, unit).to_srgba().to_u8_array();
+            assert!(!colours.contains(&c), "player {p} has its own colour");
+            colours.push(c);
+        }
     }
 
     #[test]

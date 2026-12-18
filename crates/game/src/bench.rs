@@ -1,6 +1,7 @@
 //! `--bench FILE`: plays the heavy eight-player battle of `oar-bench` with
-//! every unit in view, sweeps the camera over it without vsync, and writes
-//! frame-time figures to FILE.
+//! every unit in view, sweeps the camera over it without vsync in a 1080p
+//! window, and writes frame-time figures to FILE. `OAR_BENCH_ZOOM` holds
+//! the zoom at one level instead of sweeping it.
 
 use std::path::PathBuf;
 
@@ -60,7 +61,10 @@ pub fn run(
     transform.translation.x = centre.x + angle.cos() * reach;
     transform.translation.y = centre.y + angle.sin() * reach / 2.0;
     if let Projection::Orthographic(ortho) = &mut **projection {
-        ortho.scale = 1.75 + 1.25 * (t * 0.5).sin();
+        ortho.scale = std::env::var("OAR_BENCH_ZOOM")
+            .ok()
+            .and_then(|z| z.parse().ok())
+            .unwrap_or(1.75 + 1.25 * (t * 0.5).sin());
     }
     if t < WARM_UP {
         return;
