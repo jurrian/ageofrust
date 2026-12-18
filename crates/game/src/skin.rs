@@ -131,6 +131,8 @@ pub struct Skin {
     pub techtree: ButtonArt,
     /// The folder of the civs' tech tree buttons.
     pub crests: std::path::PathBuf,
+    /// The arrow of the button for the next page of the command grid.
+    pub next_page: Handle<Image>,
 }
 
 /// The panel style a civ without an entry gets.
@@ -263,6 +265,8 @@ impl Skin {
             art_of("menu_chat")?,
             art_of("menu_objectives")?,
         ];
+        // The folder of the icons is `ingame/icons`; the arrow is a menu button.
+        let next_page = icon("../../menu/buttons/button_right_normal.png".into())?;
         let techtree = {
             let mut state = |s: &str| icon(format!("menu_techtree_{s}.png"));
             let normal = state("normal")?;
@@ -293,6 +297,7 @@ impl Skin {
             menu_buttons,
             techtree,
             crests: dir.join("crests"),
+            next_page,
         })
     }
 }

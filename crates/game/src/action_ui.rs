@@ -25,15 +25,29 @@ pub struct ActionNode {
 
 /// How a button is described: `Villager [V], 50 food`.
 pub fn label(b: &ActionButton) -> String {
+    if matches!(b.kind, ActionKind::NextPage) {
+        return "Next page".into();
+    }
     let mut name = b.name.replace('_', " ");
     if let Some(first) = name.get(..1) {
         name = first.to_uppercase() + &name[1..];
     }
-    if b.cost.is_empty() {
-        format!("{name} [{}]", b.key)
+    let key = if b.key.is_empty() {
+        String::new()
     } else {
-        format!("{name} [{}], {}", b.key, b.cost)
-    }
+        format!(" [{}]", b.key)
+    };
+    let cost = if b.cost.is_empty() {
+        String::new()
+    } else {
+        format!(", {}", b.cost)
+    };
+    let locked = if b.unlocked {
+        ""
+    } else {
+        " (not available yet)"
+    };
+    format!("{name}{key}{cost}{locked}")
 }
 
 /// The grid the buttons were built in and what they offered, with whether
@@ -67,7 +81,11 @@ fn sync_buttons(
         return;
     };
     let buttons = action_buttons(&game.sim, game.player, &game.selected);
-    let wanted: Vec<(ActionKind, bool)> = buttons.iter().map(|b| (b.kind, b.affordable)).collect();
+    let buttons = crate::hud::page_of(&buttons, game.action_page);
+    let wanted: Vec<(ActionKind, bool)> = buttons
+        .iter()
+        .map(|b| (b.kind, b.affordable && b.unlocked))
+        .collect();
     if shown.0 == Some(grid) && shown.1 == wanted {
         return;
     }
@@ -76,8 +94,12 @@ fn sync_buttons(
     commands.entity(grid).with_children(|grid| {
         for b in &buttons {
             let tech = matches!(b.kind, ActionKind::Research(..));
-            let icon = icons.get(&skin, tech, &b.name, &mut images);
-            let tint = if b.affordable {
+            let icon = if matches!(b.kind, ActionKind::NextPage) {
+                Some(skin.next_page.clone())
+            } else {
+                icons.get(&skin, tech, &b.name, &mut images)
+            };
+            let tint = if b.affordable && b.unlocked {
                 Color::WHITE
             } else {
                 Color::srgba(0.45, 0.45, 0.45, 0.8)
@@ -126,17 +148,19 @@ fn sync_buttons(
                         ));
                     }
                 }
-                button.spawn((
-                    Text::new(b.key.clone()),
-                    TextFont::from_font_size(9.0),
-                    TextShadow::default(),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        right: crate::de_hud::d(8.0),
-                        bottom: crate::de_hud::d(4.0),
-                        ..default()
-                    },
-                ));
+                if !b.key.is_empty() {
+                    button.spawn((
+                        Text::new(b.key.clone()),
+                        TextFont::from_font_size(9.0),
+                        TextShadow::default(),
+                        Node {
+                            position_type: PositionType::Absolute,
+                            right: crate::de_hud::d(8.0),
+                            bottom: crate::de_hud::d(4.0),
+                            ..default()
+                        },
+                    ));
+                }
             });
         }
     });
@@ -164,6 +188,7 @@ mod tests {
             key: key.into(),
             cost: cost.into(),
             affordable: true,
+            unlocked: true,
         }
     }
 
