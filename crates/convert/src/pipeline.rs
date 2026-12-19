@@ -25,7 +25,7 @@ macro_rules! say {
 /// Versions of the code that exports each slow part: raise one when a change
 /// to its exporter changes what it writes, so that kept or reused copies of
 /// it are made again.
-const SPRITES_VERSION: u32 = 1;
+const SPRITES_VERSION: u32 = 2;
 const SOUNDS_VERSION: u32 = 1;
 const UI_VERSION: u32 = 1;
 
@@ -209,7 +209,7 @@ pub fn convert_install(
                     .map_or(4, |n| n.get())
                     .min(6);
                 let started = std::time::Instant::now();
-                let (manifest, bytes) = crate::sprites::export(
+                let (mut manifest, bytes) = crate::sprites::export(
                     assets,
                     &unit_names,
                     game_path,
@@ -217,6 +217,9 @@ pub fn convert_install(
                     threads,
                     report,
                 )?;
+                if crate::map::monks::is_age_of_kings(&rules.dat) {
+                    crate::sprites::retime(&mut manifest, assets, &rules.dat);
+                }
                 let ron = ron::ser::to_string(&manifest).map_err(|e| e.to_string())?;
                 std::fs::write(out.join("sprites.ron"), ron).map_err(|e| e.to_string())?;
                 // The terrains the rules have, with the textures of the art's.

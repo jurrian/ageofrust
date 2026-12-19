@@ -55,7 +55,7 @@ The game looks units up by name in one place outside tests: the generated start 
 
 ### Graphics: timing against the picture
 
-The rules read animation timing from graphics: an attack's swing is the frames times the frame time, and the launch frame is `frame_delay` times it (`convert_attack`). AoK's and DE's graphics of the same id differ: only 2,621 of 5,017 have the same frame and angle count, and the Archer's attack frame is 5 in AoK and 15 in DE. Done: the rules read AoK's graphics (the adapter keeps AoK's frames and frame times) and the sprite sheets cut and shown are DE's (the exporter reads DE's graphic table by unit id). Still open: the picture and the rules disagree on length, so a swing may look shorter or longer than the time the rules give it. The game should play DE's frames over the duration AoK gives; that is not done.
+The rules read animation timing from graphics: an attack's swing is the frames times the frame time, and the launch frame is `frame_delay` times it (`convert_attack`). AoK's and DE's graphics of the same id differ: only 2,621 of 5,017 have the same frame and angle count, and the Archer's attack frame is 5 in AoK and 15 in DE. Done: the rules read AoK's graphics (the adapter keeps AoK's frames and frame times) and the sprite sheets cut and shown are DE's (the exporter reads DE's graphic table by unit id). Done in 0.25.2: the sprite manifest's frame time of each graphic is set so that DE's frames play over the length AoK's graphic of the same id has (`sprites::retime`). Not done: the frame at which a hit or shot lands follows the rules' launch frame, not the art's.
 
 ### Graphics: no DE counterpart
 

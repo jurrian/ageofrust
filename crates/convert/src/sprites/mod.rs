@@ -264,6 +264,26 @@ pub fn export_graphic(
     Ok((entry, written))
 }
 
+/// Makes each of the art's animations last as long as the rules' graphic of
+/// the same id: the art's frames are played over the time the rules give, so
+/// that a swing looks as long as it counts.
+pub fn retime(manifest: &mut oar_data::SpriteManifest, art: &Dat, rules: &Dat) {
+    for (id, graphic) in art.graphics.iter().enumerate() {
+        let (Some(art), Some(rule)) = (graphic, rules.graphics.get(id).and_then(Option::as_ref))
+        else {
+            continue;
+        };
+        let length = fixed(rule.head.frame_rate)
+            * oar_core::Fixed::from_int(i32::from(rule.head.frame_count));
+        let Some(entry) = manifest.graphics.get_mut(&art.filename) else {
+            continue;
+        };
+        if length > oar_core::Fixed::ZERO && art.head.frame_count > 0 {
+            entry.frame_time = length / oar_core::Fixed::from_int(i32::from(art.head.frame_count));
+        }
+    }
+}
+
 /// Exports the sprites of `units` (source id to converted name) into `out`,
 /// decoding on `threads` threads; returns the manifest and bytes written.
 pub fn export(

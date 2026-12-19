@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.25.2] - 2026-12-19
+
+### Fixed
+
+- **Animations last as long as the rules say:** a swing, a shot or a step is drawn over the time The Age of Kings gives it, so a hit lands when the picture says it does.
+
+### Changed
+
+- **Converted data:** the data format is 26, so the data is converted again on the first start (the sprites are cut again too).
+
 ## [0.25.1] - 2026-12-19
 
 ### Added
