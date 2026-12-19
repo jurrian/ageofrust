@@ -6,6 +6,8 @@
 //! Conquerors*. It is read like the DE file (`crate::dat`), field by field,
 //! and every byte must belong to a record.
 
+pub mod adapt;
+pub mod language;
 pub mod techs;
 pub mod units;
 pub mod world;
@@ -181,5 +183,49 @@ mod real_file {
         let dat = AokDat::read(&crate::dat::inflate(&packed).unwrap()).unwrap();
         assert_eq!(dat.version, "VER 5.7");
         assert!(dat.civs.len() > 1);
+    }
+
+    /// The whole of it through the converter and the game's own loader, with
+    /// the original game's text, when `OAR_AOK_PATH` names the folder.
+    #[test]
+    fn the_installed_game_converts_and_the_games_loader_accepts_it() {
+        let Some(game) = std::env::var_os("OAR_AOK_PATH") else {
+            eprintln!("skipped: set OAR_AOK_PATH to the Age of Kings folder");
+            return;
+        };
+        let game = std::path::Path::new(&game);
+        let packed = std::fs::read(game.join("GAME/DATA/EMPIRES2.DAT")).unwrap();
+        let aok = AokDat::read(&crate::dat::inflate(&packed).unwrap()).unwrap();
+        let strings =
+            super::language::strings(&std::fs::read(game.join("GAME/LANGUAGE.DLL")).unwrap())
+                .unwrap();
+        let (data, _) = crate::map::convert_with(
+            &super::adapt::to_dat(&aok),
+            &strings,
+            &[],
+            &crate::shared::SharedBuildings::default(),
+        );
+        let names: std::collections::BTreeSet<&str> =
+            data.unit_types.iter().map(|t| t.name.as_str()).collect();
+        for want in [
+            "villager",
+            "town_center",
+            "house",
+            "archer",
+            "militia",
+            "farm",
+            "forage_bush",
+        ] {
+            assert!(names.contains(want), "no {want}");
+        }
+        assert_eq!(data.civs.len(), 13);
+        let villager = data
+            .unit_types
+            .iter()
+            .find(|t| t.name == "villager")
+            .unwrap();
+        assert_eq!(villager.hp, 25);
+        let ron = ron::ser::to_string_pretty(&data, ron::ser::PrettyConfig::default()).unwrap();
+        oar_data::GameData::from_ron(&ron).expect("the game's loader accepts the data");
     }
 }
