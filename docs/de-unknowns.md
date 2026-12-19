@@ -237,6 +237,12 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Leads (not verified):** in the samples, a type 1 effect with b = 0 sets the slot and b = 1 adds to it (Guilds sets slot 78 to 0.15, which the help text confirms; Horse Collar adds 75 to slot 36); a type 101 with c = 2 and d = 0.85 on the age techs matches the Italians' 15 % cheaper ages; the Magyars' type 101 and 103 with d = 0 on the Blacksmith techs match "free". Whether existing farms get the extra food of the farm techs is not known.
 - **Find it:** the executable (the code behind each effect type); measure in DE.
 
+### U-TECH-3 Civilisation start bonuses (extra villagers, a horse, bushes, a mule cart, the Polemarch)
+- **Ours:** none; the civilisation bonuses that spawn units are left out (the converter reports them as "effect type 7 left out").
+- **Known:** the bonuses are civilisation-owned techs with no cost and no research place (`civilization_id` set), for example tech 302 "C-Bonus, Start w/ 6 villagers" (civ 6), 554 "Start w/ 4 villagers" (civ 16), 238 "Start w/ Horse" (civ 17), 857 "Start w/ 2 bushes" (civ 42), 925 "Start w/ mule cart" (civ 45) and 1127 "Spawn first Polemarch" (civ 48). Each has one effect of type 7 (`cSpawnUnit`): unit a, at building b, count c. `xs/Effects.xs` line 136 calls it as `xsEffectAmount(cSpawnUnit, unit, 619, 1, player)`, and the bundle names carry the counts (c = 3 for "6 villagers", c = 1 for "4 villagers", on top of the 3 every civ starts with, slot 84). Building 619 is `RTWC1B`, a part of the start Town Center. Their requirements are techs 639 "Town Center Spawn" and 307 "Shadow TC Annex" (any building with `research_id` 307 gives it: the Town Center's annexes 482, 612, 615 and 619).
+- **Unknown:** that the tech researches itself the moment its requirements are met (U-TECH-1), what gives 639 "Town Center Spawn" (probably the game when it places the start units), and so whether a later Town Center would give the bonus again. Where the spawned units stand; what a spawn at building 109 (the Town Center, "First Crusade": 5 units) or 104 (the Monastery, "Free Relic") means exactly.
+- **Find it:** measure in DE (start a game as the Chinese and count the villagers; build a second Town Center); the executable, spawn effect.
+
 ## Vision
 
 ### U-VIS-1 Line of sight

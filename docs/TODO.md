@@ -31,6 +31,15 @@ The DE rules the game does not know yet, and the stand-ins it uses meanwhile, ar
 - Garrisons, to check on DE (the data decides what it can; the rest is unknown): which kinds each building takes. DE's help text confirms ranged soldiers and villagers garrison in town centres and castles, and infantry in castles; whether cavalry and monks enter towers, the town centre or the castle, and what a garrison type's bits mean, is not known, so every unit type with a garrison task enters except siege and monks. Not done yet: garrisoned units firing extra arrows, healing inside (the data has a rate, its unit is unchecked), and the dock and ship garrisons.
 - Hotkeys, what is not done (DE's data has them): the economic and military menu buttons show text, not DE's icons; the game-wide hotkeys (select all of a building type, control groups, jumping the camera, cycling idle villagers and military), unit commands such as stop, garrison and unload by key, and the other schemes (classic, high definition, left handed) with a choice in the settings.
 
+## Milestone 5, what is left (all of it waits on a rule in `docs/de-unknowns.md`)
+
+- Tech cost and time effects (Italians' cheaper ages, Magyars' free Blacksmith techs, the tech tree's time changes): types 100 to 103 and the modify-tech cost and time attributes, U-TECH-2.
+- Resource slot effects (farm upgrades, Guilds, Banking, Cartography, Coinage's other half): type 1 and 6, U-TECH-2, with U-ECO-5, U-ECO-8 and U-ECO-9.
+- Civilisation start bonuses that spawn units, and the other civilisation techs that research themselves: U-TECH-3.
+- Unit-specific effects (types 10, 11, 12, 15, 200 to 202: Slavic team bonus, Masonry and Architecture on buildings, garrison fire): U-TECH-2.
+- Technologies of buildings and ships that are not converted (11 techs without a converted research building, 773 effects on units that are not converted).
+- Team bonuses need teams; the player setup has none yet.
+
 ## DE's hidden numbers, to implement
 
 Read from the player resource slots of `empires2_x2_p1.dat` (slot `i` is named by string `15000 + i`; the table and how to dump it are in `docs/de-hidden-sources.md`). They are DE's own start values, so unlike the "measure on DE" items they can be used as they are. The sim has none of these mechanics yet. Each item needs the mechanic, the number from the data, and a check that the way the number is applied (for example whether 0.3 is a fee on what is sent or on what arrives) matches DE; where the data does not say that, measure it on DE.

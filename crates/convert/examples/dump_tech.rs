@@ -24,6 +24,24 @@ fn main() {
         }
         return;
     }
+    if rest.first().map(String::as_str) == Some("effect") {
+        // The techs that use an effect bundle.
+        let wanted: Vec<i16> = rest[1..].iter().filter_map(|a| a.parse().ok()).collect();
+        for (id, t) in dat.techs.iter().enumerate() {
+            if wanted.contains(&t.head.tech_effect_id) {
+                println!(
+                    "tech {id} {:?} civ {} requires {:?} count {} costs {:?} location {}",
+                    t.name,
+                    t.head.civilization_id,
+                    t.head.required_techs,
+                    t.head.required_tech_count,
+                    t.head.research_costs.iter().map(|c| c.amount).collect::<Vec<_>>(),
+                    t.location.research_location_id
+                );
+            }
+        }
+        return;
+    }
     if rest.first().map(String::as_str) == Some("tree") {
         let wanted: Vec<i32> = rest[1..].iter().filter_map(|a| a.parse().ok()).collect();
         for b in &dat.tech_tree.buildings {
