@@ -68,10 +68,6 @@ Read from the player resource slots of `empires2_x2_p1.dat` (slot `i` is named b
 - A low graphics setting for weak machines (lower render resolution, no smooth zoom).
 - Measure on a real i5-8250U / UHD 620 laptop, the reference machine. The Radeon 610M with 8 cores is only a stand-in.
 
-## Left over from versioning
-
-- The lobby only compares `PROTOCOL_VERSION`. It should also refuse a player on a different game version (`major.minor.patch`), and show both versions in the error. Lockstep needs identical simulations, so a patch release can break compatibility too.
-
 ## Left over from save and load
 
 - Save and load screens in the in-game menu: a list of slots (name, version, tick, time, incompatible ones marked) with save, overwrite, load and delete. The slot functions in `crates/game/src/saves.rs` (`list_slots`, `delete_slot`) wait for it.

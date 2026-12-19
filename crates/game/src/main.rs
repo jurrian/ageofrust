@@ -457,6 +457,7 @@ fn connect(launch: &Launch, data: &GameData, setup: &GameSetup) -> Net {
             let addr = (std::net::Ipv4Addr::UNSPECIFIED, port).into();
             HostLobby::open(
                 launch.name.clone(),
+                version::full(),
                 data.checksum(),
                 setup.clone(),
                 INPUT_DELAY,
@@ -465,7 +466,8 @@ fn connect(launch: &Launch, data: &GameData, setup: &GameSetup) -> Net {
             .map(Net::Hosting)
         }
         Mode::Join(addr) => {
-            ClientLobby::join(addr, launch.name.clone(), data.checksum()).map(Net::Joining)
+            ClientLobby::join(addr, launch.name.clone(), version::full(), data.checksum())
+                .map(Net::Joining)
         }
     };
     opened.unwrap_or_else(|e| Net::Ended(e.to_string()))

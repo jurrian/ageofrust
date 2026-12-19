@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-19
+
+### Fixed
+
+- **The lobby refuses a player on another game version:** two copies that differ in any of major.minor.patch could start a game together and then drift apart, as a patch release can change the simulation. The host now refuses them and the message names both versions (for example "you have 0.16.1, the host has 0.16.0"). The build number is not compared.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 13, so this version cannot play against older ones.
+
 ## [0.16.0] - 2026-12-19
 
 ### Added

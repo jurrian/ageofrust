@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 /// what the simulation does: peers on different releases would start together
 /// and then drift apart. 2: `Reseed`, and gatherers keep to sites they may use.
 /// 3: `Garrison` and `Ungarrison`.
-pub const PROTOCOL_VERSION: u32 = 12;
+pub const PROTOCOL_VERSION: u32 = 13;
 
 /// A message between peers.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -29,6 +29,10 @@ pub enum Message {
         data: Checksum,
         /// The player's display name.
         name: String,
+        /// The client's game version, `major.minor.patch` and a build number
+        /// (empty from a client that predates this field).
+        #[serde(default)]
+        game_version: String,
     },
     /// The host accepts a client.
     Welcome {
@@ -207,6 +211,7 @@ mod tests {
                 version: PROTOCOL_VERSION,
                 data: Checksum(7),
                 name: "ana".into(),
+                game_version: "0.16.0+1.abc".into(),
             },
             Message::Welcome {
                 player: PlayerId(1),

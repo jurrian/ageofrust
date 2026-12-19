@@ -29,13 +29,14 @@ impl HostLobby {
     /// Opens a lobby for `setup` on `addr`, hosted by `name`.
     pub fn open(
         name: String,
+        game_version: String,
         data: Checksum,
         setup: GameSetup,
         delay: Tick,
         addr: SocketAddr,
     ) -> Result<HostLobby, NetError> {
         Ok(HostLobby {
-            host: Host::new(name, data, setup.clone(), delay),
+            host: Host::new(name, game_version, data, setup.clone(), delay),
             listener: Listener::bind(addr)?,
             setup,
             delay,
@@ -127,9 +128,14 @@ pub struct ClientLobby {
 
 impl ClientLobby {
     /// Connects to the host at `addr` and asks to join as `name`.
-    pub fn join(addr: SocketAddr, name: String, data: Checksum) -> Result<ClientLobby, NetError> {
+    pub fn join(
+        addr: SocketAddr,
+        name: String,
+        game_version: String,
+        data: Checksum,
+    ) -> Result<ClientLobby, NetError> {
         let link = connect(addr)?;
-        link.send(&client_hello(name, data))?;
+        link.send(&client_hello(name, game_version, data))?;
         Ok(ClientLobby {
             link,
             welcome: None,
@@ -279,12 +285,19 @@ mod tests {
 
     /// A host and two clients in a started game.
     fn started() -> Vec<Session> {
-        let mut host =
-            HostLobby::open("host".into(), data_checksum(), setup(), DELAY, loopback()).unwrap();
+        let mut host = HostLobby::open(
+            "host".into(),
+            "0.1.0".into(),
+            data_checksum(),
+            setup(),
+            DELAY,
+            loopback(),
+        )
+        .unwrap();
         let addr = host.local_addr().unwrap();
         let mut clients: Vec<ClientLobby> = ["ana", "bo"]
             .iter()
-            .map(|n| ClientLobby::join(addr, (*n).into(), data_checksum()).unwrap())
+            .map(|n| ClientLobby::join(addr, (*n).into(), "0.1.0".into(), data_checksum()).unwrap())
             .collect();
         let start = Instant::now();
         while !host.full() {
@@ -373,10 +386,22 @@ mod tests {
 
     #[test]
     fn clients_with_other_data_are_refused() {
-        let mut host =
-            HostLobby::open("host".into(), data_checksum(), setup(), DELAY, loopback()).unwrap();
-        let mut client =
-            ClientLobby::join(host.local_addr().unwrap(), "eve".into(), Checksum(1)).unwrap();
+        let mut host = HostLobby::open(
+            "host".into(),
+            "0.1.0".into(),
+            data_checksum(),
+            setup(),
+            DELAY,
+            loopback(),
+        )
+        .unwrap();
+        let mut client = ClientLobby::join(
+            host.local_addr().unwrap(),
+            "eve".into(),
+            "0.1.0".into(),
+            Checksum(1),
+        )
+        .unwrap();
         let start = Instant::now();
         let error = loop {
             host.poll().unwrap();

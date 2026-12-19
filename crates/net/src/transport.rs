@@ -419,6 +419,7 @@ pub(crate) mod tests {
             version: 1,
             data: Checksum(3),
             name: name.into(),
+            game_version: "0.1.0".into(),
         }
     }
 
