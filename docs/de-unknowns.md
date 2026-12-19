@@ -1,5 +1,7 @@
 # What we don't know about DE yet
 
+> **Re-aimed (2026-12-19).** The rules reference is now *The Age of Kings*, not DE (`docs/roadmap.md`, `CLAUDE.md`). The entries below were written against DE, with their numbers, leads and "measure in DE" steps. Each is being re-read against AoK, whose executable is not encrypted, so most can be answered from its code and data (see "The original Age of Kings as a Rosetta Stone" below). A DE number in an entry is now a lead for 2.0.0 and a note for `docs/aok-vs-de.md`, not an answer. The entry ids (`U-…`) stay, as the code names them.
+
 This is the list of DE rules the game does not know yet. A rule that is guessed gives wrong results. So every rule that is not settled from DE's files, DE's executable or a measurement in DE is listed here, together with what the game does in its place.
 
 ## How this list works

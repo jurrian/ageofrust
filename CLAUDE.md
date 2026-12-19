@@ -1,13 +1,15 @@
 # CLAUDE.md
 
-## AoE2 DE is the reference
+## The rules come from The Age of Kings, the look from DE
 
-The game must behave as close to Age of Empires II: Definitive Edition as possible. DE's own data (`.dat`) and its behaviour in game decide every gameplay number, rule and quirk.
+The roadmap is in `docs/roadmap.md`. **1.0.0 plays by the rules of the original *Age of Empires II: The Age of Kings*, with Definitive Edition's assets** (sprites, terrain, sounds, interface). **2.0.0 maps DE's rules.** Until 1.0.0 the `0.x` releases move the game from DE's numbers to AoK's.
 
-- Other sources (openage's notes, which mostly describe *The Age of Kings*, *The Conquerors* or HD, as well as wikis and videos of older versions) are leads to check against DE, never the answer.
-- Don't choose a "fairer", "simpler" or "nicer" rule over what DE does. If DE's behaviour isn't known, say that it must be measured on DE, rather than picking one.
-- Features DE doesn't have stay out, unless the user asks for them.
-- Every DE rule that isn't settled from DE's files, its executable or a measurement is listed in `docs/de-unknowns.md`, with what the game does in its place. Before building a mechanic, add what DE's data leaves open there; a stand-in in the code names its entry (`U-…`). An entry is removed only with its source.
+The game must behave as close to The Age of Kings as possible. AoK's own data (`GAME/DATA/EMPIRES2.DAT`) and its executable (`GAME/EMPIRES2.EXE`, not encrypted) decide every gameplay number, rule and quirk. The install the user supplied is in `~/Downloads/AOE2`, and nothing from it goes into the repository.
+
+- Other sources (DE's and HD's data, openage's notes, wikis and videos) are leads to check against AoK, never the answer. DE's data is the source for assets and the lead for 2.0.0, not for 1.0.0 rules.
+- Don't choose a "fairer", "simpler" or "nicer" rule over what AoK does. If AoK's behaviour isn't known, read it in AoK's executable; if it cannot be read, say so, rather than picking one.
+- Content and features that AoK lacks (DE's later civilisations, units, technologies and mechanics) stay out of the 1.0.0 game, unless the user asks for them. Where DE differs from AoK, note it in `docs/aok-vs-de.md` for 2.0.0.
+- Every rule that isn't settled from AoK's files or executable is listed in `docs/de-unknowns.md` (its name dates from the DE plan; its entries are being re-aimed at AoK), with what the game does in its place. Before building a mechanic, add what the data leaves open there; a stand-in in the code names its entry (`U-…`). An entry is removed only with its source.
 
 ## Parallel work: one feature, one branch, one worktree
 
@@ -33,7 +35,7 @@ Several Claude Code sessions may work on this repo at the same time. To keep the
 - **Version:** `major.minor.patch` in `[workspace.package] version` of the root `Cargo.toml`, the one place; every crate inherits it. The game shows it in its window title and with `oar-game --version`.
 - **Build number:** the commits behind the build and the short hash, added as SemVer build metadata, such as `0.1.0+142.8525149`. `crates/game/build.rs` makes it at build time from git; `OAR_BUILD` in the environment overrides it. Never write it into a file.
 - **When to bump:**
-  - **major:** the only kind of change that may break savegames (see Savegames). Until the first major bump, `1.0.0`, no save ever breaks either: the whole `0.x` series keeps old saves loading. `1.0.0` is also the first release where AoE2 DE matches can be played online across Windows, macOS and Ubuntu. **Never bump major on your own:** stop, tell the user in capitals that it is a MAJOR VERSION and why, and wait for a yes.
+  - **major:** the only kind of change that may break savegames (see Savegames). Until the first major bump, `1.0.0`, no save ever breaks either: the whole `0.x` series keeps old saves loading. `1.0.0` is the first release that plays by The Age of Kings' rules with DE's assets, and where such matches can be played online across Windows, macOS and Ubuntu. `2.0.0` is planned for mapping DE's own rules. **Never bump major on your own:** stop, tell the user in capitals that it is a MAJOR VERSION and why, and wait for a yes.
   - **minor:** a change that matters a lot to the player: a feature they will notice and use, or the next real part of a milestone, such as garrisons, DE's interface or hunting. Ask: would the player want to read about it first in the release notes?
   - **patch:** everything else the player can see: bugs fixed, and very small features such as one more button, key or label, a placeholder with a tooltip, or a tweak of a number. When in doubt between the two, it is a patch.
   - **A change that invalidates saves is major, whatever its size.** This includes a bug fix: if fixing a bug means saves can no longer be loaded and no migration can be written for them, the fix is a MAJOR VERSION and follows the stop-and-ask rule above and in Savegames. The size rule (minor or patch) only applies to changes that keep every save loading.
@@ -59,7 +61,7 @@ Saves must keep working across versions. Only a major version may break them. Th
   2. keep the previous schema as a frozen module `save/v<N>.rs` (copy it before changing `save/schema.rs`; never edit it afterwards) and add a typed migration from it;
   3. commit a fixture save of the new format in `crates/sim/tests/saves/`;
   4. add a line under *Changed* in the changelog.
-- **Data names are part of the format.** Saves refer to unit types, techs, civilisations and terrains by name. Renaming or removing a name in the converted DE data (the `convert` crate's output) or in `assets/sandbox.ron` is a save change: it needs an alias or a migration, or it is a major break (stop and warn the user, as for any break).
+- **Data names are part of the format.** Saves refer to unit types, techs, civilisations and terrains by name. Renaming or removing a name in the converted data (the `convert` crate's output; moving the rules to AoK must keep the names that saves hold loadable) or in `assets/sandbox.ron` is a save change: it needs an alias or a migration, or it is a major break (stop and warn the user, as for any break).
 - **Fixtures are never edited or deleted.** A test loads every fixture and compares the result with what it recorded. CI fails when a file under `crates/sim/tests/saves/` is modified or deleted.
 - **If a migration cannot be written, that is a break:** stop, tell the user in capitals that it is a MAJOR CHANGE that breaks saves and why, and wait for approval. Only after a yes does the branch bump major. This holds when the cause is a bug fix too: a fix that invalidates saves is a major break, not a patch.
 - **Before merging a branch or reporting it done,** say whether its version bump is major. Never merge a major bump without the user's yes.
