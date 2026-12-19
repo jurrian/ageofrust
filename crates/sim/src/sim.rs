@@ -163,6 +163,8 @@ pub struct Sim {
     /// Units that arrived at a building to go in this tick, and the building;
     /// empty between ticks.
     pub(crate) entering: Vec<(UnitId, UnitId)>,
+    /// Shots waiting to leave or in the air.
+    pub(crate) shots: Vec<crate::shots::Shot>,
 }
 
 impl Sim {
@@ -226,6 +228,7 @@ impl Sim {
             fields: crate::pathfinding::FieldCache::default(),
             buckets: crate::buckets::Buckets::default(),
             entering: Vec::new(),
+            shots: Vec::new(),
         };
         sim.rebuild_blocked();
         Ok(sim)
@@ -391,6 +394,34 @@ impl Sim {
             .hash_state(&mut h);
         self.units.hash_state(&mut h);
         self.next_id.hash_state(&mut h);
+        // Nothing is added without shots, so older states hash as before.
+        if !self.shots.is_empty() {
+            (0x5407u16, self.shots.len() as u64).hash_state(&mut h);
+            for shot in &self.shots {
+                shot.shooter.0.hash_state(&mut h);
+                shot.target.0.hash_state(&mut h);
+                shot.owner.map(|p| p.0).hash_state(&mut h);
+                shot.unit_type.0.hash_state(&mut h);
+                shot.hunting.hash_state(&mut h);
+                match shot.phase {
+                    crate::shots::ShotPhase::Waiting { launch_at } => {
+                        (0u8, launch_at).hash_state(&mut h);
+                    }
+                    crate::shots::ShotPhase::Flying {
+                        from,
+                        aim,
+                        launched,
+                        arrives,
+                    } => {
+                        1u8.hash_state(&mut h);
+                        from.hash_state(&mut h);
+                        aim.hash_state(&mut h);
+                        launched.hash_state(&mut h);
+                        arrives.hash_state(&mut h);
+                    }
+                }
+            }
+        }
         // The per-player unit types follow from the researched techs.
         for p in &self.players {
             p.civ.0.hash_state(&mut h);
@@ -538,6 +569,7 @@ impl Sim {
             }
         }
         self.enter_buildings();
+        self.step_shots();
         self.remove_exhausted_sites();
         self.decay_units();
         self.remove_dead();

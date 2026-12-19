@@ -1,0 +1,406 @@
+//! Projectiles: a ranged attack with a projectile does not hurt at once. The
+//! shot waits for the attack animation to reach the moment the arrow leaves,
+//! flies for as long as the projectile's speed needs, and hurts only if the
+//! target is still where the arrow lands. Accuracy decides whether the arrow
+//! is aimed true; otherwise it lands up to the dispersion away.
+//!
+//! Stand-ins, not measured on DE (see `docs/TODO.md`): how far and where a
+//! missed arrow lands (a uniform spot inside a disc of the dispersion's
+//! radius), what counts as a hit (the aim point within the target's radius,
+//! or inside a building's footprint), and that a shot is cancelled if its
+//! shooter is gone before it leaves.
+
+use oar_core::{Fixed, Phys2};
+use oar_data::UnitTypeId;
+
+use crate::combat::ticks;
+use crate::command::{PlayerId, Tick};
+use crate::sim::Sim;
+use crate::unit::UnitId;
+
+/// A shot in the air, or about to be.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shot {
+    pub shooter: UnitId,
+    pub target: UnitId,
+    /// The shooter's player and type, to find its attack and upgrades later.
+    pub owner: Option<PlayerId>,
+    pub unit_type: UnitTypeId,
+    /// Whether it is the hunter's attack that shoots.
+    pub hunting: bool,
+    pub phase: ShotPhase,
+}
+
+/// Where a shot is in its life.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShotPhase {
+    /// The attack animation has not reached the arrow's leaving yet.
+    Waiting { launch_at: Tick },
+    /// The arrow flies from `from` to `aim`, leaving at `launched`, landing at `arrives`.
+    Flying {
+        from: Phys2,
+        aim: Phys2,
+        launched: Tick,
+        arrives: Tick,
+    },
+}
+
+impl Shot {
+    /// Where the arrow is `now`, if it flies: on the straight line from where
+    /// it left to where it lands, by the share of its flight that has passed.
+    pub fn position(&self, now: Tick) -> Option<Phys2> {
+        let ShotPhase::Flying {
+            from,
+            aim,
+            launched,
+            arrives,
+        } = self.phase
+        else {
+            return None;
+        };
+        let length = arrives.saturating_sub(launched).max(1);
+        let done = now.saturating_sub(launched).min(length);
+        let t = Fixed::from_ratio(
+            i64::try_from(done).unwrap_or(i64::MAX),
+            i64::try_from(length).unwrap_or(i64::MAX),
+        );
+        Some(Phys2::new(
+            from.ne + (aim.ne - from.ne) * t,
+            from.se + (aim.se - from.se) * t,
+        ))
+    }
+}
+
+impl Sim {
+    /// The shots waiting or in the air, in the order they were started.
+    pub fn projectiles(&self) -> &[Shot] {
+        &self.shots
+    }
+
+    /// One tick of every shot: launches the ones whose moment has come, and
+    /// lands the ones that arrive.
+    pub(crate) fn step_shots(&mut self) {
+        if self.shots.is_empty() {
+            return;
+        }
+        let now = self.tick;
+        let shots = std::mem::take(&mut self.shots);
+        let mut kept = Vec::with_capacity(shots.len());
+        for mut shot in shots {
+            match shot.phase {
+                ShotPhase::Waiting { launch_at } if launch_at <= now => {
+                    if let Some(phase) = self.launch(&shot, now) {
+                        shot.phase = phase;
+                        // A flight of one tick lands on the next.
+                        kept.push(shot);
+                    }
+                }
+                ShotPhase::Flying { arrives, .. } if arrives <= now => self.land(&shot),
+                _ => kept.push(shot),
+            }
+        }
+        // Shots started while these were stepped (none are, but keep order).
+        kept.append(&mut self.shots);
+        self.shots = kept;
+    }
+
+    /// The flying phase of a shot that leaves now, or `None` if it is
+    /// cancelled because the shooter or the target is gone.
+    fn launch(&mut self, shot: &Shot, now: Tick) -> Option<ShotPhase> {
+        let from = self.unit(shot.shooter)?.pos;
+        let target = self.unit(shot.target).filter(|t| t.hp > 0)?.pos;
+        let attack = self.shot_attack(shot)?;
+        let projectile = attack.projectile?;
+        let accuracy = attack.accuracy;
+        let dispersion = attack.dispersion;
+        // One roll decides whether it is aimed true.
+        let true_aim = Fixed::from_int(i32::try_from(self.rng.below(100)).unwrap_or(99)) < accuracy;
+        let aim = if true_aim {
+            target
+        } else {
+            target + self.miss(dispersion)
+        };
+        let flight = ticks((aim - from).length() / projectile.speed).max(1);
+        Some(ShotPhase::Flying {
+            from,
+            aim,
+            launched: now,
+            arrives: now + u64::from(flight),
+        })
+    }
+
+    /// A spot inside a disc of `radius` around the origin.
+    fn miss(&mut self, radius: Fixed) -> Phys2 {
+        let r = radius.raw().max(0);
+        if r == 0 {
+            return Phys2::new(Fixed::ZERO, Fixed::ZERO);
+        }
+        let span = u64::try_from(2 * r + 1).unwrap_or(1);
+        for _ in 0..8 {
+            let x = i64::try_from(self.rng.next_u32() as u64 % span).unwrap_or(0) - r;
+            let y = i64::try_from(self.rng.next_u32() as u64 % span).unwrap_or(0) - r;
+            let (fx, fy) = (Fixed::from_raw(x), Fixed::from_raw(y));
+            if fx * fx + fy * fy <= radius * radius {
+                return Phys2::new(fx, fy);
+            }
+        }
+        Phys2::new(Fixed::ZERO, Fixed::ZERO)
+    }
+
+    /// The attack that fired `shot`, with the shooter's player's upgrades.
+    fn shot_attack(&self, shot: &Shot) -> Option<&oar_data::Attack> {
+        let t = self.unit_type(shot.owner, shot.unit_type);
+        if shot.hunting {
+            t.gatherer.as_ref()?.hunt.as_ref()
+        } else {
+            t.attack.as_ref()
+        }
+    }
+
+    /// An arrow lands: it hurts the target if it is there.
+    fn land(&mut self, shot: &Shot) {
+        let ShotPhase::Flying { from, aim, .. } = shot.phase else {
+            return;
+        };
+        let Some(j) = self.index_of(shot.target).filter(|&j| self.units[j].hp > 0) else {
+            return;
+        };
+        let target = &self.units[j];
+        let t = self.type_of(target);
+        let hit = match t.footprint {
+            Some(size) => {
+                let anchor = target.pos.tile();
+                let size = i32::from(size);
+                aim.ne >= Fixed::from_int(anchor.ne)
+                    && aim.ne < Fixed::from_int(anchor.ne + size)
+                    && aim.se >= Fixed::from_int(anchor.se)
+                    && aim.se < Fixed::from_int(anchor.se + size)
+            }
+            None => (aim - target.pos).length() <= t.radius,
+        };
+        if !hit {
+            return;
+        }
+        let Some(attack) = self.shot_attack(shot) else {
+            return;
+        };
+        let damage = crate::combat::damage(self.data(), attack, t);
+        self.strike(j, damage, shot.shooter, from);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use oar_core::Tile;
+    use oar_data::{CivId, GameData, TerrainId, UnitTypeId};
+
+    use crate::command::{Command, CommandPayload, PlayerId};
+    use crate::map::Map;
+    use crate::sim::{GameSetup, Sim, StartUnit};
+    use crate::unit::UnitId;
+
+    const VILLAGER: UnitTypeId = UnitTypeId(0);
+    const ARCHER: UnitTypeId = UnitTypeId(10);
+    const P0: PlayerId = PlayerId(0);
+    const P1: PlayerId = PlayerId(1);
+
+    /// The sandbox with the archer shooting arrows: `accuracy` percent,
+    /// `dispersion` tiles, leaving `launch` seconds into the attack, at 7
+    /// tiles a second. The villager holds `hp`.
+    fn data(accuracy: u32, dispersion: &str, launch: &str, hp: u32) -> Arc<GameData> {
+        let from = "ranged: true, range: 4, reload: 2";
+        let text = include_str!("../../../assets/sandbox.ron").replace(
+            from,
+            &format!(
+                "{from}, accuracy: {accuracy}, dispersion: {dispersion}, launch: {launch}, projectile: (speed: 7, arc: -0.06)"
+            ),
+        );
+        let mut data = GameData::from_ron(&text).unwrap();
+        data.unit_types[usize::from(VILLAGER.0)].hp = hp;
+        Arc::new(data)
+    }
+
+    fn sim_of(data: Arc<GameData>, seed: u64, units: &[(PlayerId, UnitTypeId, i32, i32)]) -> Sim {
+        let setup = GameSetup {
+            seed,
+            players: 2,
+            resources: [0; 4],
+            civs: vec![CivId(0); 2],
+            map: Map::new(30, 30, TerrainId(0)),
+            units: units
+                .iter()
+                .map(|&(p, t, ne, se)| StartUnit {
+                    owner: Some(p),
+                    unit_type: t,
+                    pos: Tile::new(ne, se).center(),
+                })
+                .collect(),
+        };
+        Sim::new(data, &setup).unwrap()
+    }
+
+    fn attack(sim: &Sim, shooters: &[u32], target: u32) -> Vec<Command> {
+        vec![Command {
+            tick: sim.tick(),
+            player: P0,
+            payload: CommandPayload::Attack {
+                units: shooters.iter().map(|&u| UnitId(u)).collect(),
+                target: UnitId(target),
+            },
+        }]
+    }
+
+    fn hp(sim: &Sim, id: u32) -> Option<u32> {
+        sim.unit(UnitId(id)).map(|u| u.hp)
+    }
+
+    /// An archer at (5, 5) and a villager 4 tiles away, which it shoots.
+    fn duel(data: Arc<GameData>, seed: u64) -> Sim {
+        sim_of(data, seed, &[(P0, ARCHER, 5, 5), (P1, VILLAGER, 9, 5)])
+    }
+
+    #[test]
+    fn an_arrow_leaves_after_the_delay_flies_and_then_hurts() {
+        let mut sim = duel(data(100, "0", "0.75", 1000), 1);
+        sim.step(&attack(&sim, &[0], 1)).unwrap();
+        // 0.75 s is 15 ticks; 4 tiles at 7 a second is 12 ticks more.
+        for step in 1..27 {
+            assert_eq!(hp(&sim, 1), Some(1000), "nothing lands at step {step}");
+            sim.step(&[]).unwrap();
+        }
+        assert_eq!(hp(&sim, 1), Some(1000), "still in the air");
+        assert_eq!(sim.projectiles().len(), 1, "the arrow flies");
+        sim.step(&[]).unwrap();
+        assert_eq!(
+            hp(&sim, 1),
+            Some(996),
+            "4 pierce against no armour, at step 27"
+        );
+        assert!(sim.projectiles().is_empty(), "the arrow is spent");
+    }
+
+    #[test]
+    fn a_sure_shot_hits_a_standing_target_every_time() {
+        let mut sim = duel(data(100, "0", "0.75", 10_000), 2);
+        sim.step(&attack(&sim, &[0], 1)).unwrap();
+        for _ in 1..800 {
+            sim.step(&[]).unwrap();
+        }
+        // One shot every 40 ticks: at 0, 40, ..., 760: twenty, the last landed.
+        assert_eq!(hp(&sim, 1), Some(10_000 - 20 * 4));
+    }
+
+    #[test]
+    fn a_target_that_walks_away_dodges_the_arrow() {
+        let mut sim = duel(data(100, "0", "0.75", 1000), 3);
+        let flee = vec![Command {
+            tick: sim.tick(),
+            player: P1,
+            payload: CommandPayload::Move {
+                units: vec![UnitId(1)],
+                target: Tile::new(25, 5).center(),
+            },
+        }];
+        let mut both = attack(&sim, &[0], 1);
+        both.extend(flee);
+        sim.step(&both).unwrap();
+        for _ in 1..32 {
+            sim.step(&[]).unwrap();
+        }
+        assert_eq!(hp(&sim, 1), Some(1000), "the first arrow found nobody");
+    }
+
+    #[test]
+    fn no_shooter_means_no_arrow() {
+        let mut sim = duel(data(100, "0", "0.75", 1000), 4);
+        sim.step(&attack(&sim, &[0], 1)).unwrap();
+        for _ in 0..5 {
+            sim.step(&[]).unwrap();
+        }
+        sim.units.retain(|u| u.id != UnitId(0));
+        for _ in 0..40 {
+            sim.step(&[]).unwrap();
+        }
+        assert_eq!(hp(&sim, 1), Some(1000));
+        assert!(sim.projectiles().is_empty());
+    }
+
+    #[test]
+    fn a_target_gone_in_flight_is_no_trouble() {
+        let mut sim = duel(data(100, "0", "0.75", 1000), 5);
+        sim.step(&attack(&sim, &[0], 1)).unwrap();
+        for _ in 0..20 {
+            sim.step(&[]).unwrap();
+        }
+        assert_eq!(sim.projectiles().len(), 1);
+        sim.units.retain(|u| u.id != UnitId(1));
+        for _ in 0..40 {
+            sim.step(&[]).unwrap();
+        }
+        assert!(sim.projectiles().is_empty());
+    }
+
+    #[test]
+    fn an_arrow_outlives_its_shooter() {
+        let mut sim = duel(data(100, "0", "0.75", 1000), 6);
+        sim.step(&attack(&sim, &[0], 1)).unwrap();
+        for _ in 0..16 {
+            sim.step(&[]).unwrap();
+        }
+        assert_eq!(sim.projectiles().len(), 1, "in the air");
+        sim.units[0].hp = 0;
+        for _ in 0..16 {
+            sim.step(&[]).unwrap();
+        }
+        assert!(sim.unit(UnitId(0)).is_none(), "the archer died");
+        assert_eq!(hp(&sim, 1), Some(996), "its arrow still hit");
+    }
+
+    #[test]
+    fn two_arrows_at_a_target_the_first_kills() {
+        let mut sim = sim_of(
+            data(100, "0", "0.75", 4),
+            7,
+            &[(P0, ARCHER, 5, 5), (P0, ARCHER, 5, 6), (P1, VILLAGER, 9, 5)],
+        );
+        sim.step(&attack(&sim, &[0, 1], 2)).unwrap();
+        for _ in 0..60 {
+            sim.step(&[]).unwrap();
+        }
+        assert!(sim.unit(UnitId(2)).is_none(), "dead");
+        assert!(sim.projectiles().is_empty());
+    }
+
+    /// Whether the first arrow at a standing villager hit, for a seed.
+    fn hits(seed: u64) -> bool {
+        let mut sim = duel(data(50, "0.5", "0.75", 1000), seed);
+        sim.step(&attack(&sim, &[0], 1)).unwrap();
+        for _ in 1..36 {
+            sim.step(&[]).unwrap();
+        }
+        hp(&sim, 1) != Some(1000)
+    }
+
+    #[test]
+    fn accuracy_and_dispersion_make_some_shots_miss_the_same_way_for_a_seed() {
+        let first: Vec<bool> = (1..=40).map(hits).collect();
+        let again: Vec<bool> = (1..=40).map(hits).collect();
+        assert_eq!(first, again, "deterministic per seed");
+        let n = first.iter().filter(|&&h| h).count();
+        assert!(n > 0 && n < 40, "{n} of 40 hit");
+    }
+
+    #[test]
+    fn the_checksum_sees_the_arrows() {
+        let mut sim = duel(data(100, "0", "0.75", 1000), 8);
+        sim.step(&attack(&sim, &[0], 1)).unwrap();
+        for _ in 0..5 {
+            sim.step(&[]).unwrap();
+        }
+        let with = sim.checksum();
+        sim.shots.clear();
+        assert_ne!(sim.checksum(), with);
+    }
+}

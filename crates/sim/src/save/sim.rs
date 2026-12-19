@@ -321,6 +321,7 @@ impl Sim {
         }
 
         let mut sim = Sim {
+            shots: Vec::new(),
             data,
             tick: save.tick,
             rng,

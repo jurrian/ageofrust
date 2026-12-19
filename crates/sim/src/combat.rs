@@ -98,7 +98,7 @@ impl Sim {
             self.idle(i);
             return;
         };
-        let attack = self.attack_against(i, j);
+        let (attack, _) = self.attack_against(i, j);
         let (range, reload, swing) = (attack.range, ticks(attack.reload), ticks(attack.swing));
         if self.gap(i, j) <= range + contact() {
             self.units[i].path.clear();
@@ -202,50 +202,70 @@ impl Sim {
         }
     }
 
-    /// The attack unit `i` uses against unit `j`: a hunter's against an animal.
-    fn attack_against(&self, i: usize, j: usize) -> &Attack {
+    /// The attack unit `i` uses against unit `j`, and whether it is the
+    /// hunter's: a hunter's against an animal.
+    fn attack_against(&self, i: usize, j: usize) -> (&Attack, bool) {
         let t = self.type_of(&self.units[i]);
         if self.type_of(&self.units[j]).animal.is_some()
             && let Some(hunt) = t.gatherer.as_ref().and_then(|g| g.hunt.as_ref())
         {
-            return hunt;
+            return (hunt, true);
         }
-        t.attack.as_ref().expect("attackers have an attack")
+        (t.attack.as_ref().expect("attackers have an attack"), false)
     }
 
-    /// Unit `i` hits unit `j` and starts reloading.
+    /// Unit `i` attacks unit `j` and starts reloading. A hit lands at once; a
+    /// shot with a projectile leaves later (see `shots.rs`).
     fn hit(&mut self, i: usize, j: usize) {
-        let data = self.data();
-        let attack = self.attack_against(i, j);
+        let (attack, hunting) = self.attack_against(i, j);
         let reload = ticks(attack.reload);
-        let damage = damage(data, attack, self.type_of(&self.units[j]));
-        self.units[j].hp = self.units[j].hp.saturating_sub(damage);
+        if attack.projectile.is_some() {
+            let launch_at = self.tick + u64::from(ticks(attack.launch));
+            let shot = crate::shots::Shot {
+                shooter: self.units[i].id,
+                target: self.units[j].id,
+                owner: self.units[i].owner,
+                unit_type: self.units[i].unit_type,
+                hunting,
+                phase: crate::shots::ShotPhase::Waiting { launch_at },
+            };
+            self.shots.push(shot);
+        } else {
+            let damage = damage(self.data(), attack, self.type_of(&self.units[j]));
+            let (attacker, origin) = (self.units[i].id, self.units[i].pos);
+            self.strike(j, damage, attacker, origin);
+        }
         self.units[i].cooldown = reload;
+    }
+
+    /// Unit `j` takes `damage` from `attacker`, who was at `origin`; an
+    /// animal that survives reacts.
+    pub(crate) fn strike(&mut self, j: usize, damage: u32, attacker: UnitId, origin: Phys2) {
+        self.units[j].hp = self.units[j].hp.saturating_sub(damage);
         if self.units[j].hp > 0 {
-            self.react(i, j);
+            self.react(attacker, origin, j);
         }
     }
 
-    /// What an animal does when unit `from` has hit it. How far and how long
-    /// DE's prey runs, and whether a boar ever gives up, are not in DE's data
-    /// and have not been measured on DE: these are stand-ins.
-    fn react(&mut self, from: usize, animal: usize) {
+    /// What an animal does when `attacker`, at `origin`, has hit it. How far
+    /// and how long DE's prey runs, and whether a boar ever gives up, are not
+    /// in DE's data and have not been measured on DE: these are stand-ins.
+    fn react(&mut self, attacker: UnitId, origin: Phys2, animal: usize) {
         match self.type_of(&self.units[animal]).animal {
-            Some(Animal::Flees) => self.flee(animal, from),
-            Some(Animal::FightsBack) => {
-                let attacker = self.units[from].id;
+            Some(Animal::Flees) => self.flee(animal, origin),
+            Some(Animal::FightsBack) if self.index_of(attacker).is_some() => {
                 self.units[animal].task = Task::Attack { target: attacker };
                 self.units[animal].path.clear();
             }
-            Some(Animal::Stands) | None => {}
+            Some(Animal::FightsBack | Animal::Stands) | None => {}
         }
     }
 
-    /// Unit `i` runs from unit `from`: up to [`FLEE_TILES`] tiles straight
+    /// Unit `i` runs from the point `from`: up to [`FLEE_TILES`] tiles straight
     /// away from it, or less where it cannot go that far.
-    fn flee(&mut self, i: usize, from: usize) {
+    fn flee(&mut self, i: usize, from: Phys2) {
         let pos = self.units[i].pos;
-        let away = pos - self.units[from].pos;
+        let away = pos - from;
         let sign = |v: Fixed| match v.cmp(&Fixed::ZERO) {
             std::cmp::Ordering::Less => -1,
             std::cmp::Ordering::Equal => 0,

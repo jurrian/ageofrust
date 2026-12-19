@@ -19,6 +19,7 @@ pub mod pathfinding;
 pub mod replay;
 pub mod research;
 pub mod save;
+pub mod shots;
 pub mod sim;
 pub mod timer;
 pub mod train;
