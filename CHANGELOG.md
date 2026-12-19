@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.29.8] - 2026-12-19
+
+### Changed
+
+- **Extra arrows hit with their own strength:** the Chu Ko Nu's extra bolts do 3 pierce damage, less than its first (8), and a tower's garrison arrows hit as the Keep's; the Castle's and the Longboat's extra arrows are as strong as the first, as in The Age of Kings' data.
+- **Idle soldiers look around every 3 seconds:** an idle unit looks for an enemy once per its search time in the data, not every moment.
+- **Saves:** the save format is 12; a save marks a volley's extra arrows still in the air. Older saves load as before.
+- **Multiplayer:** the protocol number is 48, so this version cannot play against older ones.
+- **Converted data:** the data format is 40, so the data is converted again on the first start.
+
 ## [0.29.7] - 2026-12-19
 
 ### Fixed

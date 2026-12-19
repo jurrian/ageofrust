@@ -273,6 +273,17 @@ pub fn apply(
             }
         }
         types[at].tasks = tasks;
+        // How often it searches by itself: the wait of its searching tasks.
+        let wait = dat
+            .unit_tasks
+            .get(id)
+            .and_then(|t| t.as_ref())
+            .into_iter()
+            .flatten()
+            .filter(|t| t.search_mode != 0 && t.search_time > 0.0)
+            .map(|t| t.search_time)
+            .fold(0.0f32, f32::max);
+        types[at].search_wait = fixed(wait);
     }
     // Monks that lift relics and the relic carriers that deposit them.
     let name_of = |types: &[UnitType], id: usize| index.get(&id).map(|&at| types[at].name.clone());

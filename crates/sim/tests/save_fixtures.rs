@@ -59,6 +59,7 @@ fn facts(n: u32) -> Facts {
         9 => FACTS_6,
         10 => FACTS_6,
         11 => FACTS_6,
+        12 => FACTS_6,
         _ => panic!("no facts for fixture format-{n}; add a row to facts()"),
     }
 }
@@ -416,6 +417,7 @@ fn write_fixture_for_the_current_format() {
                     owner: Some(0),
                     unit_type: "archer".into(),
                     hunting: false,
+                    extra: false,
                     phase,
                 };
                 let at = sim.tick();

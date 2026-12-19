@@ -102,6 +102,7 @@ impl Sim {
             owner: s.owner.map(|p| p.0),
             unit_type: self.data.unit_type(s.unit_type).name.clone(),
             hunting: s.hunting,
+            extra: s.extra,
             phase: match s.phase {
                 ShotPhase::Waiting { launch_at } => ShotPhaseSave::Waiting { launch_at },
                 ShotPhase::Flying {
@@ -465,6 +466,7 @@ impl Sim {
                 owner: s.owner.map(PlayerId),
                 unit_type,
                 hunting: s.hunting,
+                extra: s.extra,
                 phase,
             });
         }

@@ -126,7 +126,8 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 ### U-COMBAT-18 Volleys and arrows for what a building holds
 - **Known (0.29.2, from the executable):** a building shoots its base number of arrows (Castle 5, Town Centre and towers 1) up to its most (21, 11, 5). Each unit that goes in adds its strength divided by the building's (`00537510`, `005371a0`, `00537290`), if it is an archer, villager, cavalry archer or hand cannoneer: a villager's strength is 2.5, a shooter's is its melee and pierce attack per second of reload. The shooting (`00534940`) fires the count, capped at the most. Archers and war ships with several projectiles (Chu Ko Nu 3, Longboat 4) shoot them at once.
 - **Ours:** the same, counted when the building shoots; a shooter's strength uses its own attack, where AoK takes its projectile's pierce attack.
-- **Unknown:** whether the extra arrows (secondary projectile units 510, 512) hit as hard as the first; the siege counts (6, 8, 10), and the 1 or 2 arrows per 0.05 s in which a building lets its volley go.
+- **Also known (0.29.8, from the data):** the extra projectiles are the secondary projectile unit, with its own attack: the Castle's and the Longboat's are the same as the first, the Chu Ko Nu's bolts do 3 pierce against its own 8, a tower's garrison arrows are the Keep's (5 pierce); the siege counts' secondary projectiles have no attack, so they are debris and hurt nothing. Ours uses each one's attack.
+- **Unknown:** the 1 or 2 arrows per 0.05 s in which a building lets its volley go (ours lets them all go at once).
 
 ### U-COMBAT-19 Arrows that miss, bolts that pass through, flank attacks
 - **Known:** the projectile units' `hit_mode` is 1 for tower and castle arrows and `vanish_mode` 1 for scorpion bolts; the genie tools read them as "hits any unit" and "passes through".

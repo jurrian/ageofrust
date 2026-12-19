@@ -28,6 +28,8 @@ pub struct Shot {
     pub unit_type: UnitTypeId,
     /// Whether it is the hunter's attack that shoots.
     pub hunting: bool,
+    /// Whether it is one of a volley's extra projectiles.
+    pub extra: bool,
     pub phase: ShotPhase,
 }
 
@@ -205,6 +207,14 @@ impl Sim {
         let Some(attack) = self.shot_attack(shot) else {
             return;
         };
+        // A volley's extra projectile hits with its own projectile's attack.
+        let mut attack = attack.clone();
+        if shot.extra
+            && let Some(hits) = attack.secondary.clone()
+        {
+            attack.hits = hits;
+        }
+        let attack = &attack;
         let blast = (attack.blast, attack.blast_level);
         let shooter = self.index_of(shot.shooter);
         let (hits_any, pierces) = attack

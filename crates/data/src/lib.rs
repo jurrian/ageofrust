@@ -222,6 +222,10 @@ pub struct UnitType {
     /// itself (the data's search radius); 0 where the data gives none.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub search_radius: Fixed,
+    /// Seconds between those searches (the data's search wait, 3 for most
+    /// units); 0 searches every tick.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub search_wait: Fixed,
     /// For a resource a gatherer moves on to by itself when its site runs
     /// out: the group of sites it moves among (trees 0, berries 1, fish 2,
     /// stone 3, gold 4). `None`: gatherers do not move on to it by themselves.
@@ -533,6 +537,10 @@ pub struct Attack {
     /// it holds adding theirs (Castle 21); 0 when units inside add none.
     #[serde(default)]
     pub max_volley: u8,
+    /// What the extra projectiles of a volley hit with, when they are another
+    /// projectile than the first (the Chu Ko Nu's weaker bolts).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary: Option<Vec<Hit>>,
 }
 
 fn one_shot() -> u8 {
@@ -580,6 +588,12 @@ impl Attack {
             }
         }
         // Only where set, so that data without them hashes as before.
+        if let Some(hits) = &self.secondary {
+            0x5EC0u16.hash_state(h);
+            for hit in hits {
+                (hit.class_id.0, hit.amount as u16).hash_state(h);
+            }
+        }
         if self.volley != 1 || self.max_volley != 0 {
             (0xB1A4u16, self.volley).hash_state(h);
             u16::from(self.max_volley).hash_state(h);
@@ -1382,6 +1396,7 @@ impl GameData {
                 (0x7A5Cu16, u.class as u16).hash_state(&mut h);
                 u16::from(u.combat_level).hash_state(&mut h);
                 u.search_radius.hash_state(&mut h);
+                u.search_wait.hash_state(&mut h);
                 u.gather_group.map(u16::from).hash_state(&mut h);
                 for t in &u.tasks {
                     (t.kind, t.class as u16).hash_state(&mut h);
@@ -1586,7 +1601,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 39;
+pub const DATA_FORMAT: u32 = 40;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

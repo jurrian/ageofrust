@@ -1082,6 +1082,7 @@ mod tests {
             blast_level: 3,
             volley: 1,
             max_volley: 0,
+            secondary: None,
         }
     }
 

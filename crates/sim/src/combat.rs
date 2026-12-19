@@ -194,6 +194,12 @@ impl Sim {
         {
             return;
         }
+        // It looks once per search wait (3 seconds for most units in AoK's
+        // data), each unit at its own moment.
+        let wait = u64::from(ticks(t.search_wait));
+        if wait > 1 && !(self.tick + u64::from(a.id.0)).is_multiple_of(wait) {
+            return;
+        }
         if let Some(target) = self.nearest_enemy(i) {
             self.units[i].task = Task::Attack { target };
         }
@@ -262,13 +268,14 @@ impl Sim {
         if attack.projectile.is_some() {
             let launch_at = self.tick + u64::from(ticks(attack.launch));
             let volley = self.volley_of(i, attack);
-            for _ in 0..volley {
+            for k in 0..volley {
                 let shot = crate::shots::Shot {
                     shooter: self.units[i].id,
                     target: self.units[j].id,
                     owner: self.units[i].owner,
                     unit_type: self.units[i].unit_type,
                     hunting,
+                    extra: k > 0,
                     phase: crate::shots::ShotPhase::Waiting { launch_at },
                 };
                 self.shots.push(shot);

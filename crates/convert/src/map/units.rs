@@ -451,6 +451,22 @@ pub fn convert_units_with(
             types[at].attack = convert_attack(combat, dat, report);
         }
     }
+    // The extra projectiles of a volley hit with their own projectile unit's
+    // attack (the Chu Ko Nu's bolts 3, the keep's arrows a tower lets go).
+    for &id in &ids {
+        let (Some(unit), Some(&at)) = (source(dat, id), index.get(&id)) else {
+            continue;
+        };
+        let second = unit
+            .creatable
+            .as_ref()
+            .and_then(|c| usize::try_from(c.tail.projectile_id1).ok())
+            .and_then(|p| source(dat, p))
+            .and_then(|p| p.combat.as_ref());
+        if let (Some(c), Some(attack)) = (second, types[at].attack.as_mut()) {
+            attack.secondary = Some(hits(&c.attacks, report));
+        }
+    }
     crate::map::monks::apply(dat, &ids, &index, &mut types, source);
     let classes = ids
         .iter()
@@ -761,6 +777,7 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         combat_level: u8::try_from(head.combat_level.max(0)).unwrap_or(0),
         gather_group: (head.enable_auto_gather != 0)
             .then(|| u8::try_from(head.resource_gather_drop.max(0)).unwrap_or(0)),
+        search_wait: Fixed::ZERO,
         search_radius: unit.action.as_ref().map_or(Fixed::ZERO, |a| {
             fixed(a.head.search_radius).max(Fixed::ZERO)
         }),
@@ -815,6 +832,7 @@ fn convert_attack(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option
             blast_level: combat.tail.blast_level_offence,
             volley: 1,
             max_volley: 0,
+            secondary: None,
             launch: if projectile.is_some() {
                 launch
             } else {

@@ -24,6 +24,9 @@ pub struct ShotSave {
     pub owner: Option<u8>,
     pub unit_type: String,
     pub hunting: bool,
+    /// Whether it is one of a volley's extra projectiles.
+    #[serde(default)]
+    pub extra: bool,
     pub phase: ShotPhaseSave,
 }
 
