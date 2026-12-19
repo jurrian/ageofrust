@@ -202,7 +202,16 @@ impl Sim {
         let ShotPhase::Flying { from, aim, .. } = shot.phase else {
             return;
         };
+        let Some(attack) = self.shot_attack(shot) else {
+            return;
+        };
+        let blast = (attack.blast, attack.blast_level);
+        let shooter = self.index_of(shot.shooter);
         let Some(j) = self.index_of(shot.target).filter(|&j| self.units[j].hp > 0) else {
+            // The target is gone; the shot still lands where it was aimed.
+            if let Some(s) = shooter {
+                self.blast_around(s, aim, blast, None);
+            }
             return;
         };
         let target = &self.units[j];
@@ -219,13 +228,17 @@ impl Sim {
             None => (aim - target.pos).length() <= t.radius,
         };
         if !hit {
+            if let Some(s) = shooter {
+                self.blast_around(s, aim, blast, None);
+            }
             return;
         }
-        let Some(attack) = self.shot_attack(shot) else {
-            return;
-        };
         let damage = crate::combat::damage(self.data(), attack, t);
+        let target_id = target.id;
         self.strike(j, damage, shot.shooter, from);
+        if let Some(s) = shooter {
+            self.blast_around(s, aim, blast, Some(target_id));
+        }
     }
 }
 
@@ -576,5 +589,31 @@ mod tests {
             smart.se > plain.se,
             "a smart arrow goes ahead: {smart:?} vs {plain:?}"
         );
+    }
+
+    #[test]
+    fn a_blast_hurts_the_units_around_where_a_shot_lands() {
+        let mut d = (*data(100, "0", "0", 1000)).clone();
+        let archer = d.unit_types[usize::from(ARCHER.0)].attack.as_mut().unwrap();
+        archer.blast = oar_core::Fixed::from_int(1);
+        archer.blast_level = 2;
+        let mut sim = sim_of(
+            Arc::new(d),
+            3,
+            &[
+                (P0, ARCHER, 5, 5),
+                (P1, VILLAGER, 9, 5),
+                (P1, VILLAGER, 9, 6),
+                (P1, VILLAGER, 9, 9),
+            ],
+        );
+        let shoot = attack(&sim, &[0], 1);
+        sim.step(&shoot).unwrap();
+        for _ in 0..60 {
+            sim.step(&[]).unwrap();
+        }
+        assert!(hp(&sim, 1).unwrap() < 1000, "the target");
+        assert!(hp(&sim, 2).unwrap() < 1000, "its neighbour");
+        assert_eq!(hp(&sim, 3), Some(1000), "one far away");
     }
 }

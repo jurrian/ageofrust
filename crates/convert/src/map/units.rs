@@ -734,6 +734,7 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         market: false,
         relic: false,
         repair_rate: Fixed::ONE,
+        blast_defense: u8::try_from(head.blast_defense_level.max(0)).unwrap_or(3),
         auto_convert: false,
         lifts: None,
         deposits: None,
@@ -777,6 +778,8 @@ fn convert_attack(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option
             min_range: fixed(combat.tail.weapon_range_min).max(Fixed::ZERO),
             smart: false,
             unpack: Fixed::ZERO,
+            blast: fixed(combat.tail.blast_range).max(Fixed::ZERO),
+            blast_level: combat.tail.blast_level_offence,
             launch: if projectile.is_some() {
                 launch
             } else {

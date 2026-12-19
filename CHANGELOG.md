@@ -7,11 +7,22 @@ them under a new version heading.
 
 ## [Unreleased]
 
-## [0.25.7] - 2026-12-19
+## [0.26.1] - 2026-12-19
 
 ### Fixed
 
 - **Playing AoK's data:** the game refused the converted Age of Kings data ("relic lists neither melee nor pierce armor") and started the small sandbox instead. The relic has no armour in AoK's data, and the check no longer asks for any.
+
+## [0.26.0] - 2026-12-19
+
+### Added
+
+- **Area damage:** mangonels, bombard cannons, trebuchets and similar weapons hurt every unit around where their shot lands, yours too. Units and most buildings are hurt, scenery is not. An archer still hits only its target.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 34, so this version cannot play against older ones.
+- **Converted data:** the data format is 30, so the data is converted again on the first start.
 
 ## [0.25.6] - 2026-12-19
 
