@@ -278,6 +278,16 @@ The open questions about random maps (areas, elevation, cliffs, connections and 
 
 ---
 
+## What the executable can answer: most of it is encrypted
+
+The first night run (2026-12-19) found that `AoE2DE_s.exe` is protected by Arxan (the string `ARXAN` sits next to `TAMPER` and `GAMESPEED` in a telemetry list). On disk, **most large functions are encrypted**: of the 7,582 functions of at least 1 KB listed in `.pdata`, 6,130 (17.7 MB) are random bytes and only 1,452 (3.4 MB) are readable code. Ghidra turns the random ones into 46,000 "functions" of bad data. The game decrypts them while it runs.
+
+What this means for the questions below:
+
+- Static reading reaches only the readable minority: the XS script functions, library code, the interface, and small helpers. The rules that matter (damage, gathering, building, conversion, the game-speed factor) are most likely in the encrypted part. A search that finds nothing does not show that the rule is not in the executable.
+- The list below is still the order of importance, but for each entry the first step is to check whether its function is readable at all.
+- Getting the encrypted code means either running the game and dumping its memory (needs DE running, Arxan decrypts only what runs and may encrypt it again, and attaching a debugger to a protected game risks the account when online), or undoing Arxan's encryption, which circumvents the game's anti-tamper protection. Neither is done without the user's decision. Measuring in DE answers the same questions without touching the protection.
+
 ## What to get from the executable, in order
 
 The order weighs how much of the game a rule touches against how likely the executable is to answer it sooner than a measurement in DE. The `Q` number is the question's file in the night run's results (below).
@@ -308,7 +318,15 @@ The rest (U-PROD, U-GARR, U-VIS, U-COMBAT-6, U-COMBAT-9, U-COMBAT-10, U-ECO-2, U
 3. Retries the functions that timed out, with 10 minutes each.
 4. Runs a longer analysis (4 hours) on a copy of the project, decompiles the functions it adds, and ranks again.
 
-Progress is in `~/oar-re/night/night.log`. `scripts/show.py ADDR` prints one function. The results are candidates, not answers: each is read and checked before an entry is settled.
+Progress is in `~/oar-re/night/night.log`. `scripts/show.py ADDR` prints one function; `listing.sh OUT ADDR...` prints the machine code of functions (the decompiler hides values returned in float registers). The results are candidates, not answers: each is read and checked before an entry is settled.
+
+**Result of the first night:** pass 1 decompiled 140,123 functions (46,000 of them encrypted, see above). The extended analysis ran out of Java memory after 2 hours, and most of what it would have added is encrypted anyway. The search found no rule. Its candidates for the task switch (`FUN_140de3ee0`) and for game speed were library code (a JSON parser and RPC plumbing). The slot-number searches did not work until the way DE stores slots was found (below).
+
+### Found in the readable code
+
+- **Player slots (`Civ.resources`) at run time.** The player object comes from `FUN_1416026d0(FUN_140d6c9e0(_DAT_1443552b8), player)`. Its slot count is at `+0x90` and a pointer to the slot array at `+0x98`. Each slot is one encrypted 64-bit value at `array + slot * 8`. Decoding: `((raw ^ 0xa8cf267a3f737c66) + 0xfbd53bd68903310b) ^ 0xa9834b738a7dd167`, then the low 32 bits are a float (the setter reverses it: `((bits ^ 0xa9834b738a7dd167) + 0x042ac42976fccef5) ^ 0xa8cf267a3f737c66`). Only 17 functions in the executable contain these constants, so code that reads slots 195 (construction), 64 (gathering) or 191 (relics) is in the encrypted part. The readable readers are the XS getter and setter (`FUN_14181b610`, `FUN_14181c300`) and users of slot 6 (current age, `FUN_140b49c00`, `FUN_14150a0e0`), 7 and 14 (relics and monuments captured, XS), 82 (`FUN_14155adb0`) and 86 (research time modifier, `FUN_141817370`).
+- **Names of slots** come from DE's strings `15000 + slot` (`resources/en/strings/key-value/key-value-strings-utf8.txt`).
+- **Not found:** no float 1.7 exists in the data sections (U-TIME-1); the lead may be wrong or the factor is computed.
 
 ## Working in the executable
 
