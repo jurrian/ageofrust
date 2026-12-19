@@ -231,6 +231,12 @@ pub struct UnitType {
     /// stone 3, gold 4). `None`: gatherers do not move on to it by themselves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gather_group: Option<u8>,
+    /// Which of AoK's twelve target categories the unit falls in (`00411c30`):
+    /// 0 buildings, 1 melee, 3 and 4 archers, 5 rams, 6 other siege,
+    /// 7 villagers and trade, 8 monks, 9 warships, 10 transports, 11 other
+    /// ships; -1 for none.
+    #[serde(default = "no_category", skip_serializing_if = "is_no_category")]
+    pub target_category: i8,
     /// The data's combat level: units that can be fought have one (trees and
     /// mines do not). A task with the combat flag only picks such targets.
     #[serde(default, skip_serializing_if = "is_zero_u8")]
@@ -295,6 +301,14 @@ pub struct TaskRule {
 
 fn is_zero_u8(v: &u8) -> bool {
     *v == 0
+}
+
+fn no_category() -> i8 {
+    -1
+}
+
+fn is_no_category(c: &i8) -> bool {
+    *c == -1
 }
 
 fn no_class() -> i16 {
@@ -1395,6 +1409,7 @@ impl GameData {
             if u.class != -1 || !u.tasks.is_empty() {
                 (0x7A5Cu16, u.class as u16).hash_state(&mut h);
                 u16::from(u.combat_level).hash_state(&mut h);
+                (u.target_category as u16).hash_state(&mut h);
                 u.search_radius.hash_state(&mut h);
                 u.search_wait.hash_state(&mut h);
                 u.gather_group.map(u16::from).hash_state(&mut h);
@@ -1601,7 +1616,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 40;
+pub const DATA_FORMAT: u32 = 41;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

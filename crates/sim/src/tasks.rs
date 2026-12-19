@@ -146,5 +146,29 @@ mod tests {
         assert_eq!(kind(4, 3), Some(7), "militia attack an enemy");
         assert_eq!(kind(5, 3), Some(104), "a monk converts it");
         assert_eq!(kind(4, 0), None, "nobody attacks their own villager");
+        // An idle militia with an enemy monk close and an enemy archer
+        // further takes the archer, which can hit back.
+        let sim2 = Sim::new(
+            data.clone(),
+            &GameSetup {
+                seed: 1,
+                players: 2,
+                resources: [0; 4],
+                civs: vec![CivId(0); 2],
+                map: Map::new(40, 40, TerrainId(0)),
+                units: vec![
+                    at(Some(0), "militia", 10),
+                    at(Some(1), "monk", 11),
+                    at(Some(1), "archer", 13),
+                ],
+            },
+        )
+        .unwrap();
+        let i = sim2.index_of(UnitId(0)).unwrap();
+        assert_eq!(
+            sim2.nearest_enemy(i),
+            Some(UnitId(2)),
+            "the archer, which fights back"
+        );
     }
 }

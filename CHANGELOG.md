@@ -7,6 +7,15 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-20
+
+### Changed
+
+- **Soldiers choose targets as in The Age of Kings:** an idle unit picks among the enemies in reach those that can fight back first, then weighs how near each is, how quickly it can kill it, and which kind of enemy has been hitting it over the last minute, and it keeps to its current target when it is as good. Before, it always took the nearest. The rules are read from the original game's unit AI.
+- **Saves:** the save format is 13; a save holds each unit's memory of what hit it. Older saves load as before.
+- **Multiplayer:** the protocol number is 50, so this version cannot play against older ones.
+- **Converted data:** the data format is 41, so the data is converted again on the first start.
+
 ## [0.29.9] - 2026-12-19
 
 ### Changed

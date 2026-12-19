@@ -14,7 +14,9 @@ fn main() {
     .unwrap();
     let mut classes: BTreeMap<i16, (usize, u8, Vec<String>)> = BTreeMap::new();
     for unit in aok.civs[1].units.iter().flatten() {
-        let e = classes.entry(unit.class).or_insert((0, unit.kind, Vec::new()));
+        let e = classes
+            .entry(unit.class)
+            .or_insert((0, unit.kind, Vec::new()));
         e.0 += 1;
         if e.2.len() < 4 {
             e.2.push(unit.name.clone());

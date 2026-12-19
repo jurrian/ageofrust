@@ -98,6 +98,9 @@ pub struct UnitSave {
     pub unpacked: bool,
     #[serde(default)]
     pub packing: u32,
+    /// The hits it took in the last minute: tick and attacker category.
+    #[serde(default)]
+    pub attacked: Vec<(u64, i8)>,
     /// Units inside it; saves from before garrisons have none.
     #[serde(default)]
     pub garrisoned: Vec<UnitSave>,

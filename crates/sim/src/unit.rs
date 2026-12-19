@@ -57,6 +57,9 @@ pub struct Unit {
     /// up for `packing` ticks more.
     pub(crate) unpacked: bool,
     pub(crate) packing: u32,
+    /// The hits it took in the last minute: the tick and the attacker's
+    /// target category. An idle unit turns on the kinds that hit it.
+    pub(crate) attacked: Vec<(u64, i8)>,
 }
 
 /// Something a building makes.
@@ -174,6 +177,7 @@ impl Unit {
             gather_point: None,
             unpacked: false,
             packing: 0,
+            attacked: Vec::new(),
         }
     }
 
@@ -267,6 +271,11 @@ impl StateHash for Unit {
         }
         if let Some(p) = self.gather_point {
             p.hash_state(h);
+        }
+        if !self.attacked.is_empty() {
+            for &(t, c) in &self.attacked {
+                (t, c as u32).hash_state(h);
+            }
         }
         if self.unpacked || self.packing > 0 {
             (u32::from(self.unpacked), self.packing).hash_state(h);

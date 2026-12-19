@@ -185,6 +185,7 @@ impl Sim {
             gather_point: u.gather_point.map(raw2),
             unpacked: u.unpacked,
             packing: u.packing,
+            attacked: u.attacked.clone(),
             garrisoned: u.garrisoned.iter().map(|g| self.unit_save(g)).collect(),
         }
     }
@@ -395,6 +396,7 @@ impl Sim {
                 gather_point: u.gather_point.filter(|&p| on_map(p)).map(from_raw2),
                 unpacked: u.unpacked,
                 packing: u.packing.min(10_000),
+                attacked: u.attacked.iter().copied().take(32).collect(),
             })
         };
         let mut seen = std::collections::BTreeSet::new();

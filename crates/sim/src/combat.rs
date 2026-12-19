@@ -229,22 +229,105 @@ impl Sim {
                 && (!levels || self.type_of(&self.units[j]).combat_level > 0)
         };
         let in_sight = |j: usize| (self.gap(i, j), self.units[j].id);
-        let nearest = if self.buckets.hold(self.units.len()) {
+        let candidates: Vec<(Fixed, UnitId)> = if self.buckets.hold(self.units.len()) {
             let reach = crate::buckets::tiles_up(sight + t.radius) + self.buckets.extent + 1;
             self.buckets
                 .near(a.pos.tile(), reach)
                 .filter(|&j| enemy(j))
                 .map(in_sight)
                 .filter(|&(gap, _)| gap <= sight)
-                .min()
+                .collect()
         } else {
             (0..self.units.len())
                 .filter(|&j| enemy(j))
                 .map(in_sight)
                 .filter(|&(gap, _)| gap <= sight)
-                .min()
+                .collect()
         };
-        nearest.map(|(_, id)| id)
+        if !levels {
+            return candidates.into_iter().min().map(|(_, id)| id);
+        }
+        self.best_target(i, candidates)
+    }
+
+    /// The target AoK's unit AI picks among `candidates` (gap, id) for unit
+    /// `i` (`00413810`, `00414310`, `004145d0`): those that can hit back if
+    /// there are any (not for rams); then the highest score of 75 for being
+    /// near, 10 for being quick to kill, 10 times the weight of its category
+    /// (each hit from that category in the last minute adds up to 1, less the
+    /// older it is), and 5 for the unit's current target. Ties go to the
+    /// nearer, then the lower ID.
+    fn best_target(&self, i: usize, mut candidates: Vec<(Fixed, UnitId)>) -> Option<UnitId> {
+        let a = &self.units[i];
+        let t = self.type_of(a);
+        let attack = t.attack.as_ref()?;
+        candidates.sort();
+        let current = match a.task {
+            Task::Attack { target } => Some(target),
+            _ => None,
+        };
+        let minute = 60 * u64::from(crate::TICKS_PER_SECOND);
+        let mut weight = [Fixed::ZERO; 12];
+        for &(when, c) in &a.attacked {
+            let age = self.tick.saturating_sub(when);
+            if age < minute && (0..12).contains(&c) {
+                weight[c as usize] += Fixed::from_int(i32::try_from(minute - age).unwrap_or(0))
+                    / Fixed::from_int(i32::try_from(minute).unwrap_or(1));
+            }
+        }
+        struct Entry {
+            id: UnitId,
+            gap: Fixed,
+            kill: Fixed,
+            threat: bool,
+            category: i8,
+        }
+        let entries: Vec<Entry> = candidates
+            .iter()
+            .filter_map(|&(gap, id)| {
+                let u = self.unit(id)?;
+                let ut = self.type_of(u);
+                let per_hit = damage(self.data(), attack, ut).max(1);
+                Some(Entry {
+                    id,
+                    gap,
+                    kill: Fixed::from_int(i32::try_from(u.hp).unwrap_or(i32::MAX))
+                        / Fixed::from_int(i32::try_from(per_hit).unwrap_or(1)),
+                    threat: ut.attack.is_some(),
+                    category: ut.target_category,
+                })
+            })
+            .collect();
+        let ram = t.target_category == 5;
+        let threats = !ram && entries.iter().any(|e| e.threat);
+        let pool: Vec<&Entry> = entries.iter().filter(|e| !threats || e.threat).collect();
+        let span = |f: &dyn Fn(&Entry) -> Fixed| {
+            let lo = pool.iter().map(|e| f(e)).min().unwrap_or(Fixed::ZERO);
+            let hi = pool.iter().map(|e| f(e)).max().unwrap_or(Fixed::ZERO);
+            (lo, hi)
+        };
+        let (glo, ghi) = span(&|e| e.gap);
+        let (klo, khi) = span(&|e| e.kill);
+        let scale = |v: Fixed, lo: Fixed, hi: Fixed, points: i32| {
+            if hi - lo <= Fixed::from_ratio(1, 1000) {
+                Fixed::from_int(points)
+            } else {
+                Fixed::from_int(points) - (v - lo) / (hi - lo) * Fixed::from_int(points)
+            }
+        };
+        pool.iter()
+            .map(|e| {
+                let mut score = scale(e.gap, glo, ghi, 75) + scale(e.kill, klo, khi, 10);
+                if (0..12).contains(&e.category) {
+                    score += weight[e.category as usize] * Fixed::from_int(10);
+                }
+                if current == Some(e.id) {
+                    score += Fixed::from_int(5);
+                }
+                (score, e.gap, e.id)
+            })
+            .max_by(|x, y| x.0.cmp(&y.0).then(y.1.cmp(&x.1)).then(y.2.cmp(&x.2)))
+            .map(|(_, _, id)| id)
     }
 
     /// The attack unit `i` uses against unit `j`, and whether it is the
@@ -405,6 +488,20 @@ impl Sim {
     /// animal that survives reacts.
     pub(crate) fn strike(&mut self, j: usize, damage: u32, attacker: UnitId, origin: Phys2) {
         self.units[j].hp = self.units[j].hp.saturating_sub(damage);
+        // The target remembers what hit it, for a minute (`00413810`).
+        if let Some(a) = self.unit(attacker) {
+            let category = self.type_of(a).target_category;
+            if category >= 0 {
+                let now = self.tick;
+                let minute = 60 * u64::from(crate::TICKS_PER_SECOND);
+                let memory = &mut self.units[j].attacked;
+                memory.retain(|&(t, _)| now.saturating_sub(t) < minute);
+                if memory.len() >= 32 {
+                    memory.remove(0);
+                }
+                memory.push((now, category));
+            }
+        }
         if self.units[j].hp > 0 {
             self.react(attacker, origin, j);
         }

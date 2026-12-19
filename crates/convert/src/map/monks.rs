@@ -141,6 +141,7 @@ pub fn apply(
         t.healer = healer_of(unit);
         t.market = id == 84;
         t.relic = id == super::units::RELIC;
+        t.target_category = target_category(id, unit.object.head.unit_class);
         t.gate = unit.building.is_some() && unit.object.head.unit_class == 39;
         // Units that always shoot several projectiles at once (the Chu Ko Nu
         // shoots 3). Buildings with more arrows for what they hold wait for
@@ -377,6 +378,35 @@ pub fn slot_effects(dat: &Dat, bundle: i16) -> Vec<SlotEffect> {
             })
         })
         .collect()
+}
+
+/// AoK's target category of a unit (`00411c30`), by its class and id.
+fn target_category(id: usize, class: i16) -> i8 {
+    match class {
+        0 | 0x17 | 0x1a | 0x24 | 0x2c => {
+            if id == 6 || id == 7 {
+                4
+            } else {
+                3
+            }
+        }
+        2 | 0x15 => 11,
+        3 | 0x1b | 0x27 | 0x31 | 0x33 | 0x34 | 0x36 => 0,
+        4 | 0x13 | 0x3a | 0x3b => 7,
+        6 | 0xc | 0x18 | 0x23 | 0x2d | 0x2f | 0x32 | 0x38 | 0x39 => 1,
+        0xd | 0x37 => {
+            if matches!(id, 35 | 422 | 548) {
+                5
+            } else {
+                6
+            }
+        }
+        0x11 | 0x12 | 0x2b => 8,
+        0x14 => 10,
+        0x16 | 0x35 => 9,
+        0x1c | 0x2e => 2,
+        _ => -1,
+    }
 }
 
 /// Whether a unit sails: its terrain restriction keeps it off the first terrain

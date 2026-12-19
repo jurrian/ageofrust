@@ -186,10 +186,10 @@ pub struct SaveFile {
 
 impl SaveFile {
     /// The same game as a current save: every shot in the air was a first one.
-    pub fn migrate(self) -> super::SaveFile {
-        let mut file: super::SaveFile =
+    pub fn migrate(self) -> super::v12::SaveFile {
+        let mut file: super::v12::SaveFile =
             ron::from_str(&ron::to_string(&self).expect("saves serialize")).expect("a superset");
-        file.format = super::SAVE_FORMAT;
+        file.format = 12;
         file
     }
 }
