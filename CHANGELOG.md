@@ -7,6 +7,13 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.29.9] - 2026-12-19
+
+### Changed
+
+- **Volleys leave in a stream:** a castle's, tower's or Chu Ko Nu's arrows leave one or two at a time, a moment apart, as in The Age of Kings, instead of all at once.
+- **Multiplayer:** the protocol number is 49, so this version cannot play against older ones.
+
 ## [0.29.8] - 2026-12-19
 
 ### Changed

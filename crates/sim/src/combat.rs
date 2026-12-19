@@ -268,7 +268,21 @@ impl Sim {
         if attack.projectile.is_some() {
             let launch_at = self.tick + u64::from(ticks(attack.launch));
             let volley = self.volley_of(i, attack);
-            for k in 0..volley {
+            // Several projectiles leave 1 or 2 at a time, a batch each tick
+            // (0.05 s), as AoK lets a volley go (`00534940`).
+            let mut batches = Vec::with_capacity(usize::from(volley));
+            let mut tick = 0u64;
+            while batches.len() < usize::from(volley) {
+                let n = if volley > 1 { 1 + self.rng.below(2) } else { 1 };
+                for _ in 0..n {
+                    if batches.len() < usize::from(volley) {
+                        batches.push(tick);
+                    }
+                }
+                tick += 1;
+            }
+            for (k, later) in batches.into_iter().enumerate() {
+                let launch_at = launch_at + later;
                 let shot = crate::shots::Shot {
                     shooter: self.units[i].id,
                     target: self.units[j].id,
