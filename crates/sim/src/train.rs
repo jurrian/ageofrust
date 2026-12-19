@@ -12,9 +12,11 @@ use crate::sim::Sim;
 use crate::unit::{Production, UnitId};
 
 /// Most unit types queued in one building.
+/// Stand-in, see U-PROD-1 in `docs/de-unknowns.md`.
 pub const MAX_QUEUE: usize = 15;
 
 /// Highest population space a player can have.
+/// Stand-in, see U-PROD-2 in `docs/de-unknowns.md`.
 pub const MAX_POPULATION: u32 = 200;
 
 /// How many rings of tiles around a building are searched for a free tile.
@@ -118,6 +120,7 @@ impl Sim {
     }
 
     /// The first free, passable tile in the rings around unit `i`'s footprint.
+    /// Stand-in, see U-PROD-4 in `docs/de-unknowns.md`.
     pub(crate) fn free_tile_around(&self, i: usize) -> Option<Tile> {
         let anchor = self.units[i].pos.tile();
         let size = i32::from(self.type_of(&self.units[i]).footprint.unwrap_or(1));

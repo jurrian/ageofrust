@@ -87,6 +87,7 @@ impl Fog {
             for unit in sim.units().iter().filter(|u| u.owner == Some(player)) {
                 let t = sim.type_of(unit);
                 let (eye, reach) = match t.footprint {
+                    // Stand-in, see U-VIS-1 in `docs/de-unknowns.md`.
                     // From the footprint's centre, plus half its width.
                     Some(size) => {
                         let half = Fixed::from_int(i32::from(size) - 1) / Fixed::from_int(2);

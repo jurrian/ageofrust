@@ -332,6 +332,7 @@ pub fn convert_units_with(
 /// archers away from the town centre, where DE's help text says ranged
 /// soldiers and villagers garrison. So every kind that has a garrison task for
 /// the building gets in; whether DE lets cavalry into towers is unchecked.
+/// Stand-in, see U-GARR-1 in `docs/de-unknowns.md`.
 fn may_garrison(creatable_type: u8) -> bool {
     creatable_type <= 4
 }

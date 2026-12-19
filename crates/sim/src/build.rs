@@ -107,6 +107,7 @@ impl Sim {
     }
 
     /// One tick of construction by unit `i` on `site`.
+    /// Builders add up linearly: a stand-in, see U-ECO-1 in `docs/de-unknowns.md`.
     pub(crate) fn construct(&mut self, i: usize, site: UnitId) {
         let Some(j) = self.index_of(site) else {
             self.units[i].task = Task::Idle;
