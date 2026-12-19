@@ -1104,3 +1104,29 @@ fn every_unit_of_every_civilisation_can_be_unlocked() {
         &stuck[..stuck.len().min(40)]
     );
 }
+
+/// The slow parts are made once: a second conversion keeps them, and a folder
+/// of another data format takes them from the first.
+#[test]
+fn a_second_conversion_keeps_what_did_not_change() {
+    let Some(game) = game() else { return };
+    let root = std::env::temp_dir().join(format!("oar-incremental-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let run = |name: &str| {
+        let mut lines = Vec::new();
+        oar_convert::pipeline::convert(&game, &root.join(name), false, true, &mut |l| {
+            lines.push(l)
+        })
+        .unwrap();
+        lines.join("\n")
+    };
+    let first = run("de2-f9001");
+    assert!(first.contains("interface textures"), "{first}");
+    let again = run("de2-f9001");
+    assert!(again.contains("kept the interface"), "{again}");
+    assert!(!again.contains("interface textures"), "{again}");
+    let next = run("de2-f9002");
+    assert!(next.contains("took the interface"), "{next}");
+    assert!(root.join("de2-f9002/ui/civ_styles.ron").is_file());
+    let _ = std::fs::remove_dir_all(&root);
+}

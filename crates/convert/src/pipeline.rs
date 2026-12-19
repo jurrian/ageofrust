@@ -5,6 +5,7 @@ use std::path::Path;
 
 use crate::dat::{self, Dat};
 use crate::game;
+use crate::incremental::{self, Fingerprint, Outcome, Stages};
 use crate::map::Report;
 
 /// The palette of minimap colours, relative to the game folder.
@@ -18,6 +19,25 @@ macro_rules! say {
     ($say:expr, $($arg:tt)*) => {
         $say(format!($($arg)*))
     };
+}
+
+/// Versions of the code that exports each slow part: raise one when a change
+/// to its exporter changes what it writes, so that kept or reused copies of
+/// it are made again.
+const SPRITES_VERSION: u32 = 1;
+const SOUNDS_VERSION: u32 = 1;
+const UI_VERSION: u32 = 1;
+
+/// A number for the game install, which changes when the game is updated: its
+/// data file, the strings, and the size of the executable.
+fn game_fingerprint(game_path: &Path, strings: &str) -> u64 {
+    let dat = std::fs::read(game_path.join(game::DAT_PATH)).unwrap_or_default();
+    let exe = std::fs::metadata(game_path.join("AoE2DE_s.exe")).map_or(0, |m| m.len());
+    Fingerprint::default()
+        .with(&dat)
+        .with(strings.as_bytes())
+        .with(&exe.to_le_bytes())
+        .finish()
 }
 
 /// Reads the game's data file.
@@ -89,65 +109,118 @@ pub fn convert(
             out.display()
         );
     }
+    // The slow parts are kept when nothing they depend on has changed, or
+    // taken from the converted folder of another data format.
+    let game_fp = game_fingerprint(game_path, &text);
+    let mut stages = Stages::new(out, incremental::donors(out));
+    let unit_names = crate::map::unit_names(&dat, &strings);
+    let terrain_names = crate::map::terrain_names(&dat, &strings);
+    let tell = |name: &str, outcome: Outcome, say: &mut dyn FnMut(String)| match outcome {
+        Outcome::Ran => {}
+        Outcome::Kept => say!(say, "kept the {name}: nothing changed"),
+        Outcome::Reused(from) => say!(say, "took the {name} from {}", from.display()),
+    };
     if sprites {
-        // Each thread holds a whole decoded graphic; more would use too much memory.
-        let threads = std::thread::available_parallelism()
-            .map_or(4, |n| n.get())
-            .min(6);
-        let units = crate::map::unit_names(&dat, &strings);
-        let started = std::time::Instant::now();
-        let (manifest, bytes) = crate::sprites::export(
-            &dat,
-            &units,
-            game_path,
-            &out.join("sprites"),
-            threads,
+        let fp = Fingerprint::default()
+            .with(&game_fp.to_le_bytes())
+            .with(&SPRITES_VERSION.to_le_bytes())
+            .with_debug(&unit_names)
+            .finish();
+        let outcome = stages.stage(
+            "sprites",
+            fp,
+            &["sprites", "sprites.ron", "terrain"],
             &mut report,
+            |report| {
+                // Each thread holds a whole decoded graphic; more would use too much memory.
+                let threads = std::thread::available_parallelism()
+                    .map_or(4, |n| n.get())
+                    .min(6);
+                let started = std::time::Instant::now();
+                let (manifest, bytes) = crate::sprites::export(
+                    &dat,
+                    &unit_names,
+                    game_path,
+                    &out.join("sprites"),
+                    threads,
+                    report,
+                )?;
+                let ron = ron::ser::to_string(&manifest).map_err(|e| e.to_string())?;
+                std::fs::write(out.join("sprites.ron"), ron).map_err(|e| e.to_string())?;
+                crate::sprites::export_terrains(&dat, game_path, &out.join("terrain"), report)?;
+                say!(
+                    say,
+                    "wrote {} sprite sheets ({} MB) in {:.0?}",
+                    manifest.graphics.len(),
+                    bytes / 1_000_000,
+                    started.elapsed()
+                );
+                Ok(())
+            },
         )?;
-        let ron = ron::ser::to_string(&manifest).map_err(|e| e.to_string())?;
-        std::fs::write(out.join("sprites.ron"), ron).map_err(|e| e.to_string())?;
-        crate::sprites::export_terrains(&dat, game_path, &out.join("terrain"), &mut report)?;
-        say!(
-            say,
-            "wrote {} sprite sheets ({} MB) in {:.0?}",
-            manifest.graphics.len(),
-            bytes / 1_000_000,
-            started.elapsed()
-        );
-        let started = std::time::Instant::now();
-        let (sounds, files) = crate::sounds::export(
-            &dat,
-            &units,
-            &crate::map::terrain_names(&dat, &strings),
-            game_path,
-            &out.join("sounds"),
+        tell("sprites", outcome, say);
+        let fp = Fingerprint::default()
+            .with(&game_fp.to_le_bytes())
+            .with(&SOUNDS_VERSION.to_le_bytes())
+            .with_debug(&unit_names)
+            .with_debug(&terrain_names)
+            .finish();
+        let outcome = stages.stage(
+            "sounds",
+            fp,
+            &["sounds", "sounds.ron"],
             &mut report,
+            |report| {
+                let started = std::time::Instant::now();
+                let (sounds, files) = crate::sounds::export(
+                    &dat,
+                    &unit_names,
+                    &terrain_names,
+                    game_path,
+                    &out.join("sounds"),
+                    report,
+                )?;
+                let ron = ron::ser::to_string(&sounds).map_err(|e| e.to_string())?;
+                std::fs::write(out.join("sounds.ron"), ron).map_err(|e| e.to_string())?;
+                say!(
+                    say,
+                    "wrote {files} sounds for {} unit types in {:.0?}",
+                    sounds.units.len(),
+                    started.elapsed()
+                );
+                Ok(())
+            },
         )?;
-        let ron = ron::ser::to_string(&sounds).map_err(|e| e.to_string())?;
-        std::fs::write(out.join("sounds.ron"), ron).map_err(|e| e.to_string())?;
-        say!(
-            say,
-            "wrote {files} sounds for {} unit types in {:.0?}",
-            sounds.units.len(),
-            started.elapsed()
-        );
+        tell("sounds", outcome, say);
     }
-    let copied = crate::ui::export(game_path, &out.join("ui"), &mut report)?;
-    say!(say, "copied {copied} interface textures");
-    let styles = ron::ser::to_string(&crate::map::civ_styles(&dat)).map_err(|e| e.to_string())?;
-    std::fs::write(out.join("ui/civ_styles.ron"), styles).map_err(|e| e.to_string())?;
-    let fonts = crate::ui::export_fonts(game_path, &out.join("ui"), &mut report)?;
-    say!(say, "copied {fonts} interface fonts");
-    let crests = crate::ui::export_crests(
-        game_path,
-        &out.join("ui"),
-        &crate::map::civ_name_list(&dat),
-        &mut report,
-    )?;
-    say!(
-        say,
-        "copied the tech tree buttons of {crests} civilisations"
-    );
+    // The interface: its textures, fonts, crests, civilisation styles and icons.
+    let wanted = crate::map::icon_sources(&dat, &strings);
+    let styles = crate::map::civ_styles(&dat);
+    let civ_names = crate::map::civ_name_list(&dat);
+    let fp = Fingerprint::default()
+        .with(&game_fp.to_le_bytes())
+        .with(&UI_VERSION.to_le_bytes())
+        .with_debug(&styles)
+        .with_debug(&civ_names)
+        .with_debug(&wanted)
+        .finish();
+    let outcome = stages.stage("interface", fp, &["ui"], &mut report, |report| {
+        let copied = crate::ui::export(game_path, &out.join("ui"), report)?;
+        say!(say, "copied {copied} interface textures");
+        let styles = ron::ser::to_string(&styles).map_err(|e| e.to_string())?;
+        std::fs::write(out.join("ui/civ_styles.ron"), styles).map_err(|e| e.to_string())?;
+        let fonts = crate::ui::export_fonts(game_path, &out.join("ui"), report)?;
+        say!(say, "copied {fonts} interface fonts");
+        let crests = crate::ui::export_crests(game_path, &out.join("ui"), &civ_names, report)?;
+        say!(
+            say,
+            "copied the tech tree buttons of {crests} civilisations"
+        );
+        let icons = crate::icons::export(game_path, &out.join("ui/icons"), &wanted, report)?;
+        say!(say, "wrote {icons} unit, building and technology icons");
+        Ok(())
+    })?;
+    tell("interface", outcome, say);
     // DE's own hotkeys, where the game has them.
     match std::fs::read_to_string(game_path.join(crate::hotkeys::PATH)) {
         Ok(json) => {
@@ -167,9 +240,6 @@ pub fn convert(
         }
         Err(_) => report.note("hotkeys missing"),
     }
-    let wanted = crate::map::icon_sources(&dat, &strings);
-    let icons = crate::icons::export(game_path, &out.join("ui/icons"), &wanted, &mut report)?;
-    say!(say, "wrote {icons} unit, building and technology icons");
     std::fs::write(out.join("report.txt"), report.to_string()).map_err(|e| e.to_string())?;
     if data_too {
         std::fs::write(out.join("format.txt"), oar_data::format_text())

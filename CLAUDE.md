@@ -46,6 +46,7 @@ Several Claude Code sessions may work on this repo at the same time. To keep the
   3. Move the *Unreleased* entries under a new `## [x.y.z] - YYYY-MM-DD` heading.
   4. Run the tests: `version::tests::the_changelog_matches_the_version` fails if the changelog's newest version and the Cargo version differ.
 - **Tag** the merge on `main` as `vX.Y.Z` (`git tag vX.Y.Z`), only from `main`.
+- **Converter stage versions:** the slow parts of a conversion (sprites, sounds, interface art) are kept while their inputs are unchanged (`crates/convert/src/incremental.rs`; each stage's fingerprint is in `stamps.ron`). When you change what one of those exporters writes, raise its `SPRITES_VERSION`, `SOUNDS_VERSION` or `UI_VERSION` in `crates/convert/src/pipeline.rs`, or kept copies stay as they were. A data format bump alone makes none of them run again.
 - **Format numbers:** `REPLAY_FORMAT` (`crates/sim/src/replay.rs`) and `PROTOCOL_VERSION` (`crates/net/src/message.rs`) are bumped by 1 whenever a change makes old replays or other players incompatible, with whichever version bump the size of the change calls for (see When to bump), and the changelog says so.
 
 ## Savegames

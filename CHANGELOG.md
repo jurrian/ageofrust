@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.15.3] - 2026-12-19
+
+### Changed
+
+- **Converting is incremental:** the slow parts of converting the game (sprites, sounds, interface art) are only made again when the game's files or the converter's way of making them changed. A new data format no longer converts them again: the new data folder takes them from the older one (as links, so they take no extra room), which brings a conversion from about two minutes to a second or two. Run `oar-convert convert` again on an unchanged folder and it keeps everything.
+
 ## [0.15.2] - 2026-12-19
 
 ### Fixed

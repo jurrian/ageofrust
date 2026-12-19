@@ -19,6 +19,18 @@ impl Report {
         *self.0.entry(what.into()).or_default() += 1;
     }
 
+    /// All notes with their counts.
+    pub fn counts(&self) -> &BTreeMap<String, usize> {
+        &self.0
+    }
+
+    /// Adds counts noted elsewhere, such as by a stage that was kept.
+    pub fn merge_counts(&mut self, counts: &BTreeMap<String, usize>) {
+        for (what, n) in counts {
+            *self.0.entry(what.clone()).or_default() += n;
+        }
+    }
+
     /// How often `what` was noted.
     pub fn count(&self, what: &str) -> usize {
         self.0.get(what).copied().unwrap_or(0)

@@ -6,6 +6,7 @@ pub mod dds;
 pub mod game;
 pub mod hotkeys;
 pub mod icons;
+pub mod incremental;
 pub mod map;
 pub mod maps;
 pub mod paths;
