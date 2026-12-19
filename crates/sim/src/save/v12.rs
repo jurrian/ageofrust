@@ -189,10 +189,10 @@ pub struct SaveFile {
 
 impl SaveFile {
     /// The same game as a current save: no unit remembered being hit.
-    pub fn migrate(self) -> super::SaveFile {
-        let mut file: super::SaveFile =
+    pub fn migrate(self) -> super::v13::SaveFile {
+        let mut file: super::v13::SaveFile =
             ron::from_str(&ron::to_string(&self).expect("saves serialize")).expect("a superset");
-        file.format = super::SAVE_FORMAT;
+        file.format = 13;
         file
     }
 }

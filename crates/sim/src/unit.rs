@@ -60,6 +60,12 @@ pub struct Unit {
     /// The hits it took in the last minute: the tick and the attacker's
     /// target category. An idle unit turns on the kinds that hit it.
     pub(crate) attacked: Vec<(u64, i8)>,
+    /// Its stance: 0 aggressive, 1 defensive, 2 stand ground, 3 no attack.
+    pub(crate) stance: u8,
+    /// Whether it is fighting a target it picked itself, and where it stood
+    /// when it did: a defensive or standing unit goes back there.
+    pub(crate) auto_target: bool,
+    pub(crate) home: Option<Phys2>,
 }
 
 /// Something a building makes.
@@ -178,6 +184,9 @@ impl Unit {
             unpacked: false,
             packing: 0,
             attacked: Vec::new(),
+            stance: 0,
+            auto_target: false,
+            home: None,
         }
     }
 
@@ -271,6 +280,12 @@ impl StateHash for Unit {
         }
         if let Some(p) = self.gather_point {
             p.hash_state(h);
+        }
+        // Only a stance other than aggressive uses these; games where every
+        // unit is aggressive keep the checksums they had.
+        if self.stance != 0 {
+            (u32::from(self.stance), u32::from(self.auto_target)).hash_state(h);
+            self.home.hash_state(h);
         }
         if !self.attacked.is_empty() {
             for &(t, c) in &self.attacked {

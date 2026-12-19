@@ -134,6 +134,14 @@ pub enum CommandPayload {
         /// How much arrives.
         amount: u32,
     },
+    /// The units take a stance: 0 aggressive, 1 defensive, 2 stand ground,
+    /// 3 no attack.
+    SetStance {
+        /// The units.
+        units: Vec<UnitId>,
+        /// The stance.
+        stance: u8,
+    },
     /// The buildings send the units they train to `at` when they are done.
     SetGatherPoint {
         /// The buildings.
@@ -168,6 +176,26 @@ pub enum CommandPayload {
         /// The emptied supplier.
         farm: UnitId,
     },
+}
+
+impl CommandPayload {
+    /// The units a command orders, if it orders units.
+    pub fn units(&self) -> Option<&[UnitId]> {
+        match self {
+            CommandPayload::Gather { units, .. }
+            | CommandPayload::Build { units, .. }
+            | CommandPayload::Attack { units, .. }
+            | CommandPayload::Move { units, .. }
+            | CommandPayload::Garrison { units, .. }
+            | CommandPayload::Convert { units, .. }
+            | CommandPayload::Heal { units, .. }
+            | CommandPayload::Repair { units, .. }
+            | CommandPayload::Trade { units, .. }
+            | CommandPayload::PickUp { units, .. }
+            | CommandPayload::Deposit { units, .. } => Some(units),
+            _ => None,
+        }
+    }
 }
 
 /// Why the simulation refused a malformed set of commands; nothing of it applies.

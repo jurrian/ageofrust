@@ -923,6 +923,8 @@ pub enum ActionKind {
     Reseed(UnitId),
     /// Let everything inside this building out.
     Unload(UnitId),
+    /// Give the selected units this stance (0 aggressive ... 3 no attack).
+    Stance(u8),
     /// Buy or sell a lot of this resource at the Market.
     Goods {
         buy: bool,
@@ -1089,6 +1091,10 @@ pub fn outcome(sim: &Sim, selected: &BTreeSet<UnitId>, kind: ActionKind) -> Outc
         }
         ActionKind::NextPage => Outcome::NextPage,
         ActionKind::Reseed(farm) => Outcome::Send(vec![CommandPayload::Reseed { farm }]),
+        ActionKind::Stance(stance) => {
+            let units: Vec<UnitId> = selected.iter().copied().collect();
+            Outcome::Send(vec![CommandPayload::SetStance { units, stance }])
+        }
         ActionKind::Goods {
             buy: true,
             resource,

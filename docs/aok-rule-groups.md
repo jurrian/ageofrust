@@ -21,7 +21,7 @@ The rule fields in `docs/aok-unread-fields.md` fall into groups. Each group is o
 | 9 | Technologies that research in full | Tech `full_tech_mode` | **done**: all 28 are civilisations' own technologies, and each is disabled for the other 12 civilisations (checked on the converted data, 0.26.3) |  |
 | 10 | Heroes and flying | Combat `hero_mode`, Unit `fly_mode` | not started (heroes are DE's, 2.0.0) | |
 | 11 | Gates: own units pass, others do not; open and closed forms (`transform_unit`) | Building `transform_unit`, class 39 units | **done** (0.27.0: the owner's units path through a finished gate; the open and closed forms are only visual) | `grid_of` in `crates/sim/src/sim.rs` |
-| 12 | Stances: aggressive, defensive, stand ground, no attack | the unit AI's stance byte (`+0x169`) | not started (every unit acts aggressive); the idle check `00418880` does not look for enemies with "no attack" (3) and otherwise runs the target pick of group 3 |  |
+| 12 | Stances: aggressive, defensive, stand ground, no attack | the unit AI's stance byte (`+0x169`) | **done** (0.31.0, read from `00418880`, `00418930`, `13207`: aggressive seeks and chases; defensive gives up a target it picked itself past 5 tiles from where it stood and walks back; stand ground past half a tile, so it does not chase; no attack does not look for enemies; a player's order is never limited) | `seek_enemy` and `fight` in `crates/sim/src/combat.rs` |
 
 Fields about sounds, graphics, the editor, hotkeys and language strings are not rule groups; they belong to the look (see the audit).
 

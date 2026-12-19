@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-20
+
+### Added
+
+- **Stances:** select soldiers and pick Aggressive, Defensive, Stand ground or No attack. Aggressive units seek and chase enemies; defensive ones chase a target they found themselves only up to 5 tiles from where they stood, then walk back; units standing ground do not chase at all; with No attack they do not look for enemies. Your own attack orders are always carried out. The rules are read from The Age of Kings' unit AI.
+
+### Changed
+
+- **Saves:** the save format is 14; a save holds each unit's stance. Older saves load as before.
+- **Multiplayer:** the protocol number is 51, so this version cannot play against older ones.
+
 ## [0.30.0] - 2026-12-20
 
 ### Changed

@@ -552,7 +552,26 @@ impl Sim {
 
     fn apply(&mut self, c: &Command) {
         let player = c.player;
+        // An order from the player ends a fight the unit picked itself.
+        if let Some(units) = c.payload.units() {
+            for &id in units {
+                if let Some(i) = self
+                    .index_of(id)
+                    .filter(|&i| self.units[i].owner == Some(player))
+                {
+                    self.units[i].auto_target = false;
+                    self.units[i].home = None;
+                }
+            }
+        }
         match &c.payload {
+            CommandPayload::SetStance { units, stance } => {
+                for &id in units {
+                    if let Some(i) = self.owned(player, id) {
+                        self.units[i].stance = (*stance).min(3);
+                    }
+                }
+            }
             CommandPayload::Resign => self.defeated[usize::from(player.0)] = true,
             CommandPayload::Move { units, target } => {
                 for &id in units {

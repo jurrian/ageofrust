@@ -125,6 +125,32 @@ impl Sim {
         let (attack, _) = self.attack_against(i, j);
         let (range, reload, swing) = (attack.range, ticks(attack.reload), ticks(attack.swing));
         let min_range = attack.min_range;
+        // A target it picked itself: a defensive unit gives up past 5 tiles
+        // from where it stood, a standing one past half a tile, and walks
+        // back (`00418930`); a standing unit does not chase at all.
+        if self.units[i].auto_target
+            && let Some(home) = self.units[i].home
+        {
+            let stance = self.units[i].stance;
+            let limit = match stance {
+                1 => Some(Fixed::from_int(5)),
+                2 => Some(Fixed::from_ratio(1, 2)),
+                _ => None,
+            };
+            let out_of_reach = self.gap(i, j) > range + contact();
+            let strayed = limit.is_some_and(|l| (self.units[i].pos - home).length() > l);
+            if strayed || (stance == 2 && out_of_reach) {
+                self.units[i].auto_target = false;
+                match find_path(&self.grid_of(i), self.units[i].pos, home) {
+                    Some(path) if !path.is_empty() => {
+                        self.units[i].path = path;
+                        self.units[i].task = Task::Move;
+                    }
+                    _ => self.idle(i),
+                }
+                return;
+            }
+        }
         if self.gap(i, j) <= range + contact() {
             self.units[i].path.clear();
             // Too close to shoot at: stand-in, see U-COMBAT-12 in `docs/de-unknowns.md`.
@@ -200,8 +226,17 @@ impl Sim {
         if wait > 1 && !(self.tick + u64::from(a.id.0)).is_multiple_of(wait) {
             return;
         }
+        // With "no attack" a unit does not look for enemies (`00418880`).
+        if self.units[i].stance == 3 {
+            return;
+        }
         if let Some(target) = self.nearest_enemy(i) {
-            self.units[i].task = Task::Attack { target };
+            let unit = &mut self.units[i];
+            if !unit.auto_target || unit.home.is_none() {
+                unit.home = Some(unit.pos);
+            }
+            unit.auto_target = true;
+            unit.task = Task::Attack { target };
         }
     }
 

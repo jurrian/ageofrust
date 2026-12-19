@@ -682,6 +682,27 @@ pub fn action_buttons(
             });
         }
     }
+    // Selected fighting units take a stance.
+    if selected.iter().filter_map(|&id| sim.unit(id)).any(|u| {
+        u.owner == Some(player)
+            && sim.type_of(u).attack.is_some()
+            && sim.type_of(u).footprint.is_none()
+            && sim.type_of(u).gatherer.is_none()
+    }) {
+        for (stance, name) in ["Aggressive", "Defensive", "Stand ground", "No attack"]
+            .into_iter()
+            .enumerate()
+        {
+            buttons.push(ActionButton {
+                kind: ActionKind::Stance(stance as u8),
+                name: format!("{name} stance"),
+                key: String::new(),
+                cost: String::new(),
+                affordable: true,
+                unlocked: true,
+            });
+        }
+    }
     // A selected Market buys and sells, and sends tribute.
     if selected
         .iter()

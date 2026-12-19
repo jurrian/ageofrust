@@ -101,6 +101,14 @@ pub struct UnitSave {
     /// The hits it took in the last minute: tick and attacker category.
     #[serde(default)]
     pub attacked: Vec<(u64, i8)>,
+    /// Its stance (0 aggressive ... 3 no attack), whether it fights a target
+    /// it picked itself, and where it stood then (raw fixed-point).
+    #[serde(default)]
+    pub stance: u8,
+    #[serde(default)]
+    pub auto_target: bool,
+    #[serde(default)]
+    pub home: Option<[i64; 2]>,
     /// Units inside it; saves from before garrisons have none.
     #[serde(default)]
     pub garrisoned: Vec<UnitSave>,
