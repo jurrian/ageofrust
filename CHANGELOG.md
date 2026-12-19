@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-19
+
+### Added
+
+- **Control groups and jumps, with DE's keys:** Ctrl+1 to 9 (and 0) make a group of the selected units, 1 to 0 select it, Shift+number adds to it, Ctrl+Shift+number selects it and centres the camera. Ctrl plus a building's letter (Ctrl+B Barracks, Ctrl+M Market and so on) moves the camera to the next building of that kind. `,` goes through the idle military units, Shift+`,` selects them all, Ctrl+`,` selects all military, and Shift+`.` selects all idle villagers.
+
+### Changed
+
+- **Converted data:** the data format is now 12. The game converts it again by itself at the next start.
+
 ## [0.14.0] - 2026-12-19
 
 ### Added

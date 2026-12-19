@@ -18,6 +18,8 @@ const SCHEME: &str = "definitive";
 #[derive(Deserialize)]
 struct File {
     #[serde(default)]
+    shared_hotkey_group_list: Vec<Group>,
+    #[serde(default)]
     hotkey_group_list: Vec<Group>,
 }
 
@@ -63,36 +65,11 @@ pub fn parse(
 ) -> Result<Hotkeys, String> {
     let file: File = serde_json::from_str(json).map_err(|e| format!("hotkeys.json: {e}"))?;
     let mut out = Hotkeys::default();
+    for group in file.shared_hotkey_group_list {
+        out.shared.extend(read_keys(group.hotkey_list, targets));
+    }
     for group in file.hotkey_group_list {
-        let keys: Vec<Hotkey> = group
-            .hotkey_list
-            .into_iter()
-            .filter_map(|e| {
-                // The default key of the scheme; a second, alternate key is left out.
-                let d = e
-                    .defaults_list
-                    .into_iter()
-                    .find(|d| d.name == SCHEME && !d.alternate)?;
-                let mut names: Vec<String> = e
-                    .string_index_list
-                    .iter()
-                    .filter_map(|id| targets.get(id))
-                    .flatten()
-                    .cloned()
-                    .collect();
-                names.sort();
-                names.dedup();
-                Some(Hotkey {
-                    action: e.data_name,
-                    key: d.key,
-                    context: e.context,
-                    targets: names,
-                    shift: d.shift,
-                    ctrl: d.control,
-                    alt: d.alt,
-                })
-            })
-            .collect();
+        let keys = read_keys(group.hotkey_list, targets);
         if group.data_name == "UNIT_COMMAND_HOTKEYS" {
             out.commands = keys;
         } else if let Some(panel) = group
@@ -105,6 +82,37 @@ pub fn parse(
         }
     }
     Ok(out)
+}
+
+/// The entries that have a default key in the scheme.
+fn read_keys(list: Vec<Entry>, targets: &BTreeMap<u32, Vec<String>>) -> Vec<Hotkey> {
+    list.into_iter()
+        .filter_map(|e| {
+            // The default key of the scheme; a second, alternate key is left out.
+            let d = e
+                .defaults_list
+                .into_iter()
+                .find(|d| d.name == SCHEME && !d.alternate)?;
+            let mut names: Vec<String> = e
+                .string_index_list
+                .iter()
+                .filter_map(|id| targets.get(id))
+                .flatten()
+                .cloned()
+                .collect();
+            names.sort();
+            names.dedup();
+            Some(Hotkey {
+                action: e.data_name,
+                key: d.key,
+                context: e.context,
+                targets: names,
+                shift: d.shift,
+                ctrl: d.control,
+                alt: d.alt,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -193,5 +201,25 @@ mod tests {
     fn broken_json_is_an_error_that_names_the_file() {
         let error = parse("{", &targets(), &panels()).unwrap_err();
         assert!(error.contains("hotkeys.json"), "{error}");
+    }
+
+    #[test]
+    fn the_games_own_keys_are_read_from_the_shared_groups() {
+        let json = r#"{"shared_hotkey_group_list": [
+          {"data_name": "GROUP_COMMAND_HOTKEYS", "hotkey_list": [
+            {"data_name": "CREATE_GROUP1", "defaults_list": [
+              {"name": "definitive", "key": "1", "control": true}]},
+            {"data_name": "SELECT_GROUP1", "defaults_list": [
+              {"name": "definitive", "key": "1"}]},
+            {"data_name": "UNSELECT", "defaults_list": []}]}],
+          "hotkey_group_list": []}"#;
+        let keys = super::parse(json, &BTreeMap::new(), &BTreeSet::new()).unwrap();
+        let create = keys.shared("CREATE_GROUP1").unwrap();
+        assert_eq!(
+            (create.key.as_str(), create.ctrl, create.shift),
+            ("1", true, false)
+        );
+        assert!(!keys.shared("SELECT_GROUP1").unwrap().ctrl);
+        assert!(keys.shared("UNSELECT").is_none(), "no key, no entry");
     }
 }

@@ -1460,6 +1460,7 @@ mod tests {
             ..Hotkey::default()
         };
         Hotkeys {
+            shared: Vec::new(),
             groups: [
                 (
                     "villager".to_string(),

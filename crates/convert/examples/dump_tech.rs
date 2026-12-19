@@ -35,7 +35,11 @@ fn main() {
                     t.head.civilization_id,
                     t.head.required_techs,
                     t.head.required_tech_count,
-                    t.head.research_costs.iter().map(|c| c.amount).collect::<Vec<_>>(),
+                    t.head
+                        .research_costs
+                        .iter()
+                        .map(|c| c.amount)
+                        .collect::<Vec<_>>(),
                     t.location.research_location_id
                 );
             }

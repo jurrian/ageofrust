@@ -19,7 +19,12 @@ fn main() {
             }
             let n = shown.entry(e.type_id).or_default();
             *n += 1;
-            if *n <= std::env::var("LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(12) {
+            if *n
+                <= std::env::var("LIMIT")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(12)
+            {
                 println!(
                     "type {:3} a {:5} b {:5} c {:5} d {:10} bundle {i} {}",
                     e.type_id, e.attr_a, e.attr_b, e.attr_c, e.attr_d, b.name

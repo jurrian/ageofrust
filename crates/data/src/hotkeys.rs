@@ -34,6 +34,10 @@ pub struct Hotkeys {
     pub groups: BTreeMap<String, Vec<Hotkey>>,
     /// The commands every unit has: stop, garrison, unload and others.
     pub commands: Vec<Hotkey>,
+    /// The keys of the whole game, not of a unit: control groups, jumping to
+    /// buildings, selecting idle units, the game menus.
+    #[serde(default)]
+    pub shared: Vec<Hotkey>,
 }
 
 impl Hotkeys {
@@ -48,6 +52,11 @@ impl Hotkeys {
     /// The hotkey of a command such as `STOP`.
     pub fn command(&self, action: &str) -> Option<&Hotkey> {
         self.commands.iter().find(|h| h.action == action)
+    }
+
+    /// The game-wide hotkey of an action such as `CREATE_GROUP1`.
+    pub fn shared(&self, action: &str) -> Option<&Hotkey> {
+        self.shared.iter().find(|h| h.action == action)
     }
 
     /// The hotkey of a panel action such as `BUILD_ECONOMIC`, which opens a
@@ -73,6 +82,7 @@ mod tests {
 
     fn table() -> Hotkeys {
         Hotkeys {
+            shared: Vec::new(),
             groups: [
                 (
                     "villager".to_string(),

@@ -9,6 +9,7 @@ mod de_hud;
 mod enemies;
 mod fog;
 mod fps;
+mod groups;
 mod hud;
 mod input;
 mod menu;
@@ -91,6 +92,7 @@ fn main() -> AppExit {
     .insert_resource(ClearColor(Color::srgb(0.05, 0.05, 0.08)))
     .insert_resource(ScreenshotPath(options.screenshot.clone()))
     .init_resource::<Stopped>()
+    .init_resource::<groups::ControlGroups>()
     .init_resource::<PointerOverUi>()
     .insert_resource(Launch {
         mode: options.mode.clone().unwrap_or(Mode::Offline),
@@ -211,6 +213,7 @@ fn add_game_systems(app: &mut App) {
             (
                 input::camera,
                 input::hotkeys,
+                groups::keys,
                 input::select,
                 input::place,
                 input::order,
@@ -400,6 +403,7 @@ fn start_game(
         action_page: 0,
         build_menu: None,
         focus: None,
+        focus_after: None,
         feedback: None,
         menu_open: false,
         script,
@@ -610,6 +614,8 @@ pub struct Game {
     pub build_menu: Option<input::BuildMenu>,
     /// A unit the camera should move to, once.
     pub focus: Option<UnitId>,
+    /// The building the camera last jumped to with a `GOTO_` key.
+    pub focus_after: Option<UnitId>,
     /// The latest refusal of a local order, and the real time it is still shown.
     pub(crate) feedback: Option<(String, Duration)>,
     /// Whether the in-game menu is open.

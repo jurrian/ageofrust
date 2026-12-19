@@ -695,7 +695,8 @@ pub fn key_code(name: &str) -> Option<(KeyCode, Modifiers)> {
         "VK_TAB" | "TAB" => KeyCode::Tab,
         "VK_RETURN" | "ENTER" => KeyCode::Enter,
         "VK_HOME" | "HOME" => KeyCode::Home,
-        "VK_PERIOD" | "." => KeyCode::Period,
+        "VK_PERIOD" | "VK_OEM_PERIOD" | "." => KeyCode::Period,
+        "VK_OEM_COMMA" | "," => KeyCode::Comma,
         _ => return None,
     };
     Some((code, modifiers))
