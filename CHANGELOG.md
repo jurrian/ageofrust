@@ -7,6 +7,13 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-19
+
+### Changed
+
+- **The right-click follows The Age of Kings' own rules:** what a unit does to what you click comes from the unit's list of tasks in the original data, in the order the original game tries them. Villagers fight enemies they are sent to, militia do not attack trees, and each unit takes the task that the original game gives it for that target.
+- **Converted data:** the data format is 33, so the data is converted again on the first start.
+
 ## [0.27.0] - 2026-12-19
 
 ### Added

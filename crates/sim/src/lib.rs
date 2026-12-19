@@ -26,6 +26,7 @@ pub mod research;
 pub mod save;
 pub mod shots;
 pub mod sim;
+mod tasks;
 pub mod timer;
 pub mod train;
 pub mod unit;

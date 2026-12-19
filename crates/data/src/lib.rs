@@ -215,6 +215,17 @@ pub struct UnitType {
     /// (sheep).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_convert: bool,
+    /// The data's unit class, which tasks name to say what they act on; -1 if unknown.
+    #[serde(default = "no_class", skip_serializing_if = "is_no_class")]
+    pub class: i16,
+    /// The data's combat level: units that can be fought have one (trees and
+    /// mines do not). A task with the combat flag only picks such targets.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub combat_level: u8,
+    /// What the unit does to a target it is sent to, in the data's order
+    /// (AoK's task list; see `Sim::task_for`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tasks: Vec<TaskRule>,
     /// Whether this is a gate: the owner's units walk through it, others do not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub gate: bool,
@@ -236,6 +247,45 @@ pub struct UnitType {
     /// How it trades between buildings; `None` for units that do not trade.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trader: Option<Trader>,
+}
+
+/// One of a unit's tasks: what it does (the data's task kind) to which targets.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct TaskRule {
+    /// The data's task kind: 5 gather, 7 attack, 101 build, 104 convert ...
+    pub kind: u16,
+    /// The unit class it acts on, or -1.
+    #[serde(default = "no_class")]
+    pub class: i16,
+    /// The unit type it acts on, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    /// The task the unit picks first for a target it acts on (`is_default`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub default: bool,
+    /// Whose targets: 0 any, 1 own, 2 enemy, 3 gaia, 4 own, ally or gaia,
+    /// 5 enemy or gaia, 6 anyone else's.
+    #[serde(default)]
+    pub diplomacy: u8,
+    /// Whether the target must still hold resources.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub carry_check: bool,
+    /// Whether this is a fighting task (`combat_level_flag`): it acts on any
+    /// target that can be fought, whatever its type or class.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub combat: bool,
+}
+
+fn is_zero_u8(v: &u8) -> bool {
+    *v == 0
+}
+
+fn no_class() -> i16 {
+    -1
+}
+
+fn is_no_class(c: &i16) -> bool {
+    *c == -1
 }
 
 /// One step of carrying a relic: the unit type involved, by name.
@@ -1299,6 +1349,24 @@ impl GameData {
             if let Some(f) = u.gatherer.as_ref().and_then(|g| g.farm_rate) {
                 (0x30E2u16, f).hash_state(&mut h);
             }
+            if u.class != -1 || !u.tasks.is_empty() {
+                (0x7A5Cu16, u.class as u16).hash_state(&mut h);
+                u16::from(u.combat_level).hash_state(&mut h);
+                for t in &u.tasks {
+                    (t.kind, t.class as u16).hash_state(&mut h);
+                    t.unit
+                        .as_deref()
+                        .unwrap_or("")
+                        .as_bytes()
+                        .to_vec()
+                        .hash_state(&mut h);
+                    (
+                        u16::from(t.default) | u16::from(t.combat) << 1,
+                        u16::from(t.diplomacy) << 1 | u16::from(t.carry_check),
+                    )
+                        .hash_state(&mut h);
+                }
+            }
             if u.gate {
                 0x6A7Eu16.hash_state(&mut h);
             }
@@ -1486,7 +1554,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 32;
+pub const DATA_FORMAT: u32 = 33;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

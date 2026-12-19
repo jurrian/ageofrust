@@ -199,6 +199,59 @@ pub fn apply(
         t.shore = name.starts_with("DOCK");
         t.naval = naval(dat, unit);
     }
+    // Each unit's tasks, as the data lists them (AoK only: the right-click
+    // follows them, see `Sim::task_for`). A unit with a task swap group also
+    // has the tasks of the other units of its class and group, which it turns
+    // into for the work (the villager's lumberjack, miner, builder...).
+    let names: BTreeMap<usize, String> = index
+        .iter()
+        .map(|(&id, &at)| (id, types[at].name.clone()))
+        .collect();
+    let rules = |id: usize| -> Vec<oar_data::TaskRule> {
+        dat.unit_tasks
+            .get(id)
+            .and_then(|t| t.as_ref())
+            .into_iter()
+            .flatten()
+            .filter(|t| t.kind >= 0)
+            .map(|t| oar_data::TaskRule {
+                kind: u16::try_from(t.kind).unwrap_or(0),
+                class: t.class_id,
+                unit: usize::try_from(t.unit_id)
+                    .ok()
+                    .and_then(|u| names.get(&u).cloned()),
+                default: t.is_default != 0,
+                diplomacy: u8::try_from(t.owner_type.max(0)).unwrap_or(0),
+                carry_check: t.carry_check != 0,
+                combat: t.combat_level_flag != 0,
+            })
+            .collect()
+    };
+    let group_of = |id: usize| {
+        source(dat, id).and_then(|u| {
+            let g = u.action.as_ref()?.tail.task_group;
+            (g > 0).then_some((u.object.head.unit_class, g))
+        })
+    };
+    let all: Vec<usize> = (0..dat.civs.get(1).map_or(0, |c| c.units.len())).collect();
+    for &id in ids {
+        let Some(&at) = index.get(&id) else { continue };
+        let mut tasks = rules(id);
+        if let Some(group) = group_of(id) {
+            for other in all
+                .iter()
+                .copied()
+                .filter(|&o| o != id && group_of(o) == Some(group))
+            {
+                for rule in rules(other) {
+                    if !tasks.contains(&rule) {
+                        tasks.push(rule);
+                    }
+                }
+            }
+        }
+        types[at].tasks = tasks;
+    }
     // Monks that lift relics and the relic carriers that deposit them.
     let name_of = |types: &[UnitType], id: usize| index.get(&id).map(|&at| types[at].name.clone());
     for &id in ids {

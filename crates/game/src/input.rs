@@ -277,6 +277,15 @@ pub fn order(
             building,
         });
         walk = rest;
+    } else if let Some(clicked) = pick_any(&game.sim, &game.fog, game.player, pos).filter(|_| {
+        // With AoK's data every unit lists its tasks: the right-click follows them.
+        game.selected.iter().all(|&id| {
+            game.sim
+                .unit(id)
+                .is_some_and(|u| !game.sim.type_of(u).tasks.is_empty())
+        })
+    }) {
+        walk = order_by_tasks(&mut game, clicked, walk);
     } else if let Some(animal) = pick_animal(&game.sim, &game.fog, game.player, target) {
         // Hunters hunt it; other fighters attack it; the rest walk.
         let hunters;
@@ -485,6 +494,83 @@ pub fn pick_enemy(sim: &Sim, fog: &Fog, player: PlayerId, at: Phys2) -> Option<U
             }
         })
         .map(|u| u.id)
+}
+
+/// Sends each of `units` to do to `clicked` what the first of its tasks that
+/// accepts it says (`Sim::task_for`); returns those with no task for it, which
+/// walk there. Repairing a damaged building of one's own is not a listed task.
+fn order_by_tasks(game: &mut Game, clicked: UnitId, units: Vec<UnitId>) -> Vec<UnitId> {
+    let mut groups: std::collections::BTreeMap<u16, Vec<UnitId>> = Default::default();
+    let mut rest = Vec::new();
+    let damaged_own = game.sim.unit(clicked).is_some_and(|b| {
+        let t = game.sim.type_of(b);
+        b.owner == Some(game.player) && t.footprint.is_some() && (!b.is_complete() || b.hp < t.hp)
+    });
+    for id in units {
+        let kind = game.sim.task_for(id, clicked).map(|r| r.kind);
+        let builder = game
+            .sim
+            .unit(id)
+            .is_some_and(|u| !game.sim.type_of(u).build_ids.is_empty());
+        let healer = game
+            .sim
+            .unit(id)
+            .is_some_and(|u| game.sim.type_of(u).healer.is_some());
+        let wounded = game
+            .sim
+            .unit(clicked)
+            .is_some_and(|w| w.owner == Some(game.player))
+            && game.sim.may_heal(clicked);
+        match kind {
+            Some(k) => groups.entry(k).or_default().push(id),
+            None if damaged_own && builder => groups.entry(106).or_default().push(id),
+            // Healing, like garrisoning and repair, is no pick of the task list.
+            None if wounded && healer && id != clicked => groups.entry(105).or_default().push(id),
+            None => rest.push(id),
+        }
+    }
+    for (kind, units) in groups {
+        let payload = match kind {
+            5 | 110 | 21 | 121 => CommandPayload::Gather {
+                units,
+                target: clicked,
+            },
+            7 | 8 | 9 | 125 => CommandPayload::Attack {
+                units,
+                target: clicked,
+            },
+            101 | 106 => CommandPayload::Repair {
+                units,
+                target: clicked,
+            },
+            104 => CommandPayload::Convert {
+                units,
+                target: clicked,
+            },
+            105 => CommandPayload::Heal {
+                units,
+                target: clicked,
+            },
+            111 => CommandPayload::Trade {
+                units,
+                market: clicked,
+            },
+            132 => CommandPayload::PickUp {
+                units,
+                relic: clicked,
+            },
+            136 => CommandPayload::Deposit {
+                units,
+                building: clicked,
+            },
+            _ => {
+                rest.extend(units);
+                continue;
+            }
+        };
+        game.pending.push(payload);
+    }
+    rest
 }
 
 /// The relic the player sees under `at`, if a selected monk can lift it.
