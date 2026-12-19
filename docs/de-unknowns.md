@@ -96,7 +96,10 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** measure in DE; the scenario victory conditions in the executable.
 
 ### U-COMBAT-11 Projectiles and accuracy
-- **Ours:** hits are instant, and the arrow is drawn for show only. The `projectiles` branch is building projectiles; its open questions get entries here when it merges.
+- **Ours:** an attack whose unit has a projectile does not hurt at once: the arrow leaves after the attack's launch delay, flies at the projectile's speed, and hurts only if it lands within the target's radius (inside the footprint for a building) (`crates/sim/src/shots.rs`). One roll against the accuracy decides whether it is aimed true; a miss lands at a uniform spot inside a disc of the dispersion's radius around the target. The aim point is the target's place when the arrow leaves (no leading). A shot is dropped if its shooter or target is gone before it leaves; an arrow in flight still hurts after its shooter died. The arc is not used: arrows fly straight. Attacks without a projectile (melee, and the sandbox's archers) hit at once.
+- **Known:** the `.dat` gives accuracy, dispersion, the frame at which the projectile leaves (read as seconds into the attack: the launch delay), the projectile unit's speed and arc (`crates/convert/src/map/units.rs`).
+- **Unknown:** whether a miss is a uniform disc or another shape; whether accuracy is rolled per arrow or also depends on range, elevation or target size; the hit test (radius or something else); whether DE's arrows can hit other units on the way (stray hits) or friends; whether the target is led; the meaning of the projectile's arc; the minimum range; what happens to an arrow whose shooter is killed before it leaves; what blast width and blast levels do to a landed arrow.
+- **Find it:** the executable (the projectile code, task type 7 Attack); measure in DE (shoot at a standing, a walking and a distant target and count).
 
 ## Economy
 

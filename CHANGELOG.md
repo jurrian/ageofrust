@@ -7,6 +7,18 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-19
+
+### Added
+
+- **Arrows that fly:** archers and other ranged units that have a projectile in DE's data now shoot arrows. The arrow leaves after the attack's launch delay, flies at the projectile's speed and hurts only if it lands on the target, so a unit that walks away across the flight dodges it, and a shot can miss by the unit's accuracy and dispersion. An arrow in the air still hurts after its archer died. The game draws these arrows instead of a picture that only looked like one.
+
+### Changed
+
+- **Saves:** the save format is now 4: it holds the arrows in the air. Older saves still load.
+- **Multiplayer:** the protocol number is 10, so this version cannot play against older ones.
+- **Converted data:** the data format is now 10. The game converts it again by itself at the next start.
+
 ## [0.12.3] - 2026-12-18
 
 ### Fixed

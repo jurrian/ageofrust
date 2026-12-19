@@ -4,7 +4,7 @@
 //! target is still where the arrow lands. Accuracy decides whether the arrow
 //! is aimed true; otherwise it lands up to the dispersion away.
 //!
-//! Stand-ins, not measured on DE (see `docs/TODO.md`): how far and where a
+//! Stand-ins, not measured on DE (see U-COMBAT-11 in `docs/de-unknowns.md`): how far and where a
 //! missed arrow lands (a uniform spot inside a disc of the dispersion's
 //! radius), what counts as a hit (the aim point within the target's radius,
 //! or inside a building's footprint), and that a shot is cancelled if its
