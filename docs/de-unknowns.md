@@ -140,6 +140,7 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Ours:** the builders of a farm farm it. The builders of a building that takes a resource (Mill, Lumber Camp, Mining Camp, Town Centre) go to the nearest site of that resource within the gatherers' search range (`after_building`, `crates/sim/src/build.rs`; `U-ECO-4` for the range); for a Mining Camp, gold first, then stone. With none in reach they go idle. Other buildings leave them idle. A right-click on an own foundation sends villagers to build it (the repair command, which also accepts foundations).
 - **Known:** AoK does this: builders of a farm farm it and the builders of a drop-off building start gathering near it.
 - **Unknown:** AoK's exact search (range, which resource a Mining Camp prefers, what a Mill's builders pick between berries and farms).
+- **Tracked:** group 1 in `docs/aok-rule-groups.md`; what is already read of the executable is there.
 - **Find it:** the code in AoK's executable that runs when a building's construction completes and gives the builders a new task.
 
 ### U-ECO-3 Fractions of a load

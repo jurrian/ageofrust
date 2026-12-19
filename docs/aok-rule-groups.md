@@ -1,0 +1,32 @@
+# AoK rule groups: what is built from AoK's own code or data
+
+The rule fields in `docs/aok-unread-fields.md` fall into groups. Each group is one mechanic (or a family of them) that AoK's data switches on and that our converter does not carry yet. This page tracks them. Statuses:
+
+- **not started:** nothing in the game.
+- **stand-in:** the game does something near it; the entry in `docs/de-unknowns.md` says what, and the code names it (`U-…`).
+- **done:** built from AoK's data and the algorithm read in its executable.
+
+Update a row in the same change that moves it. Re-run the audit (`aok_unread_fields`) when the converter changes, so the fields in the second column keep matching the list.
+
+| # | Group | Fields (see the audit) | Status | Where |
+|---|---|---|---|---|
+| 1 | Task search: a unit with nothing to do looks for new work among its tasks | Task `auto_search_targets`, `search_wait_time`, `work_range`, `pick_for_construction`; Bird `search_radius` | **stand-in** (builders only: they gather near a finished drop-off building) | `U-ECO-2`, `after_building` in `crates/sim/src/build.rs` |
+| 2 | Default task: what a right-click does | Task `is_default`, `enable_targeting`, `target_diplomacy`, `carry_check`, `resource_multiplier` | **not started** (the click is a hand-written `pick_*` chain in `crates/game/src/input.rs`) | to do: generate it from the tasks |
+| 3 | Combat level and interaction: who may attack what | Unit `combat_level`, `interaction_mode`, Task `combat_level_flag` | not started | |
+| 4 | Blast and area damage | Unit `blast_defense_level`, Combat `blast_attack_level`, `blast_width` | not started | `docs/aok-rules.md` (attacker and target state multipliers) |
+| 5 | Projectiles: smart shots, piercing, volleys | Projectile `smart_mode`, `vanish_mode`, `hit_mode`, Combat `total_projectiles`, `max_total_projectiles`, `secondary_projectile_unit` | not started (Ballistics is a stand-in, `U-…` 0.22.3) | |
+| 6 | Terrain and foundations | Unit `convert_terrain`, `can_be_built_on`; Building `foundation_terrain_id`, `disappears_when_built`, `stack_unit_id`, `transform_unit` | not started | |
+| 7 | Recycling and what a death leaves | Unit `recyclable`, `create_doppelganger_on_death` | not started | |
+| 8 | Gathering by itself | Unit `enable_auto_gather`, `resource_gather_group` | not started (part of group 1) | |
+| 9 | Technologies that research in full | Tech `full_tech_mode` | not started | |
+| 10 | Heroes and flying | Combat `hero_mode`, Unit `fly_mode` | not started (heroes are DE's, 2.0.0) | |
+
+Fields about sounds, graphics, the editor, hotkeys and language strings are not rule groups; they belong to the look (see the audit).
+
+## Group 1: what is known about the task search
+
+Read from `EMPIRES2.EXE` (Ghidra project in `~/oar-re/aok/`) and from the data.
+
+- **Data:** 398 of the 942 tasks have `auto_search_targets = 1`, nearly always with `search_wait_time = 3` seconds. They are the gather, hunt, fish, build and repair tasks. The villager's build task has `pick_for_construction = 1`, `work_range = 0.1`. `search_radius` is 4 to 9 tiles per unit.
+- **The click:** `FUN_0046dce0` (`0046dce0`) is the right-click: for each selected unit it calls the unit's virtual method at slot `0xa4` with the clicked target to get an action id, then switches on it (3, 5, 12, 101, 105, 106, 110, 111, 132, 136 start a work command, 7, 9, 104, 125 other commands). So the click is a lookup in the unit's tasks, as the data says.
+- **Not read yet:** what a unit does by itself when its work ends (the search every `search_wait_time` seconds, within `search_radius`, for a target one of its tasks accepts), and what `pick_for_construction` changes. The method behind slot `0xa4` and the idle search are the next functions to read; until then `U-ECO-2` stays a stand-in.
