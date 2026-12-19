@@ -221,7 +221,7 @@ fn add_game_systems(app: &mut App) {
             update_fog,
             draw_fog,
             sync_views,
-            (arrows::shoot, arrows::fly).chain(),
+            arrows::draw,
             draw_units,
             animate_sprites,
             animate_corpses,

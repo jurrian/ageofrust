@@ -145,6 +145,11 @@ impl Fog {
         }
     }
 
+    /// Whether the point is on a tile the player sees now.
+    pub fn sees(&self, at: oar_core::Phys2) -> bool {
+        self.all || self.tile(at.tile()) == TileFog::Visible
+    }
+
     /// Whether `player` sees `unit`: own units always, buildings and
     /// resources once seen, anything else only on visible tiles.
     pub fn shows(&self, sim: &Sim, player: PlayerId, unit: &Unit) -> bool {

@@ -187,25 +187,6 @@ impl Sim {
         nearest.map(|(_, id)| id)
     }
 
-    /// Whether `attacker` shoots at `target` rather than strikes it, for the
-    /// arrow the game draws; false if either is gone.
-    pub fn shoots(&self, attacker: UnitId, target: UnitId) -> bool {
-        match (self.index_of(attacker), self.index_of(target)) {
-            (Some(i), Some(j)) => {
-                let t = self.type_of(&self.units[i]);
-                let hunting = self.type_of(&self.units[j]).animal.is_some()
-                    && t.gatherer.as_ref().is_some_and(|g| g.hunt.is_some());
-                t.gatherer
-                    .as_ref()
-                    .and_then(|g| g.hunt.as_ref())
-                    .filter(|_| hunting)
-                    .or(t.attack.as_ref())
-                    .is_some_and(|a| a.ranged)
-            }
-            _ => false,
-        }
-    }
-
     /// The attack unit `i` uses against unit `j`, and whether it is the
     /// hunter's: a hunter's against an animal.
     fn attack_against(&self, i: usize, j: usize) -> (&Attack, bool) {
