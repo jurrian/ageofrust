@@ -72,6 +72,16 @@ impl Sim {
                 *v = u32::try_from((i64::from(*v) + i64::from(d)).max(0)).unwrap_or(0);
             }
         }
+        // The civilisation's research cost multiplier (slot 85): the Chinese
+        // pay less. Stand-in for the ages, see U-SLOT-1 in `docs/de-unknowns.md`.
+        let factor = self.slot(player, 85);
+        if factor > Fixed::ZERO && factor != Fixed::ONE {
+            for v in &mut cost {
+                let scaled = Fixed::from_int(i32::try_from(*v).unwrap_or(i32::MAX)) * factor
+                    + Fixed::from_ratio(1, 2);
+                *v = u32::try_from(scaled.raw() >> Fixed::FRAC_BITS).unwrap_or(0);
+            }
+        }
         cost
     }
 

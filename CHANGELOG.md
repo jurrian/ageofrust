@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.25.6] - 2026-12-19
+
+### Fixed
+
+- **Cheaper technologies for some civilisations:** the civilisations whose technologies cost 10, 15 or 20 percent less now pay less.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 33, so this version cannot play against older ones.
+- **Converted data:** the data format is 29, so the data is converted again on the first start.
+
 ## [0.25.5] - 2026-12-19
 
 ### Fixed
