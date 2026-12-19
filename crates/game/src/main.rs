@@ -1274,6 +1274,7 @@ fn animate_sprites(
             | Task::Heal { target }
             | Task::Repair { target }
             | Task::Trade { target } => Some(target),
+            Task::PickUp { relic: target } | Task::Deposit { building: target } => Some(target),
             Task::Garrison { building } => Some(building),
             Task::Idle | Task::Move => None,
         };

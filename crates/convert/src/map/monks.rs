@@ -139,9 +139,71 @@ pub fn apply(
         t.converter = converter_of(unit);
         t.healer = healer_of(unit);
         t.market = id == 84;
+        t.relic = id == super::units::RELIC;
+        // The Fish Trap holds the food of the civilisations' slot 88, not a farm's.
+        if id == 199
+            && let (Some(s), Some(&food)) = (
+                t.supply.as_mut(),
+                dat.civs.get(1).and_then(|c| c.resources.get(88)),
+            )
+            && food > 0.0
+        {
+            s.amount = food as u32;
+        }
+        // Livestock with the auto-convert task (107) joins whoever comes near.
+        t.auto_convert = unit.object.head.unit_class == 58
+            && dat
+                .unit_tasks
+                .get(id)
+                .and_then(|t| t.as_ref())
+                .is_some_and(|tasks| tasks.iter().any(|k| k.kind == 107));
+        // Siege weapons with the unpack task (125) must unpack before they shoot.
+        // Stand-in time, see U-SIEGE-1 in `docs/de-unknowns.md`.
+        if dat
+            .unit_tasks
+            .get(id)
+            .and_then(|t| t.as_ref())
+            .is_some_and(|tasks| tasks.iter().any(|k| k.kind == 125))
+            && let Some(a) = &mut t.attack
+        {
+            a.unpack = Fixed::from_int(3);
+        }
         let name = unit.object.tail.name.as_str();
         t.shore = name.starts_with("DOCK");
         t.naval = naval(dat, unit);
+    }
+    // Monks that lift relics and the relic carriers that deposit them.
+    let name_of = |types: &[UnitType], id: usize| index.get(&id).map(|&at| types[at].name.clone());
+    for &id in ids {
+        let Some(&at) = index.get(&id) else { continue };
+        let tasks: Vec<_> = dat
+            .unit_tasks
+            .get(id)
+            .and_then(|t| t.as_ref())
+            .into_iter()
+            .flatten()
+            .collect();
+        if let Some(t) = tasks.iter().find(|t| t.kind == 132)
+            && let (Some(target), Some(becomes)) = (
+                usize::try_from(t.unit_id)
+                    .ok()
+                    .and_then(|r| name_of(types, r)),
+                name_of(types, super::units::RELIC_MONK),
+            )
+        {
+            types[at].lifts = Some(oar_data::RelicHandling { target, becomes });
+        }
+        if let Some(t) = tasks.iter().find(|t| t.kind == 136)
+            && id == super::units::RELIC_MONK
+            && let (Some(target), Some(becomes)) = (
+                usize::try_from(t.unit_id)
+                    .ok()
+                    .and_then(|r| name_of(types, r)),
+                name_of(types, 125),
+            )
+        {
+            types[at].deposits = Some(oar_data::RelicHandling { target, becomes });
+        }
     }
     // Trade carts and cogs: the work value of their trade task names what
     // they trade between.

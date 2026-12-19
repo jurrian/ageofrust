@@ -113,6 +113,11 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 
 ## Economy
 
+### U-COMBAT-16 The garrison multipliers of a shooting building
+- **Known:** the attack of a building or similar unit is multiplied by 1.1 or 1.2 when certain units are garrisoned in it (`00531400`, counters at `+0x1f0` and `+0x1f4`, set by units of class 42 joining and by the owner's flags), and a target of one kind takes 0.909 or 0.833 of that.
+- **Ours:** none: no multiplier.
+- **Find it:** which class and flag the counters follow; the executable at `00530360` and `00531400`.
+
 ### U-COMBAT-14 Minimum range
 - **Known:** the data holds a minimum range (mangonels, trebuchets); Murder Holes adds -1 to it (attribute 20, named `cMinimumRange` in DE's `Constants.xs`).
 - **Ours:** a unit inside its minimum range does not shoot and does not back off.
@@ -215,6 +220,27 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Ours:** on the first free tile in up to 3 rings around the building (`free_tile_around`).
 - **Unknown:** DE's side of the building, its order, and the gather point.
 - **Find it:** measure in DE.
+
+### U-ECO-7 Sheep joining
+- **Known:** a wild sheep looks at the tiles within 3 around it and joins the nearest player with a unit there that is no building and of no excluded class (AoK's `0053d0e0`).
+- **Ours:** it looks every half second, and any unit that is no building counts.
+- **Unknown:** the classes that do not count (11, 14, 30, 39, 49, 52, 54, 58 and others in the code).
+- **Find it:** the class list in `0053d0e0`.
+
+## Relics
+
+### U-RELIC-1 Gold from relics
+- **Known:** relics carried to a Monastery are kept in it (tasks 132 and 136); the player's slot 7 counts them; no gold rate is in the data or was found in the executable.
+- **Ours:** each relic in a finished Monastery brings 1 gold every 2 seconds (0.5 a second, the figure that is known of the game from play, not from its files).
+- **Find it:** the executable's per-second resource update; whether the rate is a player slot.
+
+## Siege
+
+### U-SIEGE-1 Unpacking
+- **Known:** trebuchets, mangonels and similar siege have the unpack task (125). The executable's unpack action counts a progress up to a value of the unit's data (`+0x17e`, not mapped to a field of the `.dat`), by the owner's rate times the unit's work rate.
+- **Ours:** these units wait 3 seconds after they stop before they can shoot; packing up when they start moving is instant.
+- **Unknown:** the real unpack and pack times.
+- **Find it:** map the unit's data layout in the executable (what is at `+0x17e`), or read the animation lengths.
 
 ## Trade
 

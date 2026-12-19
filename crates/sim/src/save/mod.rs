@@ -25,6 +25,7 @@ mod v4;
 mod v5;
 mod v6;
 mod v7;
+mod v8;
 
 use std::fmt;
 
@@ -35,7 +36,7 @@ pub use compat::{Compat, check};
 pub use schema::*;
 
 /// The save file format written by this game.
-pub const SAVE_FORMAT: u32 = 8;
+pub const SAVE_FORMAT: u32 = 9;
 /// The game version, written into every save.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -152,11 +153,14 @@ pub fn peek(text: &str) -> Result<Header, SaveError> {
 /// Reads a save, dispatching on its format number.
 pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
     let format = peek(text)?.format;
+    let parse_err = |e: ron::error::SpannedError| SaveError::Parse(e.to_string());
+    // Each old format is read as itself, then migrated one format at a time.
     if format == SAVE_FORMAT {
-        ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))
+        ron::from_str(text).map_err(parse_err)
     } else if format == 1 {
-        let old: v1::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
+        let old: v1::SaveFile = ron::from_str(text).map_err(parse_err)?;
         Ok(old
+            .migrate()
             .migrate()
             .migrate()
             .migrate()
@@ -165,8 +169,9 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
             .migrate()
             .migrate())
     } else if format == 2 {
-        let old: v2::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
+        let old: v2::SaveFile = ron::from_str(text).map_err(parse_err)?;
         Ok(old
+            .migrate()
             .migrate()
             .migrate()
             .migrate()
@@ -174,19 +179,28 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
             .migrate()
             .migrate())
     } else if format == 3 {
-        let old: v3::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
-        Ok(old.migrate().migrate().migrate().migrate().migrate())
+        let old: v3::SaveFile = ron::from_str(text).map_err(parse_err)?;
+        Ok(old
+            .migrate()
+            .migrate()
+            .migrate()
+            .migrate()
+            .migrate()
+            .migrate())
     } else if format == 4 {
-        let old: v4::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
-        Ok(old.migrate().migrate().migrate().migrate())
+        let old: v4::SaveFile = ron::from_str(text).map_err(parse_err)?;
+        Ok(old.migrate().migrate().migrate().migrate().migrate())
     } else if format == 5 {
-        let old: v5::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
-        Ok(old.migrate().migrate().migrate())
+        let old: v5::SaveFile = ron::from_str(text).map_err(parse_err)?;
+        Ok(old.migrate().migrate().migrate().migrate())
     } else if format == 6 {
-        let old: v6::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
-        Ok(old.migrate().migrate())
+        let old: v6::SaveFile = ron::from_str(text).map_err(parse_err)?;
+        Ok(old.migrate().migrate().migrate())
     } else if format == 7 {
-        let old: v7::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
+        let old: v7::SaveFile = ron::from_str(text).map_err(parse_err)?;
+        Ok(old.migrate().migrate())
+    } else if format == 8 {
+        let old: v8::SaveFile = ron::from_str(text).map_err(parse_err)?;
         Ok(old.migrate())
     } else if format > SAVE_FORMAT {
         Err(SaveError::TooNew { format })

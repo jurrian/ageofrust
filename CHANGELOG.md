@@ -7,7 +7,7 @@ them under a new version heading.
 
 ## [Unreleased]
 
-## [0.24.1] - 2026-12-19
+## [0.25.4] - 2026-12-19
 
 ### Fixed
 
@@ -16,7 +16,73 @@ them under a new version heading.
 
 ### Changed
 
+- **Multiplayer:** the protocol number is 31, so this version cannot play against older ones.
+
+## [0.25.3] - 2026-12-19
+
+### Fixed
+
+- **Fish Traps hold their own food:** a Fish Trap holds 700 food, as in the original game, and no longer a farm's amount.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 30, so this version cannot play against older ones.
+- **Converted data:** the data format is 27, so the data is converted again on the first start.
+
+## [0.25.2] - 2026-12-19
+
+### Fixed
+
+- **Animations last as long as the rules say:** a swing, a shot or a step is drawn over the time The Age of Kings gives it, so a hit lands when the picture says it does.
+
+### Changed
+
+- **Converted data:** the data format is 26, so the data is converted again on the first start (the sprites are cut again too).
+
+## [0.25.1] - 2026-12-19
+
+### Added
+
+- **Sheep join you:** a wild sheep joins the first player whose unit comes within three tiles of it, as in the original game.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 29, so this version cannot play against older ones.
+- **Converted data:** the data format is 25, so the data is converted again on the first start.
+
+## [0.25.0] - 2026-12-19
+
+### Added
+
+- **Relics:** relics lie on the map. Right-click one with a monk selected and the monk picks it up; right-click your Monastery with that monk and the relic stays there. Each relic in a Monastery brings gold. If the monk is killed the relic drops.
+
+### Changed
+
+- **Saves:** the save format is 9. Older saves load as before.
+- **Multiplayer:** the protocol number is 28, so this version cannot play against older ones.
+- **Converted data:** the data format is 24, so the data is converted again on the first start.
+
+## [0.24.2] - 2026-12-19
+
+### Added
+
+- **Siege unpacks:** trebuchets and other siege weapons that unpack need a few seconds after they stop before they can shoot. The time is a placeholder until it is read from the original game.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 27, so this version cannot play against older ones.
+- **Converted data:** the data format is 23, so the data is converted again on the first start.
+
+## [0.24.1] - 2026-12-19
+
+### Added
+
+- **Fishing:** fish and whales swim in the water as sources of food, and fishing ships catch them (15 at a time) and bring the food to a Dock.
+
+### Changed
+
 - **Multiplayer:** the protocol number is 26, so this version cannot play against older ones.
+- **Converted data:** the data format is 22, so the data is converted again on the first start.
 
 ## [0.24.0] - 2026-12-19
 

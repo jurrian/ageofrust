@@ -204,6 +204,19 @@ pub struct UnitType {
     /// Whether the player's resources can be bought and sold here (the Market).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub market: bool,
+    /// Whether a wild unit of this type joins the first player that comes near
+    /// (sheep).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_convert: bool,
+    /// Whether this is a relic: it can be carried to a Monastery.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub relic: bool,
+    /// What a monk that can pick up relics turns into when it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lifts: Option<RelicHandling>,
+    /// Where a monk carrying a relic leaves it, and what it turns back into.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deposits: Option<RelicHandling>,
     /// Whether the unit sails: it moves on the terrain with a `sea` cost, not on land.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub naval: bool,
@@ -213,6 +226,16 @@ pub struct UnitType {
     /// How it trades between buildings; `None` for units that do not trade.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trader: Option<Trader>,
+}
+
+/// One step of carrying a relic: the unit type involved, by name.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct RelicHandling {
+    /// For picking up: the relic type to pick up. For depositing: the
+    /// building type that takes it.
+    pub target: String,
+    /// The unit type the monk becomes.
+    pub becomes: String,
 }
 
 /// A trade cart or cog: it shuttles between two buildings of its kind and
@@ -420,6 +443,9 @@ pub struct Attack {
     /// Whether the shot is aimed ahead of a moving target (Ballistics).
     #[serde(default)]
     pub smart: bool,
+    /// Seconds a siege weapon needs to unpack after it stops before it can shoot.
+    #[serde(default)]
+    pub unpack: Fixed,
 }
 
 /// What a shot flies like.
@@ -448,9 +474,10 @@ impl Attack {
             p.arc.hash_state(h);
         }
         // Only where set, so that data without them hashes as before.
-        if self.min_range != Fixed::ZERO || self.smart {
+        if self.min_range != Fixed::ZERO || self.smart || self.unpack != Fixed::ZERO {
             self.min_range.hash_state(h);
             self.smart.hash_state(h);
+            self.unpack.hash_state(h);
         }
     }
 
@@ -1223,6 +1250,16 @@ impl GameData {
             if u.work_rate != Fixed::ONE {
                 (0x30E0u16, u.work_rate).hash_state(&mut h);
             }
+            if u.auto_convert {
+                0xA070u16.hash_state(&mut h);
+            }
+            if u.relic || u.lifts.is_some() || u.deposits.is_some() {
+                (0x4E11u16, u.relic).hash_state(&mut h);
+                for r in [&u.lifts, &u.deposits].into_iter().flatten() {
+                    r.target.as_bytes().to_vec().hash_state(&mut h);
+                    r.becomes.as_bytes().to_vec().hash_state(&mut h);
+                }
+            }
             if u.naval || u.shore {
                 (0x5A11u16, u8::from(u.naval) | (u8::from(u.shore) << 1)).hash_state(&mut h);
             }
@@ -1395,7 +1432,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 21;
+pub const DATA_FORMAT: u32 = 27;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

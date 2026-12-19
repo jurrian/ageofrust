@@ -34,12 +34,12 @@ A unit's data lists the tasks it can do. These are the kinds AoK's units use (th
 | 104 | convert | 6 | yes (0.22.0, see "Monks" below) |
 | 105 | heal | 5 | yes (0.22.0, see "Monks") |
 | 106 | repair | 2 | buildings yes (0.22.1, see below); ships and siege no |
-| 107 | get auto-converted (livestock, relics) | 2 | **no** |
+| 107 | get auto-converted (livestock, relics) | 2 | livestock yes (0.25.1, `U-ECO-7`) |
 | 111 | trade | 6 | yes (0.23.0, see "Trade") |
 | 131 | trade off the map | 4 | **no** (the carts have it; unread) |
 | 120 | wonder victory | 1 | **no** |
-| 125 | unpack and attack (trebuchets, siege) | 5 | **no**: siege does not unpack |
-| 132, 135, 136 | pick up, take, drop a unit (relics) | 3, 4, 11 | **no** |
+| 125 | unpack and attack (trebuchets, siege) | 5 | yes (0.24.2), the time is a stand-in (`U-SIEGE-1`) |
+| 132, 135, 136 | pick up, take, drop a unit (relics) | 3, 4, 11 | 132 and 136 yes (0.25.0, gold rate a stand-in, `U-RELIC-1`); 135 (kidnap, for scouts and light cavalry) **no** |
 | 12 | unload a ship | 3 | yes (0.24.0): transports carry units; fishing, fish and ship combat on water are **not** checked yet |
 | 21, 121 | make (farms) | 2 | partly (farms, no reseed) |
 | 122 | loot | 6 | **no** |
@@ -50,6 +50,10 @@ So the answer to "is everything important covered" is **no**. The economy, the f
 ## Trade
 
 Read from the executable: the trade action (`0054b2b0`), the buy and sell commands (`0058d400`, `0058d3c0`, routines `005a4c50`, `005a4b70`), the price step (`005ce560`) and tribute (`0058bf30`). A lot is 100. Buying costs `100 × price × (1 + fee)` gold, at least 25, selling pays `100 × price × (1 − fee)`, fee being slot 78 (30 %); each purchase raises the price by 0.03, each sale lowers it, and it returns to its base when they balance. Tribute adds slot 46's fee on top. A trip pays `2 × (d / W + 0.3) × rate × d`. The open points are `U-TRADE-1` to `U-TRADE-4`.
+
+## Damage
+
+Read from the executable (`004356f0`, the damage of an attack on a unit; `00533ff0` applies it). A hit is, for each attack class listed, `(attack − armour) × m`, where armour is the target's value for that class or its default armour; only classes with a positive result count; the results are added and, if there was any attack and the sum is below 1, it is 1. Hit points are fractions (a float), so nothing is rounded. Our rule is the same, and rounds only where a multiplier makes a fraction (there is none yet). `m` is 1 times an elevation factor (1.25 from higher ground, 0.75 from lower; our maps have no height) and a factor from what is garrisoned in a shooting building (`U-COMBAT-16`).
 
 ## Repair
 
@@ -88,7 +92,7 @@ The classes AoK's units have (`cargo run -p oar-convert --example aok_classes --
 
 | Class | Units | Mechanic | Our game |
 |---|---|---|---|
-| 18 | monks | convert, heal, pick up relics | convert and heal yes (0.22.0); relics **no** |
+| 18 | monks | convert, heal, pick up relics | yes (0.22.0, 0.25.0) |
 | 43 | monks carrying a relic | the relic walks to a monastery (task 136) | **no** |
 | 19, 2 | trade cart, trade cog | trade (tasks 111, 131) | **no** |
 | 20 | transport ship | carries units (task 12) | **no** |

@@ -55,7 +55,7 @@ The game looks units up by name in one place outside tests: the generated start 
 
 ### Graphics: timing against the picture
 
-The rules read animation timing from graphics: an attack's swing is the frames times the frame time, and the launch frame is `frame_delay` times it (`convert_attack`). AoK's and DE's graphics of the same id differ: only 2,621 of 5,017 have the same frame and angle count, and the Archer's attack frame is 5 in AoK and 15 in DE. Done: the rules read AoK's graphics (the adapter keeps AoK's frames and frame times) and the sprite sheets cut and shown are DE's (the exporter reads DE's graphic table by unit id). Still open: the picture and the rules disagree on length, so a swing may look shorter or longer than the time the rules give it. The game should play DE's frames over the duration AoK gives; that is not done.
+The rules read animation timing from graphics: an attack's swing is the frames times the frame time, and the launch frame is `frame_delay` times it (`convert_attack`). AoK's and DE's graphics of the same id differ: only 2,621 of 5,017 have the same frame and angle count, and the Archer's attack frame is 5 in AoK and 15 in DE. Done: the rules read AoK's graphics (the adapter keeps AoK's frames and frame times) and the sprite sheets cut and shown are DE's (the exporter reads DE's graphic table by unit id). Done in 0.25.2: the sprite manifest's frame time of each graphic is set so that DE's frames play over the length AoK's graphic of the same id has (`sprites::retime`). Not done: the frame at which a hit or shot lands follows the rules' launch frame, not the art's.
 
 ### Graphics: no DE counterpart
 
@@ -89,7 +89,7 @@ Each of these changes what some technology or bonus does, so 1.0.0 is not comple
 
 ### Player resource slots
 
-AoK's civilisations have 189 resource slots, DE's 601. The converter reads DE's slot numbers (farm food amount, tribute fee, market fee and so on, `RESOURCE_SLOTS`), which mean nothing in AoK. Still to do: switch the slot export off for the AoK ruleset (it now exports DE's slot numbers from AoK's list, which are the wrong values); AoK holds those numbers in other places (a farm's food is on the farm unit) or in code (`docs/de-unknowns.md`).
+AoK's civilisations have 189 resource slots, DE's 601. AoK numbers its slots as DE does for the ones the game has in common; checked in 0.25.3: 36 farm food, 46 tribute fee, 78 market fee, 84 starting villagers, 88 fish trap food and 182 convert chance read the same way. DE's other slots lie beyond 189 and are absent from AoK's list, so the export leaves them out by itself. Done: the Fish Trap holds slot 88's food (it held a farm's before). Not wired in the game: starting villagers come from the map scripts, not from slot 84.
 
 ### DE-only inputs
 
@@ -105,4 +105,4 @@ The random map scripts are DE's (`.rms`). AoK makes its maps from the random-map
 
 ### Saves
 
-A save names unit types, technologies and civilisations. Converting to AoK removes the names DE has and AoK lacks. Done: the ruleset is in the save (format 5; a save without one is `de`), each ruleset keeps its own data folder, and a save is refused under the other ruleset with a message that names `--ruleset`. So no DE save breaks, and none runs on the other game's numbers. Not done: loading a save picks its ruleset by itself; today you start the game with `--ruleset de` to load a DE save.
+A save names unit types, technologies and civilisations. Converting to AoK removes the names DE has and AoK lacks. Done: the ruleset is in the save (format 5; a save without one is `de`), each ruleset keeps its own data folder, and a save is refused under the other ruleset with a message that names `--ruleset`. So no DE save breaks, and none runs on the other game's numbers. Not done, and left so for 1.0.0: loading a save picks its ruleset by itself; today you start the game with `--ruleset de` to load a DE save.
