@@ -7,6 +7,14 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.29.5] - 2026-12-19
+
+### Changed
+
+- **Trebuchets pack up:** a trebuchet that has been shooting packs up for 11 seconds before it moves, as long as it takes to unpack, as in The Age of Kings.
+- **Saves:** the save format is 11; a save holds whether a siege weapon is unpacked. Older saves load as before.
+- **Multiplayer:** the protocol number is 46, so this version cannot play against older ones.
+
 ## [0.29.4] - 2026-12-19
 
 ### Added

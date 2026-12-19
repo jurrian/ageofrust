@@ -745,14 +745,25 @@ impl Sim {
     pub(crate) fn walk(&mut self, i: usize) {
         let ticks = Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
         let speed = self.type_of(&self.units[i]).speed;
-        // A siege weapon that moves is packed up: it needs its unpack time
-        // again once it stops (stand-in, see U-SIEGE-1 in `docs/de-unknowns.md`).
+        // A siege weapon that has unpacked packs up before it moves, and
+        // needs its unpack time again once it stops: the same time each way
+        // (AoK's pack and unpack actions, `00548490` and `0054c3d0`).
         let unpack = self
             .type_of(&self.units[i])
             .attack
             .as_ref()
             .map_or(0, |a| crate::combat::ticks(a.unpack));
         let unit = &mut self.units[i];
+        if unpack > 0 && unit.unpacked {
+            if unit.packing == 0 {
+                unit.packing = unpack;
+            }
+            unit.packing -= 1;
+            if unit.packing > 0 {
+                return;
+            }
+            unit.unpacked = false;
+        }
         unit.cooldown = unit.cooldown.max(unpack);
         if let (Some(&next), Some(speed)) = (unit.path.first(), speed) {
             let step = speed / ticks;

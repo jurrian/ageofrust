@@ -53,6 +53,10 @@ pub struct Unit {
     /// Where the units a building trains walk to when they are done (its
     /// gather point); `None` leaves them where they appear.
     pub(crate) gather_point: Option<Phys2>,
+    /// A siege weapon that has unpacked and shot: before it moves it packs
+    /// up for `packing` ticks more.
+    pub(crate) unpacked: bool,
+    pub(crate) packing: u32,
 }
 
 /// Something a building makes.
@@ -168,6 +172,8 @@ impl Unit {
             heal_progress: Fixed::ZERO,
             trade_home: None,
             gather_point: None,
+            unpacked: false,
+            packing: 0,
         }
     }
 
@@ -261,6 +267,9 @@ impl StateHash for Unit {
         }
         if let Some(p) = self.gather_point {
             p.hash_state(h);
+        }
+        if self.unpacked || self.packing > 0 {
+            (u32::from(self.unpacked), self.packing).hash_state(h);
         }
         if self.faith != Fixed::ZERO || self.heal_progress != Fixed::ZERO {
             self.faith.hash_state(h);

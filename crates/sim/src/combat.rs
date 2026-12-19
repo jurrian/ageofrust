@@ -258,6 +258,7 @@ impl Sim {
     fn hit(&mut self, i: usize, j: usize) {
         let (attack, hunting) = self.attack_against(i, j);
         let reload = ticks(attack.reload);
+        let attack_unpacks = attack.unpack > Fixed::ZERO;
         if attack.projectile.is_some() {
             let launch_at = self.tick + u64::from(ticks(attack.launch));
             let volley = self.volley_of(i, attack);
@@ -281,6 +282,9 @@ impl Sim {
             self.blast_around(i, at, blast, Some(target));
         }
         self.units[i].cooldown = reload;
+        if attack_unpacks {
+            self.units[i].unpacked = true;
+        }
     }
 
     /// How many projectiles unit `i` shoots with `attack`: its volley, and for

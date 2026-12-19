@@ -19,6 +19,7 @@ pub mod compat;
 pub mod schema;
 mod sim;
 mod v1;
+mod v10;
 mod v2;
 mod v3;
 mod v4;
@@ -37,7 +38,7 @@ pub use compat::{Compat, check};
 pub use schema::*;
 
 /// The save file format written by this game.
-pub const SAVE_FORMAT: u32 = 10;
+pub const SAVE_FORMAT: u32 = 11;
 /// The game version, written into every save.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -169,10 +170,12 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
             .migrate()
             .migrate()
             .migrate()
+            .migrate()
             .migrate())
     } else if format == 2 {
         let old: v2::SaveFile = ron::from_str(text).map_err(parse_err)?;
         Ok(old
+            .migrate()
             .migrate()
             .migrate()
             .migrate()
@@ -190,6 +193,7 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
             .migrate()
             .migrate()
             .migrate()
+            .migrate()
             .migrate())
     } else if format == 4 {
         let old: v4::SaveFile = ron::from_str(text).map_err(parse_err)?;
@@ -199,21 +203,31 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
             .migrate()
             .migrate()
             .migrate()
+            .migrate()
             .migrate())
     } else if format == 5 {
         let old: v5::SaveFile = ron::from_str(text).map_err(parse_err)?;
-        Ok(old.migrate().migrate().migrate().migrate().migrate())
+        Ok(old
+            .migrate()
+            .migrate()
+            .migrate()
+            .migrate()
+            .migrate()
+            .migrate())
     } else if format == 6 {
         let old: v6::SaveFile = ron::from_str(text).map_err(parse_err)?;
-        Ok(old.migrate().migrate().migrate().migrate())
+        Ok(old.migrate().migrate().migrate().migrate().migrate())
     } else if format == 7 {
         let old: v7::SaveFile = ron::from_str(text).map_err(parse_err)?;
-        Ok(old.migrate().migrate().migrate())
+        Ok(old.migrate().migrate().migrate().migrate())
     } else if format == 8 {
         let old: v8::SaveFile = ron::from_str(text).map_err(parse_err)?;
-        Ok(old.migrate().migrate())
+        Ok(old.migrate().migrate().migrate())
     } else if format == 9 {
         let old: v9::SaveFile = ron::from_str(text).map_err(parse_err)?;
+        Ok(old.migrate().migrate())
+    } else if format == 10 {
+        let old: v10::SaveFile = ron::from_str(text).map_err(parse_err)?;
         Ok(old.migrate())
     } else if format > SAVE_FORMAT {
         Err(SaveError::TooNew { format })
@@ -276,6 +290,8 @@ mod tests {
             heal_progress: 12_345,
             trade_home: Some(9),
             gather_point: Some([65_536, 131_072]),
+            unpacked: true,
+            packing: 3,
             garrisoned: Vec::new(),
         }
     }

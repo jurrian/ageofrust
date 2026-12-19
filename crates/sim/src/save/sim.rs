@@ -182,6 +182,8 @@ impl Sim {
             heal_progress: u.heal_progress.raw(),
             trade_home: u.trade_home.map(|h| h.0),
             gather_point: u.gather_point.map(raw2),
+            unpacked: u.unpacked,
+            packing: u.packing,
             garrisoned: u.garrisoned.iter().map(|g| self.unit_save(g)).collect(),
         }
     }
@@ -390,6 +392,8 @@ impl Sim {
                 heal_progress: Fixed::from_raw(u.heal_progress).clamp(Fixed::ZERO, Fixed::ONE),
                 trade_home: u.trade_home.filter(|&h| known(h)).map(UnitId),
                 gather_point: u.gather_point.filter(|&p| on_map(p)).map(from_raw2),
+                unpacked: u.unpacked,
+                packing: u.packing.min(10_000),
             })
         };
         let mut seen = std::collections::BTreeSet::new();

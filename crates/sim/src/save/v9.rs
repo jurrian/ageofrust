@@ -178,10 +178,10 @@ pub struct SaveFile {
 
 impl SaveFile {
     /// The same game as a current save: no building had a gather point.
-    pub fn migrate(self) -> super::SaveFile {
-        let mut file: super::SaveFile =
+    pub fn migrate(self) -> super::v10::SaveFile {
+        let mut file: super::v10::SaveFile =
             ron::from_str(&ron::to_string(&self).expect("saves serialize")).expect("a superset");
-        file.format = super::SAVE_FORMAT;
+        file.format = 10;
         file
     }
 }

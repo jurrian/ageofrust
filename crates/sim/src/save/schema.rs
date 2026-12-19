@@ -90,6 +90,11 @@ pub struct UnitSave {
     /// A building's gather point, raw fixed-point `[ne, se]`.
     #[serde(default)]
     pub gather_point: Option<[i64; 2]>,
+    /// A siege weapon that is unpacked, and the ticks it still packs.
+    #[serde(default)]
+    pub unpacked: bool,
+    #[serde(default)]
+    pub packing: u32,
     /// Units inside it; saves from before garrisons have none.
     #[serde(default)]
     pub garrisoned: Vec<UnitSave>,

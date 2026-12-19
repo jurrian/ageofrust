@@ -255,9 +255,9 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 
 ### U-SIEGE-1 Unpacking
 - **Known (0.28.3, from the executable):** the unpack action (`0054c3d0`) adds the game's time step times the unit's work rate until it reaches the unit's train time (the field at `+0x17e`, which the building code reads as construction time): the trebuchet unpacks in 50 / 4.5 = 11.1 game seconds. The packed trebuchet takes the attack of the unit it unpacks into (`transform_unit`, the trebuchet 42).
-- **Ours:** after it stops, a packed siege weapon waits its unpack time before its first shot.
-- **Unknown:** packing up before it moves (the same time by the same rule on the unpacked unit, probably); our trebuchet moves off at once.
-- **Find it:** the pack action (task 124) in the executable.
+- **Also known (0.29.5):** packing (`00548490`) is the same count up to the unpacked unit's train time, then the unit turns back into its packed form: 11.1 game seconds for the trebuchet too.
+- **Ours:** after it stops, a siege weapon waits its unpack time before its first shot; once it has shot, it packs for the same time before it moves.
+- **Unknown:** whether a siege weapon that stopped but never shot is unpacked (ours moves off at once then).
 
 ## Trade
 
