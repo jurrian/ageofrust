@@ -249,6 +249,38 @@ The open questions about random maps (areas, elevation, cliffs, connections and 
 
 ---
 
+## What to get from the executable, in order
+
+The order weighs how much of the game a rule touches against how likely the executable is to answer it sooner than a measurement in DE. The `Q` number is the question's file in the night run's results (below).
+
+1. **U-TIME-1 game speed** (Q01). Every rate in the game depends on it. There is no 4-byte float 1.7 anywhere in the executable's data, so the lead is either a double, a value computed at run time, or wrong.
+2. **U-ECO-1 builders** (Q02). Every building's construction: how several builders add up, and what slot 195 does.
+3. **U-ECO-3 gather accumulation** (Q03). Every resource gathered: slot 64 and what happens to the fraction of a load.
+4. **U-COMBAT-1, U-COMBAT-4 damage** (Q05). Every fight: whether hit points keep fractions, where the minimum of 1 applies, and how bonus damage resistance works. U-COMBAT-2 and U-COMBAT-3 are in the same function.
+5. **U-DATA-1 and U-ECO-4, the task switch** (Q13). The code that dispatches on the task kind leads to every task's rules, kind 109, and the meaning of the search fields.
+6. **U-MONK-1 conversion** (Q04). The formula and slots 176 to 182 and 77.
+7. **U-MONK-2 healing** (Q09). Rate and range: task 105, slots 89 and 90.
+8. **U-COMBAT-7 choosing targets.** Stances, `attack_priority` and the search radius (no Q yet: find it from the task switch).
+9. **U-ECO-8 market and U-ECO-9 tribute** (Q06, Q07). How the 0.3 fees apply and how prices move.
+10. **U-ECO-10 relics, U-ECO-11 repair, U-ECO-12 trade** (Q08, Q10, Q11).
+11. **U-ECO-13 resource slots of unknown meaning** (Q12).
+12. **U-COMBAT-8 splash, rear and flank, charge** (Q05).
+13. **U-ECO-7 livestock** (Q14) and **U-ECO-6 grazing and fleeing** (Q15).
+14. **U-MOVE-1 to U-MOVE-3 movement** (Q18). Collision and formations are large systems and slow to read statically; measure in DE first.
+
+The rest (U-PROD, U-GARR, U-VIS, U-COMBAT-6, U-COMBAT-9, U-COMBAT-10, U-ECO-2, U-ECO-5) is quicker to measure in DE than to find in the executable. Q16 (production) and Q17 (defeat) are searched anyway.
+
+## The night run
+
+`~/oar-re/night/night.sh` runs unattended (as the user service `oar-ghidra-night`, which keeps the machine from sleeping) and needs no language model:
+
+1. Decompiles all 140,664 functions into `~/oar-re/night/decomp/` (5 processes; resumable).
+2. `scripts/finder.py` ranks candidate functions for each question in `~/oar-re/night/results/`: `MORNING.md` (the summary), `Qnn-*.md` (each candidate with its C), `getters.md` (the resource-slot getter, found by the constants passed to it, and the functions that use each slot) and `floats.tsv` (the float constants each function uses, resolved from the data section).
+3. Retries the functions that timed out, with 10 minutes each.
+4. Runs a longer analysis (4 hours) on a copy of the project, decompiles the functions it adds, and ranks again.
+
+Progress is in `~/oar-re/night/night.log`. `scripts/show.py ADDR` prints one function. The results are candidates, not answers: each is read and checked before an entry is settled.
+
 ## Working in the executable
 
 - **Project:** Ghidra 12.2 (needs Java 25) with the project `~/oar-re-proj`. Analysis was run with the constant reference and switch analysers turned off; it stopped at its time limit, so the cross-references are incomplete.
