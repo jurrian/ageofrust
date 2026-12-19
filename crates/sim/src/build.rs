@@ -141,11 +141,53 @@ impl Sim {
         if let (Some(owner), unit_type) = (self.units[j].owner, self.units[j].unit_type) {
             self.building_finished(owner, unit_type);
         }
-        for unit in &mut self.units {
-            if unit.task == (Task::Build { site }) {
-                unit.task = Task::Idle;
-                unit.path.clear();
+        let builders: Vec<usize> = (0..self.units.len())
+            .filter(|&b| self.units[b].task == (Task::Build { site }))
+            .collect();
+        for b in builders {
+            self.after_building(b, j);
+        }
+    }
+
+    /// What builder `b` does when building `j` is finished: it works the
+    /// building, or the nearest resource its dropsite takes, or idles. Stand-in,
+    /// see U-ECO-2 in `docs/de-unknowns.md`.
+    fn after_building(&mut self, b: usize, j: usize) {
+        self.units[b].path.clear();
+        self.units[b].task = Task::Idle;
+        let site = self.units[j].id;
+        if self.units[j].supply_left.is_some_and(|n| n > 0) {
+            // A farm: the builders farm it.
+            self.start_gather(b, site);
+            return;
+        }
+        for kind in self.type_of(&self.units[j]).dropsite.clone() {
+            self.retarget(b, kind);
+            if matches!(self.units[b].task, Task::Gather { .. }) {
+                return;
             }
+        }
+    }
+
+    /// Sends unit `i` to help construct the unfinished `site` of its owner's,
+    /// as a second builder does.
+    pub(crate) fn order_help_build(&mut self, player: PlayerId, units: &[UnitId], site: UnitId) {
+        let ok = self.index_of(site).is_some_and(|j| {
+            self.units[j].owner == Some(player) && self.units[j].construction.is_some()
+        });
+        if !ok {
+            self.reject(player, Rejection::CannotBuildThere);
+            return;
+        }
+        for &id in units {
+            let Some(i) = self.owned(player, id) else {
+                continue;
+            };
+            if self.type_of(&self.units[i]).build_ids.is_empty() {
+                self.reject(player, Rejection::CannotBuild(id));
+                continue;
+            }
+            self.start_build(i, site);
         }
     }
 }
@@ -166,6 +208,7 @@ mod tests {
     const TREE: UnitTypeId = UnitTypeId(3);
     const TOWN_CENTER: UnitTypeId = UnitTypeId(7);
     const HOUSE: UnitTypeId = UnitTypeId(8);
+    const LUMBER_CAMP: UnitTypeId = UnitTypeId(14);
     const P0: PlayerId = PlayerId(0);
     const WATER: TerrainId = TerrainId(4);
 
@@ -184,6 +227,30 @@ mod tests {
     /// 16×16 grass with water at (12, 3). Unit 0: villager at (3, 3);
     /// 1: villager at (3, 4); 2: tree at (10, 10); 3: militia at (1, 1).
     fn sim_with(resources: [u32; 4], units: Vec<StartUnit>) -> Sim {
+        sim_with_data(data(), resources, units)
+    }
+
+    /// The sandbox data plus a lumber camp (unit 14) that villagers build.
+    fn camp_data() -> std::sync::Arc<oar_data::GameData> {
+        let ron = include_str!("../../../assets/sandbox.ron")
+            .replacen(
+                "\"archery_range\", \"blacksmith\"],",
+                "\"archery_range\", \"blacksmith\", \"lumber_camp\"],",
+                1,
+            )
+            .replacen(
+                "requires: [\"feudal_age\"],\n        ),\n    ],",
+                "requires: [\"feudal_age\"],\n        ),\n        (name: \"lumber_camp\", hp: 600, radius: 1.0, footprint: 2, dropsite: [Wood], cost: (wood: 100), create_time: 35,\n            armor: [(class: \"melee\", amount: 0)], line_of_sight: 2),\n    ],",
+                1,
+            );
+        std::sync::Arc::new(oar_data::GameData::from_ron(&ron).unwrap())
+    }
+
+    fn sim_with_data(
+        data: std::sync::Arc<oar_data::GameData>,
+        resources: [u32; 4],
+        units: Vec<StartUnit>,
+    ) -> Sim {
         let mut map = Map::new(16, 16, TerrainId(0));
         map.set(Tile::new(12, 3), WATER);
         let setup = GameSetup {
@@ -194,7 +261,7 @@ mod tests {
             map,
             units,
         };
-        Sim::new(data(), &setup).unwrap()
+        Sim::new(data, &setup).unwrap()
     }
 
     fn units() -> Vec<StartUnit> {
@@ -270,6 +337,52 @@ mod tests {
         for v in [0, 1] {
             assert_eq!(sim.unit(UnitId(v)).unwrap().task(), Task::Idle);
         }
+    }
+
+    /// Repair command on `site` by `units`: the way a right-click on a foundation goes.
+    fn help(sim: &Sim, units: &[u32], site: u32) -> Vec<Command> {
+        vec![Command {
+            tick: sim.tick(),
+            player: P0,
+            payload: CommandPayload::Repair {
+                units: units.iter().map(|&u| UnitId(u)).collect(),
+                target: UnitId(site),
+            },
+        }]
+    }
+
+    #[test]
+    fn a_second_villager_helps_build_a_foundation() {
+        let mut sim = sim();
+        sim.step(&build(&sim, &[0], HOUSE, 4, 3)).unwrap();
+        sim.step(&help(&sim, &[1], 4)).unwrap();
+        assert_eq!(
+            sim.unit(UnitId(1)).unwrap().task(),
+            Task::Build { site: UnitId(4) }
+        );
+        let ticks = ticks_to_complete(&mut sim, UnitId(4), 600);
+        assert!(ticks.abs_diff(250) <= 5, "{ticks}");
+    }
+
+    #[test]
+    fn builders_of_a_lumber_camp_cut_wood_nearby() {
+        let mut sim = sim_with_data(camp_data(), [500; 4], units());
+        sim.step(&build(&sim, &[0, 1], LUMBER_CAMP, 7, 9)).unwrap();
+        ticks_to_complete(&mut sim, UnitId(4), 2000);
+        for v in [0, 1] {
+            assert_eq!(
+                sim.unit(UnitId(v)).unwrap().task(),
+                Task::Gather { site: UnitId(2) }
+            );
+        }
+    }
+
+    #[test]
+    fn builders_of_a_lumber_camp_idle_without_trees_in_reach() {
+        let mut sim = sim_with_data(camp_data(), [500; 4], vec![unit(Some(P0), VILLAGER, 3, 3)]);
+        sim.step(&build(&sim, &[0], LUMBER_CAMP, 4, 3)).unwrap();
+        ticks_to_complete(&mut sim, UnitId(1), 2000);
+        assert_eq!(sim.unit(UnitId(0)).unwrap().task(), Task::Idle);
     }
 
     #[test]

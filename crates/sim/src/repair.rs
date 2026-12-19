@@ -22,6 +22,12 @@ impl Sim {
 
     /// Applies a repair command.
     pub(crate) fn order_repair(&mut self, player: PlayerId, units: &[UnitId], target: UnitId) {
+        // An unfinished building of the player's is helped to be built instead.
+        if self.index_of(target).is_some_and(|j| {
+            self.units[j].owner == Some(player) && self.units[j].construction.is_some()
+        }) {
+            return self.order_help_build(player, units, target);
+        }
         if !self
             .index_of(target)
             .is_some_and(|j| self.can_be_repaired(player, j))

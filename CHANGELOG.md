@@ -7,7 +7,7 @@ them under a new version heading.
 
 ## [Unreleased]
 
-## [0.25.4] - 2026-12-19
+## [0.25.5] - 2026-12-19
 
 ### Fixed
 
@@ -16,8 +16,19 @@ them under a new version heading.
 
 ### Changed
 
-- **Multiplayer:** the protocol number is 31, so this version cannot play against older ones.
+- **Multiplayer:** the protocol number is 32, so this version cannot play against older ones.
 - **Converted data:** the data format is 28, so the data is converted again on the first start.
+
+## [0.25.4] - 2026-12-19
+
+### Fixed
+
+- **Helping to build:** right-click a building under construction with villagers and they join in building it.
+- **After building:** the villagers who finish a farm start farming it, and those who finish a Mill, Lumber Camp or Mining Camp start gathering nearby, as in The Age of Kings.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 31, so this version cannot play against older ones.
 
 ## [0.25.3] - 2026-12-19
 
