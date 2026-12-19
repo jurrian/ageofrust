@@ -122,8 +122,27 @@ impl Sim {
         self.units[i].progress = Fixed::ZERO;
         let point = self.units[i].gather_point;
         let new = self.spawn(Some(owner), unit_type, tile.center());
-        // To the building's gather point, as AoK sends a new unit (`00546cc0`).
-        if let Some(point) = point
+        // To the building's gather point, as AoK sends a new unit (`00546cc0`):
+        // into an own building there that holds it, else to the point.
+        let house = point.and_then(|p| {
+            let tile = p.tile();
+            self.units.iter().find(|b| {
+                b.owner == Some(owner)
+                    && b.is_complete()
+                    && self.type_of(b).footprint.is_some_and(|size| {
+                        crate::grid::footprint_tiles(b.pos.tile(), size).any(|t| t == tile)
+                    })
+                    && self
+                        .type_of(b)
+                        .garrison
+                        .as_ref()
+                        .is_some_and(|g| g.takes(unit_type))
+            })
+        });
+        if let Some(house) = house.map(|b| b.id) {
+            let new_id = self.units[new].id;
+            self.order_garrison(owner, &[new_id], house);
+        } else if let Some(point) = point
             && let Some(path) =
                 crate::pathfinding::find_path(&self.grid_of(new), tile.center(), point)
             && !path.is_empty()

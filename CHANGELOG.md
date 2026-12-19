@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.29.4] - 2026-12-19
+
+### Added
+
+- **Gather point on a building:** set a building's gather point on one of your buildings that holds the new units (a tower, a Town Centre, a ship), and they go inside when they are done.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 45, so this version cannot play against older ones.
+
 ## [0.29.3] - 2026-12-19
 
 ### Added
