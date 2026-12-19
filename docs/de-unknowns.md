@@ -131,7 +131,7 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 ### U-COMBAT-19 Arrows that miss, bolts that pass through, flank attacks
 - **Known:** the projectile units' `hit_mode` is 1 for tower and castle arrows and `vanish_mode` 1 for scorpion bolts; the genie tools read them as "hits any unit" and "passes through".
 - **Ours:** a missed arrow with `hit_mode` 1 hurts another player's unit it lands on; a bolt with `vanish_mode` 1 hurts every other player's unit its line crosses.
-- **Unknown:** the executable's own use of both (not found yet); whether own units are hurt; a branch of the projectile hit (`00533ff0`, the byte at `+0x1b0`) that uses the angle between attacker and target, likely an attack from the side or behind (the creatable's rear and flank modifiers), with factors 0.66 and 4.
+- **Unknown:** the executable's own use of both (not found yet); whether own units are hurt; (a branch of the target's hit, `00533ff0`, reads the creatable's `special_ability` at `+0x1b0`: 1 takes 0.66 of a hit from the front and shows the special graphic, 2 strikes a melee attacker back four times as hard; no unit in AoK's data has either, nor rear or flank modifiers, so neither happens in The Age of Kings).
 - **Find it:** the projectile's update and `00533ff0`.
 
 ### U-COMBAT-14 Minimum range
