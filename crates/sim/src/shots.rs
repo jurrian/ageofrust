@@ -207,6 +207,16 @@ impl Sim {
         };
         let blast = (attack.blast, attack.blast_level);
         let shooter = self.index_of(shot.shooter);
+        let (hits_any, pierces) = attack
+            .projectile
+            .map_or((false, false), |p| (p.hits_any, p.pierces));
+        let attack = attack.clone();
+        // A bolt that passes through hurts every other player's unit on its
+        // line (`vanish_mode` 1; stand-in, see U-COMBAT-19).
+        if pierces {
+            self.pierce(shot, from, aim, &attack);
+            return;
+        }
         let Some(j) = self.index_of(shot.target).filter(|&j| self.units[j].hp > 0) else {
             // The target is gone; the shot still lands where it was aimed.
             if let Some(s) = shooter {
@@ -228,16 +238,79 @@ impl Sim {
             None => (aim - target.pos).length() <= t.radius,
         };
         if !hit {
+            // An arrow that misses hurts a unit where it lands (`hit_mode` 1;
+            // stand-in, see U-COMBAT-19).
+            if hits_any && let Some(k) = self.unit_at(aim, shot.owner) {
+                let damage =
+                    crate::combat::damage(self.data(), &attack, self.type_of(&self.units[k]));
+                self.strike(k, damage, shot.shooter, from);
+            }
             if let Some(s) = shooter {
                 self.blast_around(s, aim, blast, None);
             }
             return;
         }
-        let damage = crate::combat::damage(self.data(), attack, t);
+        let damage = crate::combat::damage(self.data(), &attack, t);
         let target_id = target.id;
         self.strike(j, damage, shot.shooter, from);
         if let Some(s) = shooter {
             self.blast_around(s, aim, blast, Some(target_id));
+        }
+    }
+}
+
+impl Sim {
+    /// Another player's living unit (to `owner`) under the point `at`, the
+    /// lowest ID first.
+    fn unit_at(&self, at: Phys2, owner: Option<PlayerId>) -> Option<usize> {
+        self.units.iter().position(|u| {
+            u.hp > 0 && u.owner.is_some() && u.owner != owner && {
+                let t = self.type_of(u);
+                match t.footprint {
+                    Some(size) => {
+                        let a = u.pos.tile();
+                        let size = i32::from(size);
+                        at.ne >= Fixed::from_int(a.ne)
+                            && at.ne < Fixed::from_int(a.ne + size)
+                            && at.se >= Fixed::from_int(a.se)
+                            && at.se < Fixed::from_int(a.se + size)
+                    }
+                    None => (at - u.pos).length() <= t.radius,
+                }
+            }
+        })
+    }
+
+    /// A bolt from `from` to `aim` hurts every other player's living unit
+    /// whose body its line crosses.
+    fn pierce(&mut self, shot: &Shot, from: Phys2, aim: Phys2, attack: &oar_data::Attack) {
+        let line = aim - from;
+        let length2 = line.ne * line.ne + line.se * line.se;
+        let hit: Vec<(usize, u32)> = self
+            .units
+            .iter()
+            .enumerate()
+            .filter(|(_, u)| u.hp > 0 && u.owner.is_some() && u.owner != shot.owner)
+            .filter(|(_, u)| {
+                let r = self.type_of(u).radius;
+                let to = u.pos - from;
+                let t = if length2 > Fixed::ZERO {
+                    ((to.ne * line.ne + to.se * line.se) / length2).clamp(Fixed::ZERO, Fixed::ONE)
+                } else {
+                    Fixed::ZERO
+                };
+                let near = Phys2::new(from.ne + line.ne * t, from.se + line.se * t);
+                (u.pos - near).length() <= r
+            })
+            .map(|(k, u)| {
+                (
+                    k,
+                    crate::combat::damage(self.data(), attack, self.type_of(u)),
+                )
+            })
+            .collect();
+        for (k, d) in hit {
+            self.strike(k, d, shot.shooter, from);
         }
     }
 }

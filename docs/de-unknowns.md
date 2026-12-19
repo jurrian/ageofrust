@@ -128,6 +128,12 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Ours:** the same, counted when the building shoots; a shooter's strength uses its own attack, where AoK takes its projectile's pierce attack.
 - **Unknown:** whether the extra arrows (secondary projectile units 510, 512) hit as hard as the first; the siege counts (6, 8, 10), and the 1 or 2 arrows per 0.05 s in which a building lets its volley go.
 
+### U-COMBAT-19 Arrows that miss, bolts that pass through, flank attacks
+- **Known:** the projectile units' `hit_mode` is 1 for tower and castle arrows and `vanish_mode` 1 for scorpion bolts; the genie tools read them as "hits any unit" and "passes through".
+- **Ours:** a missed arrow with `hit_mode` 1 hurts another player's unit it lands on; a bolt with `vanish_mode` 1 hurts every other player's unit its line crosses.
+- **Unknown:** the executable's own use of both (not found yet); whether own units are hurt; a branch of the projectile hit (`00533ff0`, the byte at `+0x1b0`) that uses the angle between attacker and target, likely an attack from the side or behind (the creatable's rear and flank modifiers), with factors 0.66 and 4.
+- **Find it:** the projectile's update and `00533ff0`.
+
 ### U-COMBAT-14 Minimum range
 - **Known:** the data holds a minimum range (mangonels, trebuchets); Murder Holes adds -1 to it (attribute 20, named `cMinimumRange` in DE's `Constants.xs`).
 - **Ours:** a unit inside its minimum range does not shoot and does not back off.

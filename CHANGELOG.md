@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.29.3] - 2026-12-19
+
+### Added
+
+- **Stray arrows and piercing bolts:** a tower's or castle's arrow that misses can hit another enemy where it lands, and a scorpion's bolt hurts every enemy on its line.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 44, so this version cannot play against older ones.
+- **Converted data:** the data format is 38, so the data is converted again on the first start.
+
 ## [0.29.2] - 2026-12-19
 
 ### Added

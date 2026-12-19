@@ -547,6 +547,14 @@ pub struct Projectile {
     /// The `.dat`'s arc of the flight; only for drawing.
     #[serde(default)]
     pub arc: Fixed,
+    /// Whether a shot that misses hurts a unit it lands on (`hit_mode` 1,
+    /// tower and castle arrows).
+    #[serde(default)]
+    pub hits_any: bool,
+    /// Whether the shot passes through and hurts every unit on its line
+    /// (`vanish_mode` 1, scorpion bolts).
+    #[serde(default)]
+    pub pierces: bool,
 }
 
 fn full_accuracy() -> Fixed {
@@ -563,6 +571,9 @@ impl Attack {
             self.launch.hash_state(h);
             p.speed.hash_state(h);
             p.arc.hash_state(h);
+            if p.hits_any || p.pierces {
+                (0x0B17u16, u16::from(p.hits_any) | u16::from(p.pierces) << 1).hash_state(h);
+            }
         }
         // Only where set, so that data without them hashes as before.
         if self.volley != 1 || self.max_volley != 0 {
@@ -1571,7 +1582,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 37;
+pub const DATA_FORMAT: u32 = 38;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

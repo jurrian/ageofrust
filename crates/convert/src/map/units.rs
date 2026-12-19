@@ -843,6 +843,14 @@ fn projectile_of(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option<
             .missile
             .as_ref()
             .map_or(Fixed::ZERO, |m| fixed(m.projectile_arc)),
+        hits_any: unit
+            .missile
+            .as_ref()
+            .is_some_and(|m| m.drop_animation_mode == 1),
+        pierces: unit
+            .missile
+            .as_ref()
+            .is_some_and(|m| m.penetration_mode == 1),
     })
 }
 
