@@ -501,6 +501,7 @@ impl Sim {
             CommandPayload::Attack { units, target } => self.order_attack(player, units, *target),
             CommandPayload::Convert { units, target } => self.order_convert(player, units, *target),
             CommandPayload::Heal { units, target } => self.order_heal(player, units, *target),
+            CommandPayload::Repair { units, target } => self.order_repair(player, units, *target),
             CommandPayload::Research { building, tech } => {
                 self.order_research(player, *building, *tech)
             }
@@ -591,6 +592,7 @@ impl Sim {
                 Task::Attack { target } => self.fight(i, target),
                 Task::Convert { .. } => self.convert_tick(i),
                 Task::Heal { target } => self.heal_tick(i, target),
+                Task::Repair { target } => self.repair_tick(i, target),
                 _ if unit.path.is_empty() => self.act(i),
                 _ => self.walk(i),
             }
@@ -633,7 +635,10 @@ impl Sim {
                 self.entering.push((id, building));
                 self.units[i].task = Task::Idle;
             }
-            Task::Attack { .. } | Task::Convert { .. } | Task::Heal { .. } => {
+            Task::Attack { .. }
+            | Task::Convert { .. }
+            | Task::Heal { .. }
+            | Task::Repair { .. } => {
                 unreachable!("fighters, converters and healers act in their own ticks")
             }
         }

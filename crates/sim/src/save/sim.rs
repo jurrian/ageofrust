@@ -156,6 +156,7 @@ impl Sim {
                     remaining: remaining.raw(),
                 },
                 Task::Heal { target } => TaskSave::Heal { target: id(target) },
+                Task::Repair { target } => TaskSave::Repair { target: id(target) },
             },
             path: u.path.iter().map(|&p| raw2(p)).collect(),
             queue: u
@@ -294,6 +295,9 @@ impl Sim {
                 TaskSave::Heal { target } => Task::Heal {
                     target: UnitId(target),
                 },
+                TaskSave::Repair { target } => Task::Repair {
+                    target: UnitId(target),
+                },
             };
             // A referenced unit may have died since; it must only be a
             // number that was handed out.
@@ -303,7 +307,9 @@ impl Sim {
                 TaskSave::Deliver { site, dropsite } => known(site) && known(dropsite),
                 TaskSave::Attack { target } => known(target),
                 TaskSave::Garrison { building } => known(building),
-                TaskSave::Convert { target, .. } | TaskSave::Heal { target } => known(target),
+                TaskSave::Convert { target, .. }
+                | TaskSave::Heal { target }
+                | TaskSave::Repair { target } => known(target),
             };
             if !refs_known {
                 return Err(invalid(format!(

@@ -114,6 +114,9 @@ pub enum TaskSave {
     Heal {
         target: u32,
     },
+    Repair {
+        target: u32,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

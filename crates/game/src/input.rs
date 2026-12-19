@@ -316,6 +316,20 @@ pub fn order(
                 });
             }
         }
+    } else if let Some(building) = pick_damaged_building(&game.sim, game.player, target) {
+        let (builders, rest): (Vec<UnitId>, Vec<UnitId>) =
+            game.selected.iter().copied().partition(|&id| {
+                game.sim
+                    .unit(id)
+                    .is_some_and(|u| !game.sim.type_of(u).build_ids.is_empty())
+            });
+        walk = rest;
+        if !builders.is_empty() {
+            game.pending.push(CommandPayload::Repair {
+                units: builders,
+                target: building,
+            });
+        }
     } else if let Some(wounded) = pick_wounded_friend(&game.sim, game.player, target) {
         let (healers, rest): (Vec<UnitId>, Vec<UnitId>) =
             game.selected.iter().copied().partition(|&id| {
@@ -420,6 +434,21 @@ pub fn pick_enemy(sim: &Sim, fog: &Fog, player: PlayerId, at: Phys2) -> Option<U
                 Some(size) => footprint_tiles(u.pos.tile(), size).any(|f| f == tile),
                 None => (u.pos - at).length() <= t.radius,
             }
+        })
+        .map(|u| u.id)
+}
+
+/// The finished, damaged building of the player's whose footprint holds `at`.
+fn pick_damaged_building(sim: &Sim, player: PlayerId, at: Phys2) -> Option<UnitId> {
+    let tile = at.tile();
+    sim.units()
+        .iter()
+        .filter(|u| u.owner == Some(player) && u.is_complete())
+        .find(|u| {
+            let t = sim.type_of(u);
+            u.hp < t.hp
+                && t.footprint
+                    .is_some_and(|size| footprint_tiles(u.pos.tile(), size).any(|f| f == tile))
         })
         .map(|u| u.id)
 }

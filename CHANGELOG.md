@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-19
+
+### Added
+
+- **Villagers repair buildings:** right-click a damaged building of yours with villagers selected. A villager repairs 1 hit point a second, and a full repair costs half the building's price, paid as it goes; the repair stops when you cannot pay.
+
+### Changed
+
+- **Saves:** the save format is 7. Older saves load as before.
+- **Multiplayer:** the protocol number is 20, so this version cannot play against older ones.
+
 ## [0.22.0] - 2026-12-19
 
 ### Added

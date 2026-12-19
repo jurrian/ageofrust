@@ -33,7 +33,7 @@ A unit's data lists the tasks it can do. These are the kinds AoK's units use (th
 | 6 | graze (animals) | 10 | prey flees by a stand-in (`U-ECO-6`) |
 | 104 | convert | 6 | yes (0.22.0, see "Monks" below) |
 | 105 | heal | 5 | yes (0.22.0, see "Monks") |
-| 106 | repair | 2 | **no** |
+| 106 | repair | 2 | buildings yes (0.22.1, see below); ships and siege no |
 | 107 | get auto-converted (livestock, relics) | 2 | **no** |
 | 111 | trade | 6 | **no**: no market trade, no trade carts |
 | 131 | trade off the map | 4 | **no** |
@@ -46,6 +46,10 @@ A unit's data lists the tasks it can do. These are the kinds AoK's units use (th
 | 109, 10, 11 | not named in the data | 177, 2, 6 | not known |
 
 So the answer to "is everything important covered" is **no**. The economy, the fight and (since 0.22.0) conversion and healing are covered; repair, trade, relics, siege unpacking and ships are not.
+
+## Repair
+
+Read from `00548bc0` (the action's update) and `0052dc20` (the building's repair). A builder adds hit points at the task's value (1.0) a second times its work rate, never above the maximum. Each hit point costs, of every resource in the building's price, price / (2 × maximum hit points), so a full repair costs half the price. The repair stops when the player cannot pay. The executable also scales the rate by a difficulty byte for computer players, which is not modelled.
 
 ## Monks
 

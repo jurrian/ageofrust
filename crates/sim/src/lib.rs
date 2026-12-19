@@ -17,6 +17,7 @@ mod hunting;
 pub mod map;
 mod monk;
 pub mod pathfinding;
+mod repair;
 pub mod replay;
 pub mod research;
 pub mod save;

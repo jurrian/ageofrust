@@ -107,6 +107,11 @@ pub enum Task {
         /// The wounded unit.
         target: UnitId,
     },
+    /// Walking to a damaged building of the player's, then repairing it.
+    Repair {
+        /// The building.
+        target: UnitId,
+    },
 }
 
 impl Unit {
@@ -212,6 +217,7 @@ impl StateHash for Unit {
             Task::Garrison { building } => (6, Some(building), None),
             Task::Convert { target, .. } => (7, Some(target), None),
             Task::Heal { target } => (8, Some(target), None),
+            Task::Repair { target } => (9, Some(target), None),
         };
         tag.hash_state(h);
         first.hash_state(h);

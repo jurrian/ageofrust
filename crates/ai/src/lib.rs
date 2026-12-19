@@ -673,6 +673,7 @@ mod tests {
                 | CommandPayload::Attack { units, .. }
                 | CommandPayload::Convert { units, .. }
                 | CommandPayload::Heal { units, .. }
+                | CommandPayload::Repair { units, .. }
                 | CommandPayload::Move { units, .. } => {
                     assert!(units.iter().all(own), "{c:?}")
                 }

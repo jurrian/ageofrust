@@ -107,6 +107,14 @@ pub enum CommandPayload {
         /// The wounded unit.
         target: UnitId,
     },
+    /// The builders walk to a damaged building of the player's and repair
+    /// it, paying half its cost over a full repair.
+    Repair {
+        /// The builders.
+        units: Vec<UnitId>,
+        /// The building.
+        target: UnitId,
+    },
     /// The player pays a supplier's price to fill it again, such as a farm
     /// that ran out of food.
     Reseed {
@@ -177,6 +185,8 @@ pub enum Rejection {
     CannotConvert(UnitId),
     /// The unit cannot heal, or the target is not a wounded unit of the player's.
     CannotHeal(UnitId),
+    /// The unit cannot build, or the target is not a finished, damaged building of the player's.
+    CannotRepair(UnitId),
 }
 
 impl fmt::Display for Rejection {
@@ -197,6 +207,7 @@ impl fmt::Display for Rejection {
             Rejection::CannotGarrison(_) => write!(f, "that cannot go in there"),
             Rejection::CannotConvert(_) => write!(f, "cannot convert that now"),
             Rejection::CannotHeal(_) => write!(f, "cannot heal that"),
+            Rejection::CannotRepair(_) => write!(f, "cannot repair that"),
         }
     }
 }
