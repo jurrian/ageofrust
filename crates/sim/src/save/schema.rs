@@ -13,6 +13,32 @@ pub struct SimSave {
     pub players: Vec<PlayerSave>,
     pub map: MapSave,
     pub units: Vec<UnitSave>,
+    /// Arrows waiting to leave and arrows in the air.
+    pub shots: Vec<ShotSave>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShotSave {
+    pub shooter: u32,
+    pub target: u32,
+    pub owner: Option<u8>,
+    pub unit_type: String,
+    pub hunting: bool,
+    pub phase: ShotPhaseSave,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ShotPhaseSave {
+    Waiting {
+        launch_at: u64,
+    },
+    Flying {
+        /// `[ne, se]`, raw fixed-point.
+        from: [i64; 2],
+        aim: [i64; 2],
+        launched: u64,
+        arrives: u64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

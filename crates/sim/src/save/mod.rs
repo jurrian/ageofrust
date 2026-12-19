@@ -20,6 +20,7 @@ pub mod schema;
 mod sim;
 mod v1;
 mod v2;
+mod v3;
 
 use std::fmt;
 
@@ -30,7 +31,7 @@ pub use compat::{Compat, check};
 pub use schema::*;
 
 /// The save file format written by this game.
-pub const SAVE_FORMAT: u32 = 3;
+pub const SAVE_FORMAT: u32 = 4;
 /// The game version, written into every save.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -123,9 +124,12 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
         ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))
     } else if format == 1 {
         let old: v1::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
-        Ok(old.migrate().migrate())
+        Ok(old.migrate().migrate().migrate())
     } else if format == 2 {
         let old: v2::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
+        Ok(old.migrate().migrate())
+    } else if format == 3 {
+        let old: v3::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
         Ok(old.migrate())
     } else if format > SAVE_FORMAT {
         Err(SaveError::TooNew { format })
@@ -241,6 +245,19 @@ mod tests {
                     tiles: vec![0, 0],
                 },
                 units,
+                shots: vec![ShotSave {
+                    shooter: 1,
+                    target: 2,
+                    owner: Some(1),
+                    unit_type: "archer".into(),
+                    hunting: false,
+                    phase: ShotPhaseSave::Flying {
+                        from: [1, 2],
+                        aim: [i64::MAX, -3],
+                        launched: 5,
+                        arrives: 9,
+                    },
+                }],
             },
             client: ClientSave {
                 player: 1,

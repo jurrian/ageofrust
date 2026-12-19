@@ -625,6 +625,7 @@ mod tests {
                     tiles: vec![],
                 },
                 units: vec![],
+                shots: vec![],
             },
             client: ClientSave {
                 player: 0,

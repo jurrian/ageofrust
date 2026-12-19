@@ -11,11 +11,19 @@ use oar_core::{Fixed, Phys2, Rng};
 use oar_data::{GameData, ResourceKind, TerrainId};
 
 use super::SaveError;
-use super::schema::{MapSave, PlayerSave, ProductionSave, SimSave, TaskSave, UnitSave};
+use super::schema::{
+    MapSave, PlayerSave, ProductionSave, ShotPhaseSave, ShotSave, SimSave, TaskSave, UnitSave,
+};
 use crate::command::PlayerId;
 use crate::map::Map;
+use crate::shots::ShotPhase;
 use crate::sim::{PlayerState, Sim};
 use crate::unit::{Production, Task, Unit, UnitId};
+
+/// More shots than this cannot be in the air at once.
+const MAX_SHOTS: usize = 100_000;
+/// The longest flight a save may hold, in ticks.
+const MAX_FLIGHT: u64 = 100_000;
 
 fn invalid(what: impl Into<String>) -> SaveError {
     SaveError::Invalid(what.into())
@@ -79,6 +87,31 @@ impl Sim {
                 tiles,
             },
             units: self.units.iter().map(|u| self.unit_save(u)).collect(),
+            shots: self.shots.iter().map(|s| self.shot_save(s)).collect(),
+        }
+    }
+
+    fn shot_save(&self, s: &crate::shots::Shot) -> ShotSave {
+        ShotSave {
+            shooter: s.shooter.0,
+            target: s.target.0,
+            owner: s.owner.map(|p| p.0),
+            unit_type: self.data.unit_type(s.unit_type).name.clone(),
+            hunting: s.hunting,
+            phase: match s.phase {
+                ShotPhase::Waiting { launch_at } => ShotPhaseSave::Waiting { launch_at },
+                ShotPhase::Flying {
+                    from,
+                    aim,
+                    launched,
+                    arrives,
+                } => ShotPhaseSave::Flying {
+                    from: raw2(from),
+                    aim: raw2(aim),
+                    launched,
+                    arrives,
+                },
+            },
         }
     }
 
@@ -320,8 +353,58 @@ impl Sim {
             units.push(unit);
         }
 
+        // An arrow may name a shooter or a target that is gone: that is
+        // normal in flight. Only ids that never existed, times that run
+        // backwards or absurd counts are errors.
+        if save.shots.len() > MAX_SHOTS {
+            return Err(invalid("too many shots"));
+        }
+        let mut shots = Vec::with_capacity(save.shots.len());
+        for s in &save.shots {
+            if !known(s.shooter) || !known(s.target) {
+                return Err(invalid("a shot names a unit that never existed"));
+            }
+            if s.owner.is_some_and(|p| usize::from(p) >= count) {
+                return Err(invalid("a shot has an unknown owner"));
+            }
+            let unit_type = data
+                .unit_type_id(&s.unit_type)
+                .ok_or_else(|| unknown("unit type", &s.unit_type))?;
+            let phase = match s.phase {
+                ShotPhaseSave::Waiting { launch_at } => ShotPhase::Waiting { launch_at },
+                ShotPhaseSave::Flying {
+                    from,
+                    aim,
+                    launched,
+                    arrives,
+                } => {
+                    if arrives < launched || arrives - launched > MAX_FLIGHT {
+                        return Err(invalid("a shot has an impossible flight time"));
+                    }
+                    // `Phys2::tile` panics beyond i32, so keep both ends near the map.
+                    if !on_map(from) || !on_map(aim) {
+                        return Err(invalid("a shot flies outside the map"));
+                    }
+                    ShotPhase::Flying {
+                        from: from_raw2(from),
+                        aim: from_raw2(aim),
+                        launched,
+                        arrives,
+                    }
+                }
+            };
+            shots.push(crate::shots::Shot {
+                shooter: UnitId(s.shooter),
+                target: UnitId(s.target),
+                owner: s.owner.map(PlayerId),
+                unit_type,
+                hunting: s.hunting,
+                phase,
+            });
+        }
+
         let mut sim = Sim {
-            shots: Vec::new(),
+            shots,
             data,
             tick: save.tick,
             rng,

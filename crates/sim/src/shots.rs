@@ -403,4 +403,98 @@ mod tests {
         sim.shots.clear();
         assert_ne!(sim.checksum(), with);
     }
+
+    fn flying(
+        save: &mut crate::save::SimSave,
+    ) -> (&mut [i64; 2], &mut [i64; 2], &mut u64, &mut u64) {
+        let crate::save::ShotPhaseSave::Flying {
+            from,
+            aim,
+            launched,
+            arrives,
+        } = &mut save.shots[0].phase
+        else {
+            panic!("the arrow should be flying");
+        };
+        (from, aim, launched, arrives)
+    }
+
+    fn restored(sim: &Sim) -> Sim {
+        Sim::from_save(sim.data.clone(), &sim.to_save()).unwrap()
+    }
+
+    #[test]
+    fn arrows_waiting_and_in_flight_survive_a_save() {
+        let mut sim = duel(data(80, "0.5", "0.75", 10_000), 21);
+        sim.step(&attack(&sim, &[0], 1)).unwrap();
+        // Step 5: waiting. Step 20: in the air.
+        for stop in [5, 20] {
+            while sim.tick() < stop {
+                sim.step(&[]).unwrap();
+            }
+            assert_eq!(sim.projectiles().len(), 1);
+            let mut copy = restored(&sim);
+            assert_eq!(copy.checksum(), sim.checksum(), "at {stop}");
+            let mut original = sim.clone();
+            for _ in 0..100 {
+                original.step(&[]).unwrap();
+                copy.step(&[]).unwrap();
+                assert_eq!(copy.checksum(), original.checksum());
+            }
+        }
+    }
+
+    #[test]
+    fn hostile_shots_are_errors_not_panics() {
+        let mut sim = duel(data(100, "0", "0.75", 10_000), 22);
+        sim.step(&attack(&sim, &[0], 1)).unwrap();
+        for _ in 0..20 {
+            sim.step(&[]).unwrap();
+        }
+        let good = sim.to_save();
+        assert!(Sim::from_save(sim.data.clone(), &good).is_ok());
+        type Change = Box<dyn Fn(&mut crate::save::SimSave)>;
+        let cases: Vec<(&str, Change)> = vec![
+            (
+                "unknown type",
+                Box::new(|s| s.shots[0].unit_type = "nope".into()),
+            ),
+            ("unknown shooter", Box::new(|s| s.shots[0].shooter = 9_999)),
+            ("unknown target", Box::new(|s| s.shots[0].target = 9_999)),
+            ("unknown owner", Box::new(|s| s.shots[0].owner = Some(77))),
+            (
+                "time backwards",
+                Box::new(|s| {
+                    let (_, _, launched, arrives) = flying(s);
+                    *arrives = *launched - 1;
+                }),
+            ),
+            (
+                "huge flight",
+                Box::new(|s| {
+                    let (_, _, _, arrives) = flying(s);
+                    *arrives = u64::MAX;
+                }),
+            ),
+            (
+                "off the map",
+                Box::new(|s| {
+                    let (_, aim, _, _) = flying(s);
+                    *aim = [i64::MAX, 0];
+                }),
+            ),
+            (
+                "too many",
+                Box::new(|s| {
+                    let one = s.shots[0].clone();
+                    s.shots = vec![one; 100_001];
+                }),
+            ),
+        ];
+        for (name, change) in cases {
+            let mut bad = good.clone();
+            change(&mut bad);
+            assert!(Sim::from_save(sim.data.clone(), &bad).is_err(), "{name}");
+        }
+    }
 }

@@ -7,7 +7,8 @@ use std::sync::Arc;
 use oar_data::GameData;
 use oar_sim::replay::Replay;
 use oar_sim::save::{
-    ClientSave, FogSave, SAVE_FORMAT, SaveFile, SimSave, from_text, peek, to_text,
+    ClientSave, FogSave, SAVE_FORMAT, SaveFile, ShotPhaseSave, ShotSave, SimSave, from_text, peek,
+    to_text,
 };
 use oar_sim::{Command, Sim, Tick};
 
@@ -38,6 +39,8 @@ struct Facts {
     unit_list: &'static [UnitFacts<'static>],
     /// Units inside buildings, `(building, unit)`.
     inside: &'static [(u32, u32)],
+    /// Shots waiting or in the air.
+    shots: usize,
 }
 
 type UnitFacts<'a> = (u32, Option<u8>, &'a str, u32, usize, Option<i64>);
@@ -48,6 +51,7 @@ fn facts(n: u32) -> Facts {
         1 => FACTS_1,
         2 => FACTS_2,
         3 => FACTS_3,
+        4 => FACTS_4,
         _ => panic!("no facts for fixture format-{n}; add a row to facts()"),
     }
 }
@@ -72,6 +76,7 @@ const FACTS_1: Facts = Facts {
         (6, None, "tree", 20, 0, None),
     ],
     inside: &[],
+    shots: 0,
 };
 
 /// Format 2: the same game with one villager inside the town centre.
@@ -94,10 +99,17 @@ const FACTS_2: Facts = Facts {
         (6, None, "tree", 20, 0, None),
     ],
     inside: &[(0, 3)],
+    shots: 0,
 };
 
 /// Format 3: the same game; units now carry a decay timer, none decaying here.
 const FACTS_3: Facts = FACTS_2;
+
+/// Format 4: the same game with an arrow waiting to leave and one in the air.
+const FACTS_4: Facts = Facts {
+    shots: 2,
+    ..FACTS_2
+};
 
 /// Parses `format-N.save.ron` with N a plain number without leading zeros.
 fn parse_fixture_name(name: &str) -> Result<u32, String> {
@@ -210,6 +222,7 @@ fn every_fixture_loads_and_plays() {
             .flat_map(|b| b.garrisoned.iter().map(move |g| (b.id, g.id)))
             .collect();
         assert_eq!(inside, f.inside, "format-{n} garrisons");
+        assert_eq!(file.sim.shots.len(), f.shots, "format-{n} shots");
 
         let mut sim = Sim::from_save(data.clone(), &file.sim).unwrap();
         for _ in 0..100 {
@@ -248,6 +261,15 @@ fn a_format_2_save_is_migrated_to_the_current_format() {
         1,
         "the garrison survives the migration"
     );
+}
+
+#[test]
+fn a_format_3_save_is_migrated_to_the_current_format() {
+    let text = std::fs::read_to_string(fixture_path(3)).unwrap();
+    let file = from_text(&text).unwrap();
+    assert_eq!(file.format, SAVE_FORMAT);
+    assert!(file.sim.shots.is_empty(), "no arrow was ever in the air");
+    assert_eq!(file.sim.units.len(), FACTS_3.units, "no unit was lost");
 }
 
 #[test]
@@ -330,6 +352,25 @@ fn write_fixture_for_the_current_format() {
                     .expect("villager 3");
                 let villager = save.units.remove(at);
                 save.units[0].garrisoned.push(villager);
+                // An archer's arrow waits to leave and another flies.
+                let arrow = |phase| ShotSave {
+                    shooter: 1,
+                    target: 2,
+                    owner: Some(0),
+                    unit_type: "archer".into(),
+                    hunting: false,
+                    phase,
+                };
+                let at = sim.tick();
+                save.shots = vec![
+                    arrow(ShotPhaseSave::Waiting { launch_at: at + 5 }),
+                    arrow(ShotPhaseSave::Flying {
+                        from: [5 << 16, 5 << 16],
+                        aim: [9 << 16, 5 << 16],
+                        launched: at - 3,
+                        arrives: at + 9,
+                    }),
+                ];
                 let state = Sim::from_save(data.clone(), &save).unwrap().checksum();
                 let file = SaveFile {
                     format: SAVE_FORMAT,
