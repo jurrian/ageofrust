@@ -659,6 +659,7 @@ impl Sim {
         self.lift_relics();
         self.step_shots();
         self.relic_income();
+        self.convert_livestock();
         self.remove_exhausted_sites();
         self.decay_units();
         self.remove_dead();

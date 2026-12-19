@@ -105,4 +105,4 @@ The random map scripts are DE's (`.rms`). AoK makes its maps from the random-map
 
 ### Saves
 
-A save names unit types, technologies and civilisations. Converting to AoK removes the names DE has and AoK lacks. Done: the ruleset is in the save (format 5; a save without one is `de`), each ruleset keeps its own data folder, and a save is refused under the other ruleset with a message that names `--ruleset`. So no DE save breaks, and none runs on the other game's numbers. Not done: loading a save picks its ruleset by itself; today you start the game with `--ruleset de` to load a DE save.
+A save names unit types, technologies and civilisations. Converting to AoK removes the names DE has and AoK lacks. Done: the ruleset is in the save (format 5; a save without one is `de`), each ruleset keeps its own data folder, and a save is refused under the other ruleset with a message that names `--ruleset`. So no DE save breaks, and none runs on the other game's numbers. Not done, and left so for 1.0.0: loading a save picks its ruleset by itself; today you start the game with `--ruleset de` to load a DE save.

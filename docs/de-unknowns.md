@@ -220,6 +220,12 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** DE's side of the building, its order, and the gather point.
 - **Find it:** measure in DE.
 
+### U-ECO-7 Sheep joining
+- **Known:** a wild sheep looks at the tiles within 3 around it and joins the nearest player with a unit there that is no building and of no excluded class (AoK's `0053d0e0`).
+- **Ours:** it looks every half second, and any unit that is no building counts.
+- **Unknown:** the classes that do not count (11, 14, 30, 39, 49, 52, 54, 58 and others in the code).
+- **Find it:** the class list in `0053d0e0`.
+
 ## Relics
 
 ### U-RELIC-1 Gold from relics

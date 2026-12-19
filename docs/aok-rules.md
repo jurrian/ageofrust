@@ -34,7 +34,7 @@ A unit's data lists the tasks it can do. These are the kinds AoK's units use (th
 | 104 | convert | 6 | yes (0.22.0, see "Monks" below) |
 | 105 | heal | 5 | yes (0.22.0, see "Monks") |
 | 106 | repair | 2 | buildings yes (0.22.1, see below); ships and siege no |
-| 107 | get auto-converted (livestock, relics) | 2 | **no** |
+| 107 | get auto-converted (livestock, relics) | 2 | livestock yes (0.25.1, `U-ECO-7`) |
 | 111 | trade | 6 | yes (0.23.0, see "Trade") |
 | 131 | trade off the map | 4 | **no** (the carts have it; unread) |
 | 120 | wonder victory | 1 | **no** |

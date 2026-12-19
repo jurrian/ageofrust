@@ -140,6 +140,13 @@ pub fn apply(
         t.healer = healer_of(unit);
         t.market = id == 84;
         t.relic = id == super::units::RELIC;
+        // Livestock with the auto-convert task (107) joins whoever comes near.
+        t.auto_convert = unit.object.head.unit_class == 58
+            && dat
+                .unit_tasks
+                .get(id)
+                .and_then(|t| t.as_ref())
+                .is_some_and(|tasks| tasks.iter().any(|k| k.kind == 107));
         // Siege weapons with the unpack task (125) must unpack before they shoot.
         // Stand-in time, see U-SIEGE-1 in `docs/de-unknowns.md`.
         if dat

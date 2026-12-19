@@ -725,6 +725,7 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         work_rate: Fixed::ONE,
         market: false,
         relic: false,
+        auto_convert: false,
         lifts: None,
         deposits: None,
         naval: false,

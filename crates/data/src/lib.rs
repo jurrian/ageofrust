@@ -204,6 +204,10 @@ pub struct UnitType {
     /// Whether the player's resources can be bought and sold here (the Market).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub market: bool,
+    /// Whether a wild unit of this type joins the first player that comes near
+    /// (sheep).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_convert: bool,
     /// Whether this is a relic: it can be carried to a Monastery.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub relic: bool,
@@ -1246,6 +1250,9 @@ impl GameData {
             if u.work_rate != Fixed::ONE {
                 (0x30E0u16, u.work_rate).hash_state(&mut h);
             }
+            if u.auto_convert {
+                0xA070u16.hash_state(&mut h);
+            }
             if u.relic || u.lifts.is_some() || u.deposits.is_some() {
                 (0x4E11u16, u.relic).hash_state(&mut h);
                 for r in [&u.lifts, &u.deposits].into_iter().flatten() {
@@ -1425,7 +1432,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 24;
+pub const DATA_FORMAT: u32 = 25;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

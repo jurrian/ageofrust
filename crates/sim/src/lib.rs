@@ -14,6 +14,7 @@ pub mod garrison;
 pub mod gather;
 pub mod grid;
 mod hunting;
+mod livestock;
 pub mod map;
 mod market;
 mod monk;

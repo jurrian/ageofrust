@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-19
+
+### Added
+
+- **Sheep join you:** a wild sheep joins the first player whose unit comes within three tiles of it, as in the original game.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 29, so this version cannot play against older ones.
+- **Converted data:** the data format is 25, so the data is converted again on the first start.
+
 ## [0.25.0] - 2026-12-19
 
 ### Added
