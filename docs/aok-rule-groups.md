@@ -33,3 +33,14 @@ Read from `EMPIRES2.EXE` (Ghidra project in `~/oar-re/aok/`) and from the data.
 - **Not read yet:** what a unit does by itself when its work ends (the search every `search_wait_time` seconds, within `search_radius`, for a target one of its tasks accepts), and what `pick_for_construction` changes. The method behind slot `0xa4` and the idle search are the next functions to read; until then `U-ECO-2` stays a stand-in.
 
 - **Task record in memory (read 2026-12-19):** `FUN_00589b70` loads one task from the `.dat` (the file's read helper is `FUN_004be980`; `FUN_00589f20` writes it). Offsets in the task object: `is_default` +0x04, `enable_targeting` +0x0c, `combat_level_flag` +0x0d, `target_diplomacy` +0x10, `carry_check` +0x11, `pick_for_construction` +0x12, `work_value1` +0x1c, `work_value2` +0x20, `work_range` +0x24, `auto_search_targets` +0x28, `search_wait_time` +0x2c, `gather_type` +0x30. A search for functions that touch both +0x28 and +0x2c found no idle-search yet: the hits (`FUN_00477ea0`, `FUN_00479350`) copy action objects, which share those offsets by chance. The next step is to find the unit method that walks a unit's task list (follow the callers of `FUN_00589b70`'s owner `FUN_0058a160`) and reads these offsets.
+
+## Group 3: how an idle unit picks a target (read so far)
+
+From `EMPIRES2.EXE`, the unit AI (class at `00629e10`):
+
+- **Search:** `004135d0` takes the unit's search radius (type `+0x100`, getter `00408bc0`) and gathers the objects in that area (`005dd0b0`) into lists by category.
+- **Categories (`00411c30`):** by class and unit id: 0 buildings and walls; 1 melee foot and mounted; 2 (classes 28, 46); 3 archers (4 for skirmishers, ids 6 and 7); 5 rams (ids 35, 422, 548); 7 villagers, trade carts, livestock, king; 8 monks; 9 warships and fire ships; 10 transports; 11 fishing ships and cogs.
+- **Filter (`00413810`):** alive, not allied, not inside a building, attackable by this unit; walls and gates, and other buildings, only when the caller allows them; within the unit's minimum and maximum range and its search reach.
+- **Table (`00414310`):** for each candidate its distance, whether it can hit back (and the nearest that can), and its time to kill (its hit points over this unit's damage against it); counts per category.
+- **Not read yet:** the function that picks from this table with those numbers. Combat levels play no part.
+- **Ours:** the nearest enemy that can be fought; a stand-in until the pick is read.
