@@ -420,6 +420,9 @@ pub struct Attack {
     /// Whether the shot is aimed ahead of a moving target (Ballistics).
     #[serde(default)]
     pub smart: bool,
+    /// Seconds a siege weapon needs to unpack after it stops before it can shoot.
+    #[serde(default)]
+    pub unpack: Fixed,
 }
 
 /// What a shot flies like.
@@ -448,9 +451,10 @@ impl Attack {
             p.arc.hash_state(h);
         }
         // Only where set, so that data without them hashes as before.
-        if self.min_range != Fixed::ZERO || self.smart {
+        if self.min_range != Fixed::ZERO || self.smart || self.unpack != Fixed::ZERO {
             self.min_range.hash_state(h);
             self.smart.hash_state(h);
+            self.unpack.hash_state(h);
         }
     }
 
@@ -1395,7 +1399,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 22;
+pub const DATA_FORMAT: u32 = 23;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

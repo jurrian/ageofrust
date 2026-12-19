@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.24.2] - 2026-12-19
+
+### Added
+
+- **Siege unpacks:** trebuchets and other siege weapons that unpack need a few seconds after they stop before they can shoot. The time is a placeholder until it is read from the original game.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 27, so this version cannot play against older ones.
+- **Converted data:** the data format is 23, so the data is converted again on the first start.
+
 ## [0.24.1] - 2026-12-19
 
 ### Added

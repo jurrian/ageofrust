@@ -1077,6 +1077,7 @@ mod tests {
             projectile: None,
             min_range: oar_core::Fixed::ZERO,
             smart: false,
+            unpack: oar_core::Fixed::ZERO,
         }
     }
 

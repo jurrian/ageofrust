@@ -38,7 +38,7 @@ A unit's data lists the tasks it can do. These are the kinds AoK's units use (th
 | 111 | trade | 6 | yes (0.23.0, see "Trade") |
 | 131 | trade off the map | 4 | **no** (the carts have it; unread) |
 | 120 | wonder victory | 1 | **no** |
-| 125 | unpack and attack (trebuchets, siege) | 5 | **no**: siege does not unpack |
+| 125 | unpack and attack (trebuchets, siege) | 5 | yes (0.24.2), the time is a stand-in (`U-SIEGE-1`) |
 | 132, 135, 136 | pick up, take, drop a unit (relics) | 3, 4, 11 | **no** |
 | 12 | unload a ship | 3 | yes (0.24.0): transports carry units; fishing, fish and ship combat on water are **not** checked yet |
 | 21, 121 | make (farms) | 2 | partly (farms, no reseed) |

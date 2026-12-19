@@ -759,6 +759,7 @@ fn convert_attack(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option
             dispersion: fixed(combat.tail.accuracy_dispersion).max(Fixed::ZERO),
             min_range: fixed(combat.tail.weapon_range_min).max(Fixed::ZERO),
             smart: false,
+            unpack: Fixed::ZERO,
             launch: if projectile.is_some() {
                 launch
             } else {

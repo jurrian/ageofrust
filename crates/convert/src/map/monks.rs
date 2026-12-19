@@ -139,6 +139,17 @@ pub fn apply(
         t.converter = converter_of(unit);
         t.healer = healer_of(unit);
         t.market = id == 84;
+        // Siege weapons with the unpack task (125) must unpack before they shoot.
+        // Stand-in time, see U-SIEGE-1 in `docs/de-unknowns.md`.
+        if dat
+            .unit_tasks
+            .get(id)
+            .and_then(|t| t.as_ref())
+            .is_some_and(|tasks| tasks.iter().any(|k| k.kind == 125))
+            && let Some(a) = &mut t.attack
+        {
+            a.unpack = Fixed::from_int(3);
+        }
         let name = unit.object.tail.name.as_str();
         t.shore = name.starts_with("DOCK");
         t.naval = naval(dat, unit);
