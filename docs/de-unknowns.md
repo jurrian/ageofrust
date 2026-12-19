@@ -113,6 +113,18 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 
 ## Economy
 
+### U-COMBAT-14 Minimum range
+- **Known:** the data holds a minimum range (mangonels, trebuchets); Murder Holes adds -1 to it (attribute 20, named `cMinimumRange` in DE's `Constants.xs`).
+- **Ours:** a unit inside its minimum range does not shoot and does not back off.
+- **Unknown:** what the unit does there in AoK (probably it walks away), and how the minimum is measured (edge to edge or centre).
+- **Find it:** the attack and chase code in AoK's executable.
+
+### U-COMBAT-15 Smart projectiles
+- **Known:** Ballistics sets attribute 19 to 1 (`cEnableSmartProjectile`).
+- **Ours:** a smart shot is aimed at where the target will be, walking its path for the arrow's flight time. Others are aimed where the target is when they leave.
+- **Unknown:** which units Ballistics changes in AoK, and how the game predicts the position.
+- **Find it:** the projectile code of AoK's executable.
+
 ### U-ECO-1 Builders working together
 - **Ours:** each builder adds one second of construction per second, so n builders are n times as fast (`construct`, `crates/sim/src/build.rs`).
 - **Known:** the builder's Build task (101) has work value 1.0, so one builder adds one second per second, as ours does (the fishing ship's Build task, for fish traps, has 3.57). Slot 195, Construction Rate Modifier, is zero in the `.dat`, so the game's code sets it. How several builders add up is not in the data.

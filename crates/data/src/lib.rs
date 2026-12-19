@@ -379,6 +379,12 @@ pub struct Attack {
     /// The projectile it shoots; without one, a hit lands at once.
     #[serde(default)]
     pub projectile: Option<Projectile>,
+    /// Targets closer than this many tiles cannot be hit (mangonels, trebuchets).
+    #[serde(default)]
+    pub min_range: Fixed,
+    /// Whether the shot is aimed ahead of a moving target (Ballistics).
+    #[serde(default)]
+    pub smart: bool,
 }
 
 /// What a shot flies like.
@@ -405,6 +411,11 @@ impl Attack {
             self.launch.hash_state(h);
             p.speed.hash_state(h);
             p.arc.hash_state(h);
+        }
+        // Only where set, so that data without them hashes as before.
+        if self.min_range != Fixed::ZERO || self.smart {
+            self.min_range.hash_state(h);
+            self.smart.hash_state(h);
         }
     }
 
@@ -1263,6 +1274,8 @@ fn hash_effects(effects: &[Effect], h: &mut Hasher) {
             Attribute::TrainTime => (10, 0),
             Attribute::Cost(None) => (11, 0),
             Attribute::Cost(Some(k)) => (12, k.index() as u8),
+            Attribute::MinRange => (13, 0),
+            Attribute::SmartProjectile => (14, 0),
         };
         (attribute, kind).hash_state(h);
         e.class_id.map(|c| c.0).hash_state(h);
@@ -1327,7 +1340,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 17;
+pub const DATA_FORMAT: u32 = 18;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

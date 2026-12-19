@@ -7,6 +7,18 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.22.3] - 2026-12-19
+
+### Added
+
+- **Ballistics works:** with it, arrows and shots are aimed ahead of a walking target and hit it more often.
+- **Minimum range:** siege weapons such as mangonels cannot shoot at what is too close; Murder Holes lets towers and castles shoot closer.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 22, so this version cannot play against older ones.
+- **Converted data:** the data format is 18, so the data is converted again on the first start.
+
 ## [0.22.2] - 2026-12-19
 
 ### Fixed

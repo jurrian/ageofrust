@@ -103,9 +103,12 @@ impl Sim {
         };
         let (attack, _) = self.attack_against(i, j);
         let (range, reload, swing) = (attack.range, ticks(attack.reload), ticks(attack.swing));
+        let min_range = attack.min_range;
         if self.gap(i, j) <= range + contact() {
             self.units[i].path.clear();
-            if self.units[i].cooldown == 0 && self.units[i].is_complete() {
+            // Too close to shoot at: stand-in, see U-COMBAT-12 in `docs/de-unknowns.md`.
+            let too_close = self.gap(i, j) < min_range;
+            if !too_close && self.units[i].cooldown == 0 && self.units[i].is_complete() {
                 self.hit(i, j);
             }
             return;

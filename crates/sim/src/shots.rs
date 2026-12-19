@@ -113,12 +113,21 @@ impl Sim {
         let projectile = attack.projectile?;
         let accuracy = attack.accuracy;
         let dispersion = attack.dispersion;
+        let smart = attack.smart;
         // One roll decides whether it is aimed true.
         let true_aim = Fixed::from_int(i32::try_from(self.rng.below(100)).unwrap_or(99)) < accuracy;
-        let aim = if true_aim {
-            target
+        // A smart shot is aimed where the target will be, as far as it walks
+        // its path in the arrow's flight (stand-in, see U-COMBAT-15 in `docs/de-unknowns.md`).
+        let ahead = if smart {
+            self.lead(shot.target, from, projectile.speed)
+                .unwrap_or(target)
         } else {
-            target + self.miss(dispersion)
+            target
+        };
+        let aim = if true_aim {
+            ahead
+        } else {
+            ahead + self.miss(dispersion)
         };
         let flight = ticks((aim - from).length() / projectile.speed).max(1);
         Some(ShotPhase::Flying {
@@ -127,6 +136,37 @@ impl Sim {
             launched: now,
             arrives: now + u64::from(flight),
         })
+    }
+
+    /// Where unit `target` will be when an arrow of `speed` from `from` arrives,
+    /// walking along its path at its speed; two rounds of refining.
+    fn lead(&self, target: UnitId, from: Phys2, speed: Fixed) -> Option<Phys2> {
+        let t = self.unit(target)?;
+        let walk = self.type_of(t).speed?;
+        let mut aim = t.pos;
+        for _ in 0..2 {
+            let seconds = (aim - from).length() / speed;
+            let mut left = walk * seconds;
+            let mut at = t.pos;
+            for &p in &t.path {
+                let leg = (p - at).length();
+                if leg >= left {
+                    if leg > Fixed::ZERO {
+                        at = Phys2::new(
+                            at.ne + (p.ne - at.ne) * left / leg,
+                            at.se + (p.se - at.se) * left / leg,
+                        );
+                    }
+                    left = Fixed::ZERO;
+                    break;
+                }
+                left -= leg;
+                at = p;
+            }
+            let _ = left;
+            aim = at;
+        }
+        Some(aim)
     }
 
     /// A spot inside a disc of `radius` around the origin.
@@ -496,5 +536,45 @@ mod tests {
             change(&mut bad);
             assert!(Sim::from_save(sim.data.clone(), &bad).is_err(), "{name}");
         }
+    }
+
+    #[test]
+    fn a_smart_shot_leads_a_walking_target_and_a_plain_one_does_not() {
+        let aim_of = |smart: bool| {
+            let mut d = (*data(100, "0", "0", 1000)).clone();
+            d.unit_types[usize::from(ARCHER.0)]
+                .attack
+                .as_mut()
+                .unwrap()
+                .smart = smart;
+            let mut sim = duel(Arc::new(d), 3);
+            let walk = Command {
+                tick: sim.tick(),
+                player: P1,
+                payload: CommandPayload::Move {
+                    units: vec![UnitId(1)],
+                    target: Tile::new(9, 15).center(),
+                },
+            };
+            sim.step(&[walk]).unwrap();
+            let shoot = attack(&sim, &[0], 1);
+            sim.step(&shoot).unwrap();
+            for _ in 0..40 {
+                sim.step(&[]).unwrap();
+                if let Some(crate::shots::ShotPhase::Flying { aim, .. }) =
+                    sim.shots.first().map(|s| s.phase)
+                {
+                    return (aim, sim.unit(UnitId(1)).unwrap().pos);
+                }
+            }
+            panic!("no arrow flew");
+        };
+        let (plain, _) = aim_of(false);
+        let (smart, _) = aim_of(true);
+        assert_eq!(plain.ne, smart.ne);
+        assert!(
+            smart.se > plain.se,
+            "a smart arrow goes ahead: {smart:?} vs {plain:?}"
+        );
     }
 }

@@ -99,6 +99,10 @@ pub enum Attribute {
     Attack,
     /// Attack range.
     Range,
+    /// Minimum attack range (Murder Holes lowers it).
+    MinRange,
+    /// Whether shots are aimed ahead of moving targets; 1 turns it on (Ballistics).
+    SmartProjectile,
     /// Armor against one armor class ([`Effect::class`]).
     Armor,
     /// Share of the damage above the first hit that is resisted.
@@ -173,6 +177,16 @@ impl Effect {
             Attribute::Range => {
                 if let Some(a) = &mut t.attack {
                     a.range = op.on(a.range, v);
+                }
+            }
+            Attribute::MinRange => {
+                if let Some(a) = &mut t.attack {
+                    a.min_range = op.on(a.min_range, v).max(Fixed::ZERO);
+                }
+            }
+            Attribute::SmartProjectile => {
+                if let Some(a) = &mut t.attack {
+                    a.smart = op.on(Fixed::from_int(i32::from(a.smart)), v) > Fixed::ZERO;
                 }
             }
             Attribute::Armor => {

@@ -696,6 +696,8 @@ fn convert_attack(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option
             swing,
             accuracy: Fixed::from_int(i32::from(combat.tail.accuracy.clamp(0, 100))),
             dispersion: fixed(combat.tail.accuracy_dispersion).max(Fixed::ZERO),
+            min_range: fixed(combat.tail.weapon_range_min).max(Fixed::ZERO),
+            smart: false,
             launch: if projectile.is_some() {
                 launch
             } else {

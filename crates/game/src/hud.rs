@@ -1024,6 +1024,8 @@ mod tests {
             dispersion: oar_core::Fixed::ZERO,
             launch: oar_core::Fixed::ZERO,
             projectile: None,
+            min_range: oar_core::Fixed::ZERO,
+            smart: false,
         }
     }
 

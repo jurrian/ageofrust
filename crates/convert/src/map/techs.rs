@@ -412,6 +412,8 @@ pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Optio
         1 => (Attribute::LineOfSight, fixed(e.attr_d)),
         5 => (Attribute::Speed, fixed(e.attr_d)),
         12 => (Attribute::Range, fixed(e.attr_d)),
+        19 => (Attribute::SmartProjectile, fixed(e.attr_d)),
+        20 => (Attribute::MinRange, fixed(e.attr_d)),
         14 => (Attribute::Capacity, fixed(e.attr_d)),
         24 => (Attribute::BonusDamageResistance, fixed(e.attr_d)),
         10 => (Attribute::ReloadTime, fixed(e.attr_d)),
