@@ -268,8 +268,8 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 
 ### U-SLOT-1 The slots that technologies and bonuses change
 - **Done (0.22.4):** slot 36 (farm food, Horse Collar, Heavy Plow, Crop Rotation: what a *new* farm holds) and slot 32 (population room, Chinese bonus). Monk slots are in `U-MONK-*`.
-- **Done since:** 46 (tribute inefficiency) and 78 (the Market's fee), see `U-TRADE-*`. Slot 32 is the unit limit (population room).
-- **Not done**, each with the AoK technology that sets it (meanings from DE's `Constants.xs`, a lead): 6 current age; 47 gold bonus, 79 stone bonus, 91 and 92 starting food and wood (no technology names them); 50 writing (Cartography: shared line of sight); 59 trade good quality and 60 trade market level; 66 allow formations; 84 starting villagers; 85 research cost modifier (the percentage is elsewhere); 87 convert boats; 97 dominant sheep control; 183 spies.
+- **Done since:** 85 (research cost multiplier: 0.9, 0.85 or 0.8 for some civilisations; whether it covers the ages is not known), 46 (tribute inefficiency) and 78 (the Market's fee), see `U-TRADE-*`. Slot 32 is the unit limit (population room).
+- **Not done**, each with the AoK technology that sets it (meanings from DE's `Constants.xs`, a lead): 6 current age; 47 gold bonus, 79 stone bonus, 91 and 92 starting food and wood (no technology names them); 50 writing (Cartography: shared line of sight); 59 trade good quality and 60 trade market level; 66 allow formations; 84 starting villagers; 87 convert boats; 97 dominant sheep control; 183 spies.
 - **Unknown:** whether Horse Collar and the others also change farms already standing; what each of the not-done slots does in code.
 - **Find it:** the executable's tech-effect switch for type 1, and the code that reads each slot.
 
