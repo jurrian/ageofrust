@@ -140,6 +140,16 @@ pub fn apply(
         t.healer = healer_of(unit);
         t.market = id == 84;
         t.relic = id == super::units::RELIC;
+        // The Fish Trap holds the food of the civilisations' slot 88, not a farm's.
+        if id == 199
+            && let (Some(s), Some(&food)) = (
+                t.supply.as_mut(),
+                dat.civs.get(1).and_then(|c| c.resources.get(88)),
+            )
+            && food > 0.0
+        {
+            s.amount = food as u32;
+        }
         // Livestock with the auto-convert task (107) joins whoever comes near.
         t.auto_convert = unit.object.head.unit_class == 58
             && dat

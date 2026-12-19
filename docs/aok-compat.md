@@ -89,7 +89,7 @@ Each of these changes what some technology or bonus does, so 1.0.0 is not comple
 
 ### Player resource slots
 
-AoK's civilisations have 189 resource slots, DE's 601. The converter reads DE's slot numbers (farm food amount, tribute fee, market fee and so on, `RESOURCE_SLOTS`), which mean nothing in AoK. Still to do: switch the slot export off for the AoK ruleset (it now exports DE's slot numbers from AoK's list, which are the wrong values); AoK holds those numbers in other places (a farm's food is on the farm unit) or in code (`docs/de-unknowns.md`).
+AoK's civilisations have 189 resource slots, DE's 601. AoK numbers its slots as DE does for the ones the game has in common; checked in 0.25.3: 36 farm food, 46 tribute fee, 78 market fee, 84 starting villagers, 88 fish trap food and 182 convert chance read the same way. DE's other slots lie beyond 189 and are absent from AoK's list, so the export leaves them out by itself. Done: the Fish Trap holds slot 88's food (it held a farm's before). Not wired in the game: starting villagers come from the map scripts, not from slot 84.
 
 ### DE-only inputs
 

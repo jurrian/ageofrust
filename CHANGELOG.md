@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.25.3] - 2026-12-19
+
+### Fixed
+
+- **Fish Traps hold their own food:** a Fish Trap holds 700 food, as in the original game, and no longer a farm's amount.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 30, so this version cannot play against older ones.
+- **Converted data:** the data format is 27, so the data is converted again on the first start.
+
 ## [0.25.2] - 2026-12-19
 
 ### Fixed
