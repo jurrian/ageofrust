@@ -192,6 +192,50 @@ pub fn slot_steps(dat: &Dat, have: &[usize]) -> Vec<usize> {
         .collect()
 }
 
+/// What bundle `bundle` adds to the price of technologies (effect type 101
+/// that adds an amount; those with no amount only take a technology away,
+/// which the tech tree already does).
+pub fn tech_costs(
+    dat: &Dat,
+    bundle: i16,
+    techs: &super::techs::Techs,
+) -> Vec<oar_data::TechCostChange> {
+    if !is_age_of_kings(dat) {
+        return Vec::new();
+    }
+    let mut out: Vec<oar_data::TechCostChange> = Vec::new();
+    for e in usize::try_from(bundle)
+        .ok()
+        .and_then(|b| dat.effect_bundles.get(b))
+        .into_iter()
+        .flat_map(|b| &b.effects)
+        .filter(|e| e.type_id == 101 && e.attr_c == 1 && e.attr_d != 0.0)
+    {
+        let Some(name) = usize::try_from(e.attr_a)
+            .ok()
+            .and_then(|t| techs.names.get(&t))
+        else {
+            continue;
+        };
+        let Some(kind) = super::units::resource(e.attr_b) else {
+            continue;
+        };
+        let at = match out.iter().position(|c| &c.tech == name) {
+            Some(at) => at,
+            None => {
+                out.push(oar_data::TechCostChange {
+                    tech: name.clone(),
+                    change: [0; 4],
+                });
+                out.len() - 1
+            }
+        };
+        let change = &mut out[at].change;
+        change[kind.index()] += e.attr_d as i32;
+    }
+    out
+}
+
 /// Whether an effect of type 1 changes a slot that conversion reads, so
 /// that the converter does not report it as left out.
 pub fn is_known_slot_effect(dat: &Dat, type_id: u8, slot: i16) -> bool {

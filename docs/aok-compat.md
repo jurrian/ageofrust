@@ -79,8 +79,8 @@ The converter handles set, add and multiply effects on hit points, line of sight
 | attribute 19 | 60 | smart projectiles (Ballistics) | a flag on the projectile |
 | effect type 2 | 50 | enable or disable a unit | units are gated by their requirements today |
 | effect type 1 | 33 | change a player resource (starting resources, market and tribute rates, farm food) | the hidden numbers of `docs/de-unknowns.md` |
-| effect type 101 | 26 | change a technology's cost | an effect on technologies, not units |
-| effect type 103 | 8 | change a technology's time | the same |
+| effect type 101 | 26 | change a technology's cost | **done in 0.22.2** (per civilisation, `Civ.tech_costs`); the ones with no amount only remove a technology, which the tech tree does |
+| effect type 103 | 8 | change a technology's time | all 8 only remove a technology: nothing to do |
 | attribute 20 | 5 | minimum range (Murder Holes) | the sim has no minimum range |
 | attributes 21, 2, 107, 17 | 4, 4, 1, 1 | storage, garrison capacity, most projectiles, icon angle | |
 | work rates of units other than the villager | 49 | | gatherer variants |

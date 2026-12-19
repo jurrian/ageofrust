@@ -121,6 +121,17 @@ pub fn convert_civs(dat: &Dat, units: &Units, techs: &Techs, report: &mut Report
                     dat.techs[tech].head.tech_effect_id,
                 ));
             }
+            let mut tech_costs = Vec::new();
+            let free: Vec<i16> = free_techs(dat, index)
+                .iter()
+                .map(|&t| dat.techs[t].head.tech_effect_id)
+                .collect();
+            for bundle in [civ.tech_tree_id, civ.team_bonus_id]
+                .into_iter()
+                .chain(free)
+            {
+                tech_costs.extend(crate::map::monks::tech_costs(dat, bundle, techs));
+            }
             let (resources, starting_scout) = resources(&civ.resources, units, report);
             Civ {
                 name,
@@ -134,6 +145,7 @@ pub fn convert_civs(dat: &Dat, units: &Units, techs: &Techs, report: &mut Report
                 starting_scout,
                 slots: crate::map::monks::civ_slots(dat, &civ.resources),
                 slot_effects,
+                tech_costs,
             }
         })
         .collect()

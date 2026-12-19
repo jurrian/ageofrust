@@ -52,6 +52,10 @@ pub struct Civ {
     /// Changes to the player slots its players get when the game starts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slot_effects: Vec<crate::SlotEffect>,
+    /// Technologies that cost this civilisation more or less than the
+    /// technology says: the change per resource, in food, wood, gold, stone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tech_costs: Vec<TechCostChange>,
 }
 
 impl Civ {
@@ -59,4 +63,13 @@ impl Civ {
     pub fn resource(&self, name: &str) -> Option<Fixed> {
         self.resources.get(name).copied()
     }
+}
+
+/// A civilisation's change to the price of one technology.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct TechCostChange {
+    /// The technology's name.
+    pub tech: String,
+    /// Added to its price: food, wood, gold, stone. The price never goes below 0.
+    pub change: [i32; 4],
 }

@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.22.2] - 2026-12-19
+
+### Fixed
+
+- **Civilisations pay their own price for technologies:** the Byzantines' cheaper Imperial Age and the Turks' cheaper gunpowder technologies, among others, were left out of the game; now they count.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 21, so this version cannot play against older ones.
+- **Converted data:** the data format is 17, so the data is converted again on the first start.
+
 ## [0.22.1] - 2026-12-19
 
 ### Added

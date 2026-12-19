@@ -61,6 +61,20 @@ impl Sim {
             && !queued
     }
 
+    /// What `tech` costs `player`: the technology's price with the changes
+    /// its civilisation has (the Byzantines' cheaper Imperial Age), never below 0.
+    pub fn tech_price(&self, player: PlayerId, tech: TechId) -> [u32; 4] {
+        let t = self.data.tech(tech);
+        let mut cost = t.cost.as_array();
+        let civ = self.data.civ(self.players[usize::from(player.0)].civ);
+        for c in civ.tech_costs.iter().filter(|c| c.tech == t.name) {
+            for (v, d) in cost.iter_mut().zip(c.change) {
+                *v = u32::try_from((i64::from(*v) + i64::from(d)).max(0)).unwrap_or(0);
+            }
+        }
+        cost
+    }
+
     /// Applies a research command: pays and queues the tech.
     pub(crate) fn order_research(&mut self, player: PlayerId, building: UnitId, tech: TechId) {
         let Some(i) = self.owned(player, building) else {
@@ -73,7 +87,7 @@ impl Sim {
             });
             return;
         }
-        if !self.pay(player, self.data.tech(tech).cost.as_array()) {
+        if !self.pay(player, self.tech_price(player, tech)) {
             self.rejections.push(Rejected {
                 player,
                 reason: Rejection::CannotAfford,
@@ -521,5 +535,30 @@ mod tests {
             }
         }
         panic!("a finished barracks should have met the requirement");
+    }
+
+    #[test]
+    fn a_civilisation_can_pay_less_for_a_tech_but_never_below_nothing() {
+        let mut d = (*data()).clone();
+        d.civs[0].tech_costs = vec![oar_data::TechCostChange {
+            tech: d.tech(FEUDAL).name.clone(),
+            change: [-100, 0, 0, -10_000],
+        }];
+        let sim = Sim::new(
+            std::sync::Arc::new(d),
+            &GameSetup {
+                seed: 1,
+                players: 1,
+                resources: [0; 4],
+                civs: vec![CivId(0)],
+                map: Map::new(8, 8, TerrainId(0)),
+                units: vec![],
+            },
+        )
+        .unwrap();
+        let plain = sim.data().tech(FEUDAL).cost.as_array();
+        let paid = sim.tech_price(P0, FEUDAL);
+        assert_eq!(paid[0], plain[0].saturating_sub(100));
+        assert_eq!(paid[3], 0);
     }
 }

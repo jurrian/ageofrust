@@ -367,6 +367,9 @@ pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Optio
         SET => Op::Set,
         ADD => Op::Add,
         MULTIPLY => Op::Multiply,
+        // Technology prices are the civilisation's (`monks::tech_costs`); the
+        // ones with no amount take a technology away, which the tech tree does.
+        101 | 103 => return None,
         other => {
             report.note(format!("effect type {other} left out"));
             return None;
