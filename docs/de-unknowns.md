@@ -309,6 +309,16 @@ The order weighs how much of the game a rule touches against how likely the exec
 
 The rest (U-PROD, U-GARR, U-VIS, U-COMBAT-6, U-COMBAT-9, U-COMBAT-10, U-ECO-2, U-ECO-5) is quicker to measure in DE than to find in the executable. Q16 (production) and Q17 (defeat) are searched anyway.
 
+## The original Age of Kings as a Rosetta Stone
+
+The user supplied the 1999 *Age of Kings* install (`~/Downloads/AOE2`). Its game executable `GAME/EMPIRES2.EXE` (2.5 MB) runs on the same Genie engine DE still uses, and is **not encrypted**: the CD's SafeDisc only gates running the game (it wraps the entry point; the `SECDRV.SYS` driver checks the disc), while the code section is plaintext. Static disassembly never touches SafeDisc, and the game is not run.
+
+It decompiles cleanly: 7,388 functions in about a minute (`~/oar-re/aok/`, project `proj`, decompiled C in `decomp/`, index in `results/index.tsv`; `import.sh`, `decomp.sh`, `refsto.sh`, `decompat.sh`, `listing.sh` drive Ghidra; reuse `~/oar-re/night/scripts/show.py ADDR results/index.tsv`). It keeps the engine class and method names in debug strings (`RGE_RANDOM_MAP_MODULE::`, `TRIBE_Screen_Options::draw`, `World: new_game`, `diam_map::draw_objects`), the same families DE leaks through RTTI.
+
+**What it is for, and its limit.** AoK gives the unencrypted *shape* of each Genie algorithm and the fields it reads. It is a lead, not the answer (CLAUDE.md): DE rebalanced the engine, so every number and any changed rule is confirmed against DE (its readable code, or a measurement) before it settles an entry. The workflow per rule: read the algorithm in AoK, find DE's version of the same function in the readable DE code (guided by the class names, field offsets and the algorithm shape), read DE's constants there, and measure in DE only for a constant that sits in an encrypted DE function.
+
+**First dig (combat), proof that it works.** The elevation damage multiplier is `FUN_00534700`: 1.25x when the attacker is higher, 0.75x when lower (the famous AoK values; must be confirmed in DE). `FUN_005313f3` combines it with unit-versus-building multipliers held in globals. Both are called through a vtable (slot referenced at `0x627950`), so the full attack-versus-armour damage loop is reached by resolving that vtable: the next focused step.
+
 ## The night run
 
 `~/oar-re/night/night.sh` runs unattended (as the user service `oar-ghidra-night`, which keeps the machine from sleeping) and needs no language model:
