@@ -7,6 +7,13 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-19
+
+### Changed
+
+- **The game runs at The Age of Kings' Normal speed:** its game seconds pass 1.5 times as fast as real seconds, so units walk, train, build and gather 1.5 times faster than before, as in the original. Animations keep up. The Definitive Edition rules still run at speed 1 until that game's value is known.
+- **Converted data:** the data format is 14, so the data is converted again on the first start.
+
 ## [0.20.0] - 2026-12-19
 
 ### Changed

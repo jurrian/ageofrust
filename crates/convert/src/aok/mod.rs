@@ -9,6 +9,12 @@
 /// The data file, relative to the install folder.
 pub const DAT_PATH: &str = "GAME/DATA/EMPIRES2.DAT";
 
+/// Game seconds per real second at The Age of Kings' Normal speed. The game
+/// offers Slow (1.0), Normal (1.5) and Fast (2.0), by the labels in its
+/// language file (strings 13101 to 13103) and the values its settings code
+/// compares the speed with; Normal is what a game starts at.
+pub const NORMAL_SPEED: (i64, i64) = (3, 2);
+
 /// The language file, which holds the game's text, relative to the install folder.
 pub const LANGUAGE_PATH: &str = "GAME/LANGUAGE.DLL";
 

@@ -48,6 +48,10 @@ The order matters: the AoK numbers come first (phases 1 and 2), because the user
 5. **1.0.0.** Released when the criteria in `CLAUDE.md` (Versioning) are met and the user says yes. The version bump to a major is never made without the user.
 6. **2.0.0: map DE.** Start from `docs/aok-vs-de.md`.
 
+## Permission for 1.0.0
+
+The user said on 2026-12-19: **1.0.0 may be released once the gaps are closed.** The gaps are the ones in `docs/aok-compat.md` (effects, animation length, resource slots) and the missing mechanics in `docs/aok-rules.md` (conversion and healing, repair, relics, trade, siege unpacking, ships), as far as the user then says they are needed. This is a MAJOR VERSION, so the session that makes the bump still says so in capitals and checks that the gaps are closed, but does not need to ask again.
+
 ## Decisions
 
 Decided by the user on 2026-12-19:

@@ -142,6 +142,10 @@ pub fn convert_install(
     let (mut data, mut report) =
         crate::map::convert_with(&rules.dat, &rules.strings, &palette, &rules.shared);
     data.ruleset = install.ruleset;
+    if install.ruleset == Ruleset::Aok {
+        let (numerator, denominator) = crate::aok::NORMAL_SPEED;
+        data.game_speed = oar_core::Fixed::from_ratio(numerator, denominator);
+    }
     if install.ruleset == Ruleset::De && rules.shared.0.is_empty() {
         report.note("sharedbuildings.json missing: paired units train in both buildings");
     }

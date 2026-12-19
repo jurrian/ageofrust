@@ -177,6 +177,13 @@ pub fn default_dir(ruleset: Ruleset) -> Option<PathBuf> {
     oar_convert::paths::data_dir(std::env::consts::OS, |k| std::env::var(k).ok(), ruleset)
 }
 
+/// How long one simulation tick lasts in real time: the tick of game seconds
+/// divided by the game speed (the data's, 1.5 at The Age of Kings' Normal).
+pub fn tick_duration(data: &GameData) -> std::time::Duration {
+    let speed = f64::from(data.game_speed.to_f32()).max(0.01);
+    std::time::Duration::from_secs_f64(1.0 / (f64::from(oar_sim::TICKS_PER_SECOND) * speed))
+}
+
 /// The message for a civilisation name the data does not have, with some
 /// names that it does.
 pub fn unknown_civ(data: &GameData, name: &str) -> String {
@@ -602,6 +609,21 @@ mod tests {
             .map(|u| data.unit_type(u.unit_type).name.as_str())
             .collect();
         assert_eq!(types, ["scout", "militia", "scout", "villager"]);
+    }
+
+    #[test]
+    fn a_tick_lasts_less_real_time_at_a_higher_game_speed() {
+        let mut data = super::sandbox(None).data.as_ref().clone();
+        let normal = super::tick_duration(&data);
+        assert_eq!(
+            normal,
+            std::time::Duration::from_secs(1) / oar_sim::TICKS_PER_SECOND,
+            "speed 1 is one game second per real second"
+        );
+        data.game_speed = oar_core::Fixed::from_ratio(3, 2);
+        let fast = super::tick_duration(&data);
+        let ratio = normal.as_secs_f64() / fast.as_secs_f64();
+        assert!((ratio - 1.5).abs() < 1e-3, "{ratio}");
     }
 
     #[test]

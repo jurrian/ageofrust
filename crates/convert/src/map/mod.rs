@@ -101,6 +101,8 @@ pub fn convert_with(
         civs,
         // This converter reads DE's file; the Age of Kings' data is marked by its caller.
         ruleset: oar_data::Ruleset::De,
+        // DE's speed is not known yet (`docs/de-unknowns.md`, U-TIME-1).
+        game_speed: oar_core::Fixed::ONE,
     };
     (data, report)
 }

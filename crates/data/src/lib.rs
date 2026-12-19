@@ -429,6 +429,15 @@ pub struct GameData {
     /// The rules the data holds. Data from before there were rulesets is DE's.
     #[serde(default = "ruleset::before_rulesets")]
     pub ruleset: Ruleset,
+    /// Game seconds that pass in one real second: the data's times (training,
+    /// building, gathering, reload, walking) are in game seconds. 1 when the
+    /// data does not say.
+    #[serde(default = "one")]
+    pub game_speed: Fixed,
+}
+
+fn one() -> Fixed {
+    Fixed::ONE
 }
 
 /// Why game data failed to load.
@@ -741,6 +750,12 @@ impl GameData {
     }
 
     fn validate(&self) -> Result<(), DataError> {
+        if self.game_speed <= Fixed::ZERO || self.game_speed > Fixed::from_int(16) {
+            return Err(DataError::Invalid {
+                name: "game_speed".to_owned(),
+                reason: "must be above 0 and at most 16".to_owned(),
+            });
+        }
         unique_names("terrain", self.terrains.iter().map(|t| t.name.as_str()))?;
         unique_names("unit type", self.unit_types.iter().map(|u| u.name.as_str()))?;
         unique_names("tech", self.techs.iter().map(|t| t.name.as_str()))?;
@@ -918,6 +933,10 @@ impl GameData {
         // had before rulesets existed (replays record it).
         if self.ruleset != Ruleset::De {
             hash_str(self.ruleset.id(), &mut h);
+        }
+        // Likewise the speed, which only the newer data has.
+        if self.game_speed != Fixed::ONE {
+            self.game_speed.hash_state(&mut h);
         }
         (self.armor_classes.len() as u64).hash_state(&mut h);
         for c in &self.armor_classes {
@@ -1169,7 +1188,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 13;
+pub const DATA_FORMAT: u32 = 14;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {
@@ -1317,6 +1336,26 @@ mod tests {
                 "{to}: {:?}",
                 GameData::from_ron(&text)
             );
+        }
+    }
+
+    #[test]
+    fn the_game_speed_defaults_to_one_is_checked_and_is_in_the_checksum() {
+        let base = sandbox();
+        assert_eq!(base.game_speed, Fixed::ONE, "data without one runs at 1");
+        let mut fast = base.clone();
+        fast.game_speed = Fixed::from_ratio(3, 2);
+        assert_ne!(fast.checksum(), base.checksum());
+        let text = ron::ser::to_string(&fast).unwrap();
+        assert_eq!(
+            GameData::from_ron(&text).unwrap().game_speed,
+            Fixed::from_ratio(3, 2)
+        );
+        for bad in [Fixed::ZERO, Fixed::from_int(-1), Fixed::from_int(17)] {
+            let mut data = base.clone();
+            data.game_speed = bad;
+            let text = ron::ser::to_string(&data).unwrap();
+            assert!(GameData::from_ron(&text).is_err(), "{bad:?}");
         }
     }
 

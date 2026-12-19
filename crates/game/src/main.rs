@@ -35,9 +35,7 @@ use bevy::prelude::*;
 use oar_core::Phys2;
 use oar_data::{GameData, ResourceKind, UnitTypeId};
 use oar_net::{ClientLobby, DesyncReport, HostLobby, NetError, write_report};
-use oar_sim::{
-    Command, CommandPayload, GameSetup, PlayerId, Sim, TICKS_PER_SECOND, Task, Unit, UnitId,
-};
+use oar_sim::{Command, CommandPayload, GameSetup, PlayerId, Sim, Task, Unit, UnitId};
 
 use crate::fog::Fog;
 use crate::net::{Mode, Net};
@@ -905,7 +903,7 @@ fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>, content: Res<cont
         game.net = Net::Ended(e.to_string());
     }
     let game = &mut *game;
-    let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
+    let tick = content::tick_duration(&game.data);
     let mut steps = 0;
     if game.stop_at == Some(game.sim.tick()) {
         return;
@@ -1108,7 +1106,7 @@ fn draw_units(
     mut cues: ResMut<audio::Cues>,
     mut views: Query<UnitViewParts>,
 ) {
-    let tick = Duration::from_secs(1) / TICKS_PER_SECOND;
+    let tick = content::tick_duration(&game.data);
     let alpha = (game.accumulator.as_secs_f32() / tick.as_secs_f32()).min(1.0);
     for (entity, view, mut transform, mut visibility, sprited, voice) in &mut views {
         let Some(unit) = game.sim.unit(view.0) else {
@@ -1317,7 +1315,8 @@ fn animate_sprites(
         let layers = sprites::parts(&sheets.manifest, graphics, role, job, carrying);
         let player = unit.owner.map_or(0, |p| usize::from(p.0));
         // Each unit's animation starts at its own phase.
-        let elapsed = time.elapsed_secs() + (unit.id.0 % 97) as f32 * 0.37;
+        let elapsed =
+            (time.elapsed_secs() + (unit.id.0 % 97) as f32 * 0.37) * game.data.game_speed.to_f32();
         let alpha = if unit.is_complete() { 1.0 } else { 0.5 };
         while sprited.parts.len() < layers.len() {
             let part = commands
@@ -1421,6 +1420,7 @@ type CorpsePart = (&'static mut Sprite, &'static mut Transform);
 )]
 fn animate_corpses(
     mut commands: Commands,
+    game: Res<Game>,
     content: Res<content::Content>,
     time: Res<Time>,
     mut cache: ResMut<sprites::SheetCache>,
@@ -1435,7 +1435,7 @@ fn animate_corpses(
     };
     sound_frames.retain(|corpse, _| corpses.contains(*corpse));
     for (entity, corpse, place, visibility) in &corpses {
-        let elapsed = time.elapsed_secs() - corpse.started;
+        let elapsed = (time.elapsed_secs() - corpse.started) * game.data.game_speed.to_f32();
         let Some(graphic) = sheets.manifest.graphics.get(&corpse.graphic) else {
             commands.entity(entity).despawn();
             continue;

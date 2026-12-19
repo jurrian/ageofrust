@@ -21,6 +21,8 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 ## Time and speed
 
 ### U-TIME-1 Game speed
+
+> **Answered for The Age of Kings (2026-12-19), see `docs/aok-rules.md`:** Normal is 1.5 game seconds per real second (Slow 1.0, Fast 2.0), and the game runs at it since 0.21.0. DE's own value is still not known; the data says 1 for DE until it is.
 - **Ours:** one game second is one real second (`TICKS_PER_SECOND` 20); every rate in the data is applied per real second.
 - **Leads:** DE's Normal speed runs at 1.7 times real time (from memory). The scout feels slow (TODO).
 - **Find it:** measure in DE: time a scout across a known number of tiles, and time a villager trained at the town centre (the `.dat` gives 25 s). Executable: a 1.7 or 1.5 float near the game-speed setting.

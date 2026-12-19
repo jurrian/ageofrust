@@ -37,7 +37,7 @@ pub fn draw(
     mut arrows: Query<(Entity, &Arrow, &mut Transform, &mut Visibility)>,
 ) {
     let sim = &game.sim;
-    let tick = std::time::Duration::from_secs(1) / oar_sim::TICKS_PER_SECOND;
+    let tick = crate::content::tick_duration(&game.data);
     let alpha = (game.accumulator.as_secs_f32() / tick.as_secs_f32()).min(1.0);
     // Units are drawn from the tick before to this one, so an arrow is too.
     let now = sim.tick().saturating_sub(1) as f32 + alpha;
