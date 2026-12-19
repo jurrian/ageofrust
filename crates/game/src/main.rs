@@ -12,6 +12,7 @@ mod fps;
 mod groups;
 mod hud;
 mod input;
+mod lobby;
 mod menu;
 mod minimap;
 mod net;
@@ -243,7 +244,8 @@ fn add_game_systems(app: &mut App) {
         )
             .chain()
             .run_if(in_state(AppState::Playing)),
-    );
+    )
+    .add_systems(Update, lobby::show.run_if(in_state(AppState::Playing)));
 }
 
 /// Whether the player is in the menus or in a game.
@@ -696,11 +698,10 @@ fn start_network_game(game: &mut Game) -> Result<(), NetError> {
     match &mut game.net {
         Net::Hosting(lobby) => {
             lobby.poll()?;
-            if lobby.full() {
-                let Net::Hosting(lobby) = std::mem::replace(&mut game.net, Net::Offline) else {
-                    unreachable!()
-                };
-                game.net = Net::Playing(lobby.start()?);
+            // The host starts the game from the lobby; a scripted run
+            // (`--exit-at`) has nobody to press the button.
+            if lobby.full() && game.stop_at.is_some() {
+                lobby::start_hosted(game)?;
             }
         }
         Net::Joining(lobby) => {
@@ -708,7 +709,11 @@ fn start_network_game(game: &mut Game) -> Result<(), NetError> {
                 let Net::Joining(lobby) = std::mem::replace(&mut game.net, Net::Offline) else {
                     unreachable!()
                 };
-                let setup = lobby.setup().expect("started lobbies have a setup").clone();
+                let mut setup = lobby.setup().expect("started lobbies have a setup");
+                // The same civilisation scouts as the host made for these civilisations.
+                if lobby.snapshot().is_none() {
+                    content::civ_start_units(&mut setup, &game.data);
+                }
                 game.player = lobby.player().expect("started lobbies have a player");
                 game.sim = match lobby.snapshot() {
                     // A saved game: the state the host sent, at its tick.
@@ -1540,7 +1545,9 @@ mod tests {
 
     use super::{AppState, Game, Launch, add_lifecycle};
     use crate::menu::{Action, Field, MenuButton, MenuStatus};
-    use crate::net::Mode;
+    use crate::net::{Mode, Net};
+    use crate::{PlayerId, lobby};
+    use std::time::Duration;
 
     /// A headless app with the game's lifecycle and nothing drawn.
     fn app(launch: Mode) -> App {
@@ -1646,6 +1653,96 @@ mod tests {
         assert_eq!(game.sim.tick(), saved_tick, "the saved moment is back");
         assert!(game.menu_open, "a loaded game starts paused");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_player_joins_the_lobby_picks_a_civilisation_and_the_host_starts_the_game() {
+        let mut host = app(Mode::Host(0));
+        host.add_systems(
+            Update,
+            super::advance_simulation.run_if(in_state(AppState::Playing)),
+        );
+        enter(&mut host, AppState::Playing);
+        let addr = {
+            let game = host.world().resource::<Game>();
+            let Net::Hosting(lobby) = &game.net else {
+                panic!("the host waits in its lobby")
+            };
+            lobby.local_addr().unwrap()
+        };
+        let addr = std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, addr.port()));
+        let mut guest = app(Mode::Join(addr));
+        guest.add_systems(
+            Update,
+            super::advance_simulation.run_if(in_state(AppState::Playing)),
+        );
+        enter(&mut guest, AppState::Playing);
+        let begin = std::time::Instant::now();
+        let joined =
+            |app: &App| lobby::summary(app.world().resource::<Game>()).is_some_and(|s| s.full());
+        while !(joined(&host) && joined(&guest)) {
+            host.update();
+            guest.update();
+            assert!(
+                begin.elapsed() < Duration::from_secs(10),
+                "the lobby never filled"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // The lobby lists both, and the guest sees which place is theirs.
+        let seen = lobby::summary(guest.world().resource::<Game>()).unwrap();
+        assert_eq!(seen.me, Some(1));
+        assert_eq!(seen.rows.len(), 2);
+        // The guest picks a civilisation; the host sees it, then starts.
+        let before = lobby::summary(host.world().resource::<Game>())
+            .unwrap()
+            .rows[1]
+            .1
+            .clone();
+        lobby::cycle_civ(&mut guest.world_mut().resource_mut::<Game>());
+        let begin = std::time::Instant::now();
+        while lobby::summary(host.world().resource::<Game>())
+            .unwrap()
+            .rows[1]
+            .1
+            == before
+        {
+            host.update();
+            guest.update();
+            assert!(
+                begin.elapsed() < Duration::from_secs(10),
+                "the pick never arrived"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        lobby::start_hosted(&mut host.world_mut().resource_mut::<Game>()).unwrap();
+        let begin = std::time::Instant::now();
+        while !matches!(guest.world().resource::<Game>().net, Net::Playing(_)) {
+            host.update();
+            guest.update();
+            assert!(
+                begin.elapsed() < Duration::from_secs(10),
+                "the guest never started"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(matches!(
+            host.world().resource::<Game>().net,
+            Net::Playing(_)
+        ));
+        assert_eq!(guest.world().resource::<Game>().player, PlayerId(1));
+        // Both play on, and agree.
+        for _ in 0..200 {
+            host.update();
+            guest.update();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let (h, g) = (
+            host.world().resource::<Game>(),
+            guest.world().resource::<Game>(),
+        );
+        assert!(h.sim.tick() > 0 && g.sim.tick() > 0, "both simulate");
+        assert!(!matches!(h.net, Net::Ended(_)) && !matches!(g.net, Net::Ended(_)));
     }
 
     #[test]

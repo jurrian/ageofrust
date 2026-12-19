@@ -783,22 +783,8 @@ fn messages(game: &Game) -> String {
     }
     match &game.net {
         Net::Offline | Net::Playing(_) => {}
-        Net::Hosting(lobby) => {
-            let port = lobby.local_addr().map_or(0, |a| a.port());
-            lines.push(format!(
-                "Hosting on UDP port {port}: {} of {} players ({})",
-                lobby.names().len(),
-                game.setup.players,
-                lobby.names().join(", ")
-            ));
-        }
-        Net::Joining(lobby) => lines.push(match lobby.player() {
-            Some(p) => format!(
-                "Joined as player {}, waiting for the host to start",
-                p.0 + 1
-            ),
-            None => "Connecting to the host".into(),
-        }),
+        // The lobby panel says it (`lobby.rs`).
+        Net::Hosting(_) | Net::Joining(_) => {}
         Net::Ended(e) => lines.push(format!("Game over: {e}")),
     }
     let others = (0..game.setup.players)

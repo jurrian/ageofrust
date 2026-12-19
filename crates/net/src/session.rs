@@ -157,6 +157,11 @@ impl HostLobby {
         Ok(())
     }
 
+    /// Whether the lobby is for a saved game.
+    pub fn is_saved(&self) -> bool {
+        self.host.snapshot_parts().is_some()
+    }
+
     /// The host chooses its own civilisation.
     pub fn pick(&mut self, civ: oar_data::CivId) {
         if self.host.pick(PlayerId(0), civ) {

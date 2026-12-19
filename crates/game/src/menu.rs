@@ -49,6 +49,10 @@ pub enum Action {
     SaveAs,
     /// A listed slot: saved over on the save page, loaded on the load page.
     Slot(usize),
+    /// Choose the next civilisation in the lobby.
+    CycleCiv,
+    /// The host starts the game from the lobby.
+    StartGame,
 }
 
 /// Which page of the in-game menu shows.
@@ -237,7 +241,7 @@ fn spawn(
         });
 }
 
-fn label(panel: &mut ChildSpawnerCommands, text: &str) {
+pub(crate) fn label(panel: &mut ChildSpawnerCommands, text: &str) {
     panel.spawn((
         Text::new(text),
         TextFont::from_font_size(15.0),
@@ -268,7 +272,24 @@ fn field(panel: &mut ChildSpawnerCommands, kind: Field, value: &str, focus: bool
     }
 }
 
-fn button(panel: &mut ChildSpawnerCommands, skin: Option<&Skin>, action: Action, text: &str) {
+pub(crate) fn title(panel: &mut ChildSpawnerCommands, text: &str) {
+    panel.spawn((
+        Text::new(text),
+        TextFont::from_font_size(24.0),
+        Node {
+            align_self: AlignSelf::Center,
+            margin: px(8.0).bottom(),
+            ..default()
+        },
+    ));
+}
+
+pub(crate) fn button(
+    panel: &mut ChildSpawnerCommands,
+    skin: Option<&Skin>,
+    action: Action,
+    text: &str,
+) {
     let mut button = panel.spawn((
         MenuButton(action),
         Button,
@@ -356,6 +377,20 @@ fn activate(
             status.0.clear();
             if *page != MenuPage::Main {
                 slots.0 = folder.list();
+            }
+            return;
+        }
+        Action::CycleCiv => {
+            if let Some(mut game) = game {
+                crate::lobby::cycle_civ(&mut game);
+            }
+            return;
+        }
+        Action::StartGame => {
+            if let Some(mut game) = game
+                && let Err(e) = crate::lobby::start_hosted(&mut game)
+            {
+                game.net = crate::net::Net::Ended(e.to_string());
             }
             return;
         }

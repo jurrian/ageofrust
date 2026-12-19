@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-19
+
+### Added
+
+- **A lobby for network games:** hosting or joining now opens a lobby over the game. It lists every place with the player's name and civilisation, and which is yours. Each player can change their own civilisation, and everyone sees it at once. The host starts the game when every place is taken. A player who leaves the lobby frees their place for the next one; the players after them move up. A scripted run (`--exit-at`) still starts by itself when full.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 15, so this version cannot play against older ones.
+
 ## [0.17.0] - 2026-12-19
 
 ### Added
