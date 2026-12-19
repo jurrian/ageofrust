@@ -119,10 +119,9 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** which class and flag the counters follow; the executable at `00530360` and `00531400`.
 
 ### U-COMBAT-17 Blast damage
-- **Known:** the data gives each attack a blast width (mangonel 1, bombard cannon 0.5, bombard tower-class 1.5) and a blast attack level (1 trebuchet, 2 mangonel, ram, bombard cannon and towers, 3 everything else), and each unit a blast defense level (units 3, most buildings 2, scenery 0).
-- **Ours:** the hit also hurts, with the same attack, every other unit (anyone's, as in the game) within the blast width of where it lands whose defense level is at least the attack's level. A shot that misses its target still blasts where it lands.
-- **Unknown:** the executable's own comparison and whether the blast hurts at full strength at the edge; whether the hit on the target and the blast share one roll.
-- **Find it:** the code that applies a landing projectile's damage (`00533ff0` and what it calls).
+- **Known (0.29.1, from the executable's blast routine `00536730`):** a unit is hit when its blast defense level is at least the attack's blast level and its edge is within the blast width of where the attack lands; each such unit is hit with the attack's accuracy as its chance; a shot's blast does `(width - distance) / width` of the attack's damage, a melee blast (range 1 or less) the full damage and only to others' units; a shot's blast hurts the attacker's own units too.
+- **Ours:** the same. A falloff part of under one hit point counts as one, as our hit points are whole.
+- **Unknown:** the halving for two unit ids (239 and 558) and the full blast for two others (527, 528) in that routine: which units they are.
 
 ### U-COMBAT-18 Volleys and arrows for what a building holds
 - **Known:** the data gives units a number of projectiles (Chu Ko Nu 3, Elite 5, Longboat 4) and buildings a base and most (Castle 5 to 21, Town Centre 1 to 11, Watch Tower 1 to 5) with a secondary projectile unit; siege has counts (Mangonel 6, Onager 8, Siege Onager 10) that are not several boulders.

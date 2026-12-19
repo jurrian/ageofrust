@@ -262,11 +262,13 @@ impl Sim {
         self.units[i].cooldown = reload;
     }
 
-    /// The blast of unit `shooter`'s attack where it lands, at `at`: every
-    /// unit within the blast width that is protected no better than the
-    /// attack's level takes the hit, whoever it belongs to. `except` was hit
-    /// already. Read from the data's blast fields (`U-COMBAT-17` in
-    /// `docs/de-unknowns.md`).
+    /// The blast of unit `shooter`'s attack where it lands, at `at`, as AoK's
+    /// blast routine (`00536730`) does it. Every unit whose blast defense is
+    /// at least the attack's level and whose edge is within the blast width
+    /// of `at` may be hit: each with the attack's accuracy as its chance. A
+    /// shot's blast weakens with distance, `(width - distance) / width`; a
+    /// melee blast (range 1 or less) does not, and spares the attacker's own
+    /// units, which a shot's blast hurts. `except` was hit already.
     pub(crate) fn blast_around(
         &mut self,
         shooter: usize,
@@ -278,20 +280,51 @@ impl Sim {
             return;
         }
         let (attacker, origin) = (self.units[shooter].id, self.units[shooter].pos);
+        let owner = self.units[shooter].owner;
         let Some(attack) = self.type_of(&self.units[shooter]).attack.clone() else {
             return;
         };
-        let hurt: Vec<(usize, u32)> = self
+        let melee = attack.range <= Fixed::ONE;
+        let shot = attack.projectile.is_some();
+        let apart = |a: Fixed, b: Fixed, r: Fixed| {
+            let d = if a > b { a - b } else { b - a };
+            if d > r { d - r } else { Fixed::ZERO }
+        };
+        let near: Vec<(usize, Fixed)> = self
             .units
             .iter()
             .enumerate()
             .filter(|(_, u)| u.hp > 0 && Some(u.id) != except && u.id != attacker)
-            .filter(|(_, u)| {
+            .filter(|(_, u)| !(melee && u.owner == owner))
+            .filter_map(|(k, u)| {
                 let t = self.type_of(u);
-                t.blast_defense >= level && (u.pos - at).length() <= width + t.radius
+                let r = match t.footprint {
+                    Some(size) => Fixed::from_int(i32::from(size)) / Fixed::from_int(2),
+                    None => t.radius,
+                };
+                let (dx, dy) = (apart(u.pos.ne, at.ne, r), apart(u.pos.se, at.se, r));
+                let d2 = dx * dx + dy * dy;
+                (t.blast_defense >= level && d2 < width * width).then_some((k, d2))
             })
-            .map(|(k, u)| (k, damage(self.data(), &attack, self.type_of(u))))
             .collect();
+        let mut hurt = Vec::new();
+        for (k, d2) in near {
+            let roll = Fixed::from_int(i32::try_from(self.rng.below(100)).unwrap_or(99));
+            if roll > attack.accuracy {
+                continue;
+            }
+            let full = damage(self.data(), &attack, self.type_of(&self.units[k]));
+            let d = if shot {
+                let left = (width - d2.sqrt()).max(Fixed::ZERO) / width;
+                let scaled = Fixed::from_int(i32::try_from(full).unwrap_or(i32::MAX)) * left;
+                u32::try_from(scaled.raw() >> Fixed::FRAC_BITS)
+                    .unwrap_or(0)
+                    .max(1)
+            } else {
+                full
+            };
+            hurt.push((k, d));
+        }
         for (k, d) in hurt {
             self.strike(k, d, attacker, origin);
         }

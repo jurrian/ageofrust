@@ -7,6 +7,13 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-19
+
+### Changed
+
+- **Area damage as in the original:** a mangonel's or cannon's blast hurts less the further a unit is from where it lands, and each unit in it may be missed (the attack's accuracy is the chance); a ram's or other melee blast does full damage but never to your own units. The rules are read from The Age of Kings' code.
+- **Multiplayer:** the protocol number is 42, so this version cannot play against older ones.
+
 ## [0.29.0] - 2026-12-19
 
 ### Added
