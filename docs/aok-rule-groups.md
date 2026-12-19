@@ -15,11 +15,12 @@ The rule fields in `docs/aok-unread-fields.md` fall into groups. Each group is o
 | 3 | Combat level and interaction: who may attack what | Unit `combat_level`, `interaction_mode`, Task `combat_level_flag` | not started | |
 | 4 | Blast and area damage | Unit `blast_defense_level`, Combat `blast_attack_level`, `blast_width` | **stand-in** (0.26.0: the blast follows the data's width and levels; the level comparison is the genie tools' reading, not yet read from the executable) | `U-COMBAT-17`, `blast_around` in `crates/sim/src/combat.rs` |
 | 5 | Projectiles: smart shots, piercing, volleys | Projectile `smart_mode`, `vanish_mode`, `hit_mode`, Combat `total_projectiles`, `max_total_projectiles`, `secondary_projectile_unit` | **stand-in** (Ballistics `U-COMBAT-15`, volleys of archers and ships `U-COMBAT-18`, 0.26.3; piercing `hit_mode` and the buildings' garrison arrows not started) | |
-| 6 | Terrain and foundations | Unit `convert_terrain`, `can_be_built_on`; Building `foundation_terrain_id`, `disappears_when_built`, `stack_unit_id`, `transform_unit` | not started | |
-| 7 | Recycling and what a death leaves | Unit `recyclable`, `create_doppelganger_on_death` | not started | |
+| 6 | Terrain and foundations | Unit `convert_terrain`, `can_be_built_on`; Building `foundation_terrain_id`, `disappears_when_built`, `stack_unit_id`, `transform_unit` | **done** where AoK uses it (0.26.3 audit): the ground under a building is drawn only; packing and unpacking are the siege stand-in (`U-SIEGE-1`); gates are a separate gap (row 11) | `docs/aok-rules.md` |
+| 7 | Recycling and what a death leaves | Unit `recyclable`, `create_doppelganger_on_death` | **done**: only arrows are recyclable and no unit makes a doppelganger; neither has a rule |  |
 | 8 | Gathering by itself | Unit `enable_auto_gather`, `resource_gather_group` | not started (part of group 1) | |
-| 9 | Technologies that research in full | Tech `full_tech_mode` | not started | |
+| 9 | Technologies that research in full | Tech `full_tech_mode` | **done**: all 28 are civilisations' own technologies, and each is disabled for the other 12 civilisations (checked on the converted data, 0.26.3) |  |
 | 10 | Heroes and flying | Combat `hero_mode`, Unit `fly_mode` | not started (heroes are DE's, 2.0.0) | |
+| 11 | Gates: own units pass, others do not; open and closed forms (`transform_unit`) | Building `transform_unit`, class 39 units | not started (the gate blocks everyone) | |
 
 Fields about sounds, graphics, the editor, hotkeys and language strings are not rule groups; they belong to the look (see the audit).
 
