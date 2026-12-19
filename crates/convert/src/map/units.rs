@@ -30,7 +30,19 @@ pub const BUILDER: usize = 118;
 /// Gaia unit classes that hold resources: berry bushes, stone mines, prey,
 /// predators (the boar),
 /// trees, gold mines and herdables.
-const RESOURCE_CLASSES: [i16; 7] = [7, 8, 9, 10, 15, 32, 58];
+const RESOURCE_CLASSES: [i16; 9] = [5, 7, 8, 9, 10, 15, 32, 33, 58];
+
+/// AoK's fish food: the resource a fishing ship takes from fish.
+const FISH_FOOD: i16 = 17;
+
+/// The resource a unit's storage of `kind` holds, fish food counting as food.
+fn stored(kind: i16) -> Option<ResourceKind> {
+    if kind == FISH_FOOD {
+        Some(ResourceKind::Food)
+    } else {
+        resource(kind)
+    }
+}
 
 /// The farm class, whose food DE sets at game start through a resource the
 /// schema has no place for.
@@ -183,7 +195,7 @@ fn selected(dat: &Dat) -> Vec<usize> {
                 .head
                 .resource_storage
                 .iter()
-                .any(|s| resource(s.kind).is_some() && s.amount > 0.0);
+                .any(|s| stored(s.kind).is_some() && s.amount > 0.0);
             (RESOURCE_CLASSES.contains(&u.object.head.unit_class) && holds).then_some(id)
         }));
     }
@@ -308,6 +320,45 @@ pub fn convert_units_with(
                     .map(|a| fixed(a.head.work_rate))
                     .filter(|&r| r > Fixed::ZERO),
             });
+        }
+    }
+    // Fishing ships take food from fish and bring it to docks.
+    for &id in &ids {
+        let (Some(unit), Some(&at)) = (source(dat, id), index.get(&id)) else {
+            continue;
+        };
+        let Some(action) = unit.action.as_ref() else {
+            continue;
+        };
+        let fishing = dat
+            .unit_tasks
+            .get(id)
+            .and_then(|t| t.as_ref())
+            .into_iter()
+            .flatten()
+            .find(|t| t.kind == 5 && t.resource_in == i16::from(FISH_FOOD as i8));
+        let Some(task) = fishing else {
+            continue;
+        };
+        let capacity = u32::try_from(unit.object.head.resource_capacity).unwrap_or(0);
+        let rate = fixed(action.head.work_rate * task.work_value1);
+        if capacity > 0 && rate > Fixed::ZERO {
+            types[at].gatherer = Some(Gatherer {
+                capacity,
+                rates: vec![GatherRate {
+                    kind: ResourceKind::Food,
+                    rate,
+                }],
+                hunt: None,
+                hunt_rate: None,
+            });
+            for &site in &action.drop_sites {
+                if let Some(&b) = usize::try_from(site).ok().and_then(|s| index.get(&s))
+                    && !types[b].dropsite.contains(&ResourceKind::Food)
+                {
+                    types[b].dropsite.push(ResourceKind::Food);
+                }
+            }
         }
     }
     for t in &mut types {
@@ -575,7 +626,7 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         .iter()
         .find_map(|s| {
             Some(Supply {
-                kind: resource(s.kind)?,
+                kind: stored(s.kind)?,
                 amount: amount(s.amount),
             })
         })

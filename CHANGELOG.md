@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-19
+
+### Added
+
+- **Fishing:** fish and whales swim in the water as sources of food, and fishing ships catch them (15 at a time) and bring the food to a Dock.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 26, so this version cannot play against older ones.
+- **Converted data:** the data format is 22, so the data is converted again on the first start.
+
 ## [0.24.0] - 2026-12-19
 
 ### Added
