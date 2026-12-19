@@ -24,6 +24,7 @@ mod v3;
 mod v4;
 mod v5;
 mod v6;
+mod v7;
 
 use std::fmt;
 
@@ -34,7 +35,7 @@ pub use compat::{Compat, check};
 pub use schema::*;
 
 /// The save file format written by this game.
-pub const SAVE_FORMAT: u32 = 7;
+pub const SAVE_FORMAT: u32 = 8;
 /// The game version, written into every save.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -161,21 +162,31 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
             .migrate()
             .migrate()
             .migrate()
+            .migrate()
             .migrate())
     } else if format == 2 {
         let old: v2::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
-        Ok(old.migrate().migrate().migrate().migrate().migrate())
+        Ok(old
+            .migrate()
+            .migrate()
+            .migrate()
+            .migrate()
+            .migrate()
+            .migrate())
     } else if format == 3 {
         let old: v3::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
-        Ok(old.migrate().migrate().migrate().migrate())
+        Ok(old.migrate().migrate().migrate().migrate().migrate())
     } else if format == 4 {
         let old: v4::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
-        Ok(old.migrate().migrate().migrate())
+        Ok(old.migrate().migrate().migrate().migrate())
     } else if format == 5 {
         let old: v5::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
-        Ok(old.migrate().migrate())
+        Ok(old.migrate().migrate().migrate())
     } else if format == 6 {
         let old: v6::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
+        Ok(old.migrate().migrate())
+    } else if format == 7 {
+        let old: v7::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
         Ok(old.migrate())
     } else if format > SAVE_FORMAT {
         Err(SaveError::TooNew { format })
@@ -236,6 +247,7 @@ mod tests {
             decay: Some(7),
             faith: 6_553_600,
             heal_progress: 12_345,
+            trade_home: Some(9),
             garrisoned: Vec::new(),
         }
     }
@@ -259,6 +271,7 @@ mod tests {
             },
             TaskSave::Heal { target: 9 },
             TaskSave::Repair { target: 10 },
+            TaskSave::Trade { target: 11 },
         ];
         let units = tasks
             .into_iter()
@@ -293,6 +306,7 @@ mod tests {
                 players: vec![PlayerSave {
                     civ: "britons".into(),
                     researched: vec!["loom".into()],
+                    market: Some(([65_536, 67_501, 85_196], [1, 0, -2])),
                 }],
                 map: MapSave {
                     width: 2,

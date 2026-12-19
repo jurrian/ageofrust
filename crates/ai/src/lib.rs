@@ -682,6 +682,10 @@ mod tests {
                 CommandPayload::Reseed { farm } => assert!(own(farm)),
                 CommandPayload::Garrison { units, .. } => assert!(units.iter().all(own)),
                 CommandPayload::Ungarrison { building } => assert!(own(building)),
+                CommandPayload::Buy { .. }
+                | CommandPayload::Sell { .. }
+                | CommandPayload::Tribute { .. } => {}
+                CommandPayload::Trade { units, .. } => assert!(units.iter().all(own)),
                 CommandPayload::Resign => panic!("the AI never resigns"),
             }
         }

@@ -35,8 +35,8 @@ A unit's data lists the tasks it can do. These are the kinds AoK's units use (th
 | 105 | heal | 5 | yes (0.22.0, see "Monks") |
 | 106 | repair | 2 | buildings yes (0.22.1, see below); ships and siege no |
 | 107 | get auto-converted (livestock, relics) | 2 | **no** |
-| 111 | trade | 6 | **no**: no market trade, no trade carts |
-| 131 | trade off the map | 4 | **no** |
+| 111 | trade | 6 | yes (0.23.0, see "Trade") |
+| 131 | trade off the map | 4 | **no** (the carts have it; unread) |
 | 120 | wonder victory | 1 | **no** |
 | 125 | unpack and attack (trebuchets, siege) | 5 | **no**: siege does not unpack |
 | 132, 135, 136 | pick up, take, drop a unit (relics) | 3, 4, 11 | **no** |
@@ -46,6 +46,10 @@ A unit's data lists the tasks it can do. These are the kinds AoK's units use (th
 | 109, 10, 11 | not named in the data | 177, 2, 6 | not known |
 
 So the answer to "is everything important covered" is **no**. The economy, the fight and (since 0.22.0) conversion and healing are covered; repair, trade, relics, siege unpacking and ships are not.
+
+## Trade
+
+Read from the executable: the trade action (`0054b2b0`), the buy and sell commands (`0058d400`, `0058d3c0`, routines `005a4c50`, `005a4b70`), the price step (`005ce560`) and tribute (`0058bf30`). A lot is 100. Buying costs `100 × price × (1 + fee)` gold, at least 25, selling pays `100 × price × (1 − fee)`, fee being slot 78 (30 %); each purchase raises the price by 0.03, each sale lowers it, and it returns to its base when they balance. Tribute adds slot 46's fee on top. A trip pays `2 × (d / W + 0.3) × rate × d`. The open points are `U-TRADE-1` to `U-TRADE-4`.
 
 ## Repair
 

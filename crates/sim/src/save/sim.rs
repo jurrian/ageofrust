@@ -58,6 +58,10 @@ impl Sim {
                     .iter()
                     .map(|&t| data.tech(t).name.clone())
                     .collect(),
+                market: p
+                    .market
+                    .moved()
+                    .then(|| (p.market.prices.map(Fixed::raw), p.market.net)),
             })
             .collect();
 
@@ -157,6 +161,7 @@ impl Sim {
                 },
                 Task::Heal { target } => TaskSave::Heal { target: id(target) },
                 Task::Repair { target } => TaskSave::Repair { target: id(target) },
+                Task::Trade { target } => TaskSave::Trade { target: id(target) },
             },
             path: u.path.iter().map(|&p| raw2(p)).collect(),
             queue: u
@@ -171,6 +176,7 @@ impl Sim {
             decay: u.decay,
             faith: u.faith.raw(),
             heal_progress: u.heal_progress.raw(),
+            trade_home: u.trade_home.map(|h| h.0),
             garrisoned: u.garrisoned.iter().map(|g| self.unit_save(g)).collect(),
         }
     }
@@ -232,6 +238,10 @@ impl Sim {
                 }
                 // Units keep their saved hp, so the gains are ignored.
                 state.apply_tech(&data, tech);
+            }
+            if let Some((prices, net)) = p.market {
+                state.market.prices = prices.map(Fixed::from_raw);
+                state.market.net = net;
             }
             players.push(state);
         }
@@ -298,6 +308,9 @@ impl Sim {
                 TaskSave::Repair { target } => Task::Repair {
                     target: UnitId(target),
                 },
+                TaskSave::Trade { target } => Task::Trade {
+                    target: UnitId(target),
+                },
             };
             // A referenced unit may have died since; it must only be a
             // number that was handed out.
@@ -309,7 +322,8 @@ impl Sim {
                 TaskSave::Garrison { building } => known(building),
                 TaskSave::Convert { target, .. }
                 | TaskSave::Heal { target }
-                | TaskSave::Repair { target } => known(target),
+                | TaskSave::Repair { target }
+                | TaskSave::Trade { target } => known(target),
             };
             if !refs_known {
                 return Err(invalid(format!(
@@ -362,6 +376,7 @@ impl Sim {
                 faith: Fixed::from_raw(u.faith)
                     .clamp(Fixed::ZERO, Fixed::from_int(crate::monk::FAITH_FULL)),
                 heal_progress: Fixed::from_raw(u.heal_progress).clamp(Fixed::ZERO, Fixed::ONE),
+                trade_home: u.trade_home.filter(|&h| known(h)).map(UnitId),
             })
         };
         let mut seen = std::collections::BTreeSet::new();

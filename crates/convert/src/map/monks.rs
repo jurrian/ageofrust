@@ -42,7 +42,9 @@ const RESISTANT_UNITS: [usize; 2] = [448, 546];
 const RESISTANT_CLASSES: [i16; 5] = [2, 20, 21, 22, 53];
 
 /// The player slots that conversion and healing read.
-pub const SLOTS: [u16; 15] = [
+pub const SLOTS: [u16; 17] = [
+    46,
+    78,
     32,
     slot::CONVERT_PRIEST,
     slot::CONVERT_BUILDING,
@@ -136,6 +138,33 @@ pub fn apply(
         (t.convert_target, t.conversion_resistance) = as_target(id, unit.object.head.unit_class);
         t.converter = converter_of(unit);
         t.healer = healer_of(unit);
+        t.market = id == 84;
+    }
+    // Trade carts and cogs: the work value of their trade task names what
+    // they trade between.
+    for &id in ids {
+        let (Some(unit), Some(&at)) = (source(dat, id), index.get(&id)) else {
+            continue;
+        };
+        let Some(between) = dat
+            .unit_tasks
+            .get(id)
+            .and_then(|t| t.as_ref())
+            .into_iter()
+            .flatten()
+            .find(|t| t.kind == 111)
+            .and_then(|t| usize::try_from(t.unit_id).ok())
+            .and_then(|b| index.get(&b))
+            .map(|&b| types[b].name.clone())
+        else {
+            continue;
+        };
+        let rate = unit.action.as_ref().map_or(0.0, |a| a.head.work_rate);
+        types[at].trader = Some(oar_data::Trader {
+            between,
+            rate: fixed(rate),
+            divisor: Fixed::ONE,
+        });
     }
 }
 

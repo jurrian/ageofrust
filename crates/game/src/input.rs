@@ -330,6 +330,25 @@ pub fn order(
                 target: building,
             });
         }
+    } else if let Some(market) = pick_trade_building(&game.sim, game.player, target, &game.selected)
+    {
+        let (traders, rest): (Vec<UnitId>, Vec<UnitId>) =
+            game.selected.iter().copied().partition(|&id| {
+                game.sim.unit(id).is_some_and(|u| {
+                    game.sim.type_of(u).trader.as_ref().is_some_and(|t| {
+                        game.sim
+                            .unit(market)
+                            .is_some_and(|m| t.between == game.sim.type_of(m).name)
+                    })
+                })
+            });
+        walk = rest;
+        if !traders.is_empty() {
+            game.pending.push(CommandPayload::Trade {
+                units: traders,
+                market,
+            });
+        }
     } else if let Some(wounded) = pick_wounded_friend(&game.sim, game.player, target) {
         let (healers, rest): (Vec<UnitId>, Vec<UnitId>) =
             game.selected.iter().copied().partition(|&id| {
@@ -436,6 +455,32 @@ pub fn pick_enemy(sim: &Sim, fog: &Fog, player: PlayerId, at: Phys2) -> Option<U
             }
         })
         .map(|u| u.id)
+}
+
+/// The finished building of the player's under `at` that a selected trade
+/// cart or cog trades with.
+fn pick_trade_building(
+    sim: &Sim,
+    player: PlayerId,
+    at: Phys2,
+    selected: &BTreeSet<UnitId>,
+) -> Option<UnitId> {
+    let tile = at.tile();
+    sim.units()
+        .iter()
+        .filter(|b| b.owner == Some(player) && b.is_complete())
+        .filter(|b| {
+            footprint_tiles(b.pos.tile(), sim.type_of(b).footprint.unwrap_or(1)).any(|t| t == tile)
+        })
+        .find(|b| {
+            selected.iter().filter_map(|&id| sim.unit(id)).any(|u| {
+                sim.type_of(u)
+                    .trader
+                    .as_ref()
+                    .is_some_and(|t| t.between == sim.type_of(b).name)
+            })
+        })
+        .map(|b| b.id)
 }
 
 /// The finished, damaged building of the player's whose footprint holds `at`.
@@ -689,6 +734,16 @@ pub enum ActionKind {
     Reseed(UnitId),
     /// Let everything inside this building out.
     Unload(UnitId),
+    /// Buy or sell a lot of this resource at the Market.
+    Goods {
+        buy: bool,
+        resource: oar_data::ResourceKind,
+    },
+    /// Send 100 of this resource to a player.
+    Tribute {
+        to: PlayerId,
+        resource: oar_data::ResourceKind,
+    },
     /// Open one of a builder's menus of buildings.
     OpenMenu(BuildMenu),
     /// Leave the menu of buildings.
@@ -845,6 +900,19 @@ pub fn outcome(sim: &Sim, selected: &BTreeSet<UnitId>, kind: ActionKind) -> Outc
         }
         ActionKind::NextPage => Outcome::NextPage,
         ActionKind::Reseed(farm) => Outcome::Send(vec![CommandPayload::Reseed { farm }]),
+        ActionKind::Goods {
+            buy: true,
+            resource,
+        } => Outcome::Send(vec![CommandPayload::Buy { resource }]),
+        ActionKind::Goods {
+            buy: false,
+            resource,
+        } => Outcome::Send(vec![CommandPayload::Sell { resource }]),
+        ActionKind::Tribute { to, resource } => Outcome::Send(vec![CommandPayload::Tribute {
+            to,
+            resource,
+            amount: 100,
+        }]),
         ActionKind::OpenMenu(menu) => Outcome::Menu(Some(menu)),
         ActionKind::CloseMenu => Outcome::Menu(None),
         ActionKind::Unload(building) => {

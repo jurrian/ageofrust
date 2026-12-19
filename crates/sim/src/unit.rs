@@ -48,6 +48,8 @@ pub struct Unit {
     pub(crate) faith: Fixed,
     /// The part of a hit point a monk has healed it so far.
     pub(crate) heal_progress: Fixed,
+    /// The building a trader last traded at.
+    pub(crate) trade_home: Option<UnitId>,
 }
 
 /// Something a building makes.
@@ -107,6 +109,11 @@ pub enum Task {
         /// The wounded unit.
         target: UnitId,
     },
+    /// Walking to a market or dock to trade there.
+    Trade {
+        /// The building.
+        target: UnitId,
+    },
     /// Walking to a damaged building of the player's, then repairing it.
     Repair {
         /// The building.
@@ -146,6 +153,7 @@ impl Unit {
                 Fixed::ZERO
             },
             heal_progress: Fixed::ZERO,
+            trade_home: None,
         }
     }
 
@@ -218,6 +226,7 @@ impl StateHash for Unit {
             Task::Convert { target, .. } => (7, Some(target), None),
             Task::Heal { target } => (8, Some(target), None),
             Task::Repair { target } => (9, Some(target), None),
+            Task::Trade { target } => (10, Some(target), None),
         };
         tag.hash_state(h);
         first.hash_state(h);
@@ -230,6 +239,9 @@ impl StateHash for Unit {
         {
             elapsed.hash_state(h);
             remaining.hash_state(h);
+        }
+        if self.trade_home.is_some() {
+            self.trade_home.hash_state(h);
         }
         if self.faith != Fixed::ZERO || self.heal_progress != Fixed::ZERO {
             self.faith.hash_state(h);

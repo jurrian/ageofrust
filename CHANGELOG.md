@@ -7,6 +7,19 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-19
+
+### Added
+
+- **The Market and tribute:** a Market buys and sells 100 food, wood or stone for gold. Each trade moves that price by a little, and it returns to its start when you have bought as much as you sold; the market fee (30 %) is on top of every price. You can send 100 of a resource to another player; the tribute fee is paid on top, not taken from what arrives.
+- **Trade carts and cogs:** right-click one of your Markets (or Docks, for cogs) with a trade cart selected, and it shuttles between that building and the nearest other one, bringing gold for the distance each time it arrives.
+
+### Changed
+
+- **Saves:** the save format is 8. Older saves load as before.
+- **Multiplayer:** the protocol number is 24, so this version cannot play against older ones.
+- **Converted data:** the data format is 20, so the data is converted again on the first start.
+
 ## [0.22.4] - 2026-12-19
 
 ### Fixed

@@ -46,6 +46,10 @@ pub struct PlayerSave {
     pub civ: String,
     /// Techs in the order researched.
     pub researched: Vec<String>,
+    /// The Market's prices (raw fixed-point; food, wood, stone) and what has
+    /// been bought minus sold of each; absent when nothing has been traded.
+    #[serde(default)]
+    pub market: Option<([i64; 3], [i32; 3])>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +84,9 @@ pub struct UnitSave {
     pub faith: i64,
     /// The part of a hit point a monk has healed it so far (raw fixed-point).
     pub heal_progress: i64,
+    /// The building a trader last traded at.
+    #[serde(default)]
+    pub trade_home: Option<u32>,
     /// Units inside it; saves from before garrisons have none.
     #[serde(default)]
     pub garrisoned: Vec<UnitSave>,
@@ -115,6 +122,9 @@ pub enum TaskSave {
         target: u32,
     },
     Repair {
+        target: u32,
+    },
+    Trade {
         target: u32,
     },
 }

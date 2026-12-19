@@ -663,6 +663,8 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         convert_target: oar_data::ConvertTarget::Unit,
         conversion_resistance: Fixed::ZERO,
         work_rate: Fixed::ONE,
+        market: false,
+        trader: None,
     }
 }
 

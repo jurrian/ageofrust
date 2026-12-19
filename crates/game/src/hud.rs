@@ -682,6 +682,47 @@ pub fn action_buttons(
             });
         }
     }
+    // A selected Market buys and sells, and sends tribute.
+    if selected
+        .iter()
+        .filter_map(|&id| sim.unit(id))
+        .any(|u| u.owner == Some(player) && u.is_complete() && sim.type_of(u).market)
+    {
+        for resource in oar_sim::TRADED {
+            for (buy, verb) in [(true, "Buy"), (false, "Sell")] {
+                buttons.push(ActionButton {
+                    kind: ActionKind::Goods { buy, resource },
+                    name: format!("{verb} 100 {}", resource_word(resource)),
+                    key: String::new(),
+                    cost: String::new(),
+                    affordable: true,
+                    unlocked: true,
+                });
+            }
+        }
+        for other in (0..sim.player_count())
+            .map(oar_sim::PlayerId)
+            .filter(|&p| p != player)
+        {
+            for resource in oar_sim::TRADED {
+                buttons.push(ActionButton {
+                    kind: ActionKind::Tribute {
+                        to: other,
+                        resource,
+                    },
+                    name: format!(
+                        "Tribute 100 {} to player {}",
+                        resource_word(resource),
+                        other.0 + 1
+                    ),
+                    key: String::new(),
+                    cost: String::new(),
+                    affordable: true,
+                    unlocked: true,
+                });
+            }
+        }
+    }
     // A farm that ran dry can be filled again for its price.
     for unit in selected.iter().filter_map(|&id| sim.unit(id)) {
         let t = sim.type_of(unit);
@@ -976,6 +1017,16 @@ pub fn draw(
                 t.0 = text.clone();
             }
         }
+    }
+}
+
+/// The resource as a word on a button.
+fn resource_word(resource: oar_data::ResourceKind) -> &'static str {
+    match resource {
+        oar_data::ResourceKind::Food => "food",
+        oar_data::ResourceKind::Wood => "wood",
+        oar_data::ResourceKind::Gold => "gold",
+        oar_data::ResourceKind::Stone => "stone",
     }
 }
 

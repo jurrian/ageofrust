@@ -115,6 +115,32 @@ pub enum CommandPayload {
         /// The building.
         target: UnitId,
     },
+    /// The player buys a lot of 100 food, wood or stone at the Market.
+    Buy {
+        /// What to buy.
+        resource: oar_data::ResourceKind,
+    },
+    /// The player sells a lot of 100 food, wood or stone at the Market.
+    Sell {
+        /// What to sell.
+        resource: oar_data::ResourceKind,
+    },
+    /// The player sends resources to another player, paying a fee on top.
+    Tribute {
+        /// The receiver.
+        to: PlayerId,
+        /// What to send.
+        resource: oar_data::ResourceKind,
+        /// How much arrives.
+        amount: u32,
+    },
+    /// Trade carts or cogs shuttle between their buildings and the one named.
+    Trade {
+        /// The traders.
+        units: Vec<UnitId>,
+        /// The market or dock to trade with.
+        market: UnitId,
+    },
     /// The player pays a supplier's price to fill it again, such as a farm
     /// that ran out of food.
     Reseed {
@@ -187,6 +213,12 @@ pub enum Rejection {
     CannotHeal(UnitId),
     /// The unit cannot build, or the target is not a finished, damaged building of the player's.
     CannotRepair(UnitId),
+    /// The player has no Market, or the resource is not traded there.
+    CannotTradeGoods,
+    /// The tribute is to no one, to oneself, or empty.
+    CannotTribute,
+    /// The unit cannot trade with that building, or has no other to trade with.
+    CannotTrade(UnitId),
 }
 
 impl fmt::Display for Rejection {
@@ -208,6 +240,9 @@ impl fmt::Display for Rejection {
             Rejection::CannotConvert(_) => write!(f, "cannot convert that now"),
             Rejection::CannotHeal(_) => write!(f, "cannot heal that"),
             Rejection::CannotRepair(_) => write!(f, "cannot repair that"),
+            Rejection::CannotTradeGoods => write!(f, "needs a Market"),
+            Rejection::CannotTribute => write!(f, "cannot send tribute"),
+            Rejection::CannotTrade(_) => write!(f, "cannot trade there"),
         }
     }
 }

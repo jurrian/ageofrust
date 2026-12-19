@@ -56,6 +56,8 @@ pub(crate) struct PlayerState {
     pub(crate) civ: CivId,
     /// The player slots the rules read, by slot number (see [`oar_data::slot`]).
     pub(crate) slots: std::collections::BTreeMap<u16, Fixed>,
+    /// The prices of the Market and what has been traded.
+    pub(crate) market: crate::market::Market,
 }
 
 impl PlayerState {
@@ -83,6 +85,7 @@ impl PlayerState {
             research_order: Vec::new(),
             civ,
             slots,
+            market: crate::market::Market::new(),
         }
     }
 
@@ -285,6 +288,11 @@ impl Sim {
         Grid::new(&self.map, &self.data, &self.blocked).with_fields(&self.fields)
     }
 
+    /// How many players are in the game.
+    pub fn player_count(&self) -> u8 {
+        u8::try_from(self.players.len()).expect("fewer than 256 players")
+    }
+
     /// The tick that the next `step` simulates.
     pub fn tick(&self) -> Tick {
         self.tick
@@ -455,6 +463,11 @@ impl Sim {
         for p in &self.players {
             p.civ.0.hash_state(&mut h);
             p.researched.hash_state(&mut h);
+            // Only where trade has moved a price, so other games hash as before.
+            if p.market.moved() {
+                p.market.prices.hash_state(&mut h);
+                p.market.net.hash_state(&mut h);
+            }
         }
         h.finish()
     }
@@ -502,6 +515,14 @@ impl Sim {
             CommandPayload::Convert { units, target } => self.order_convert(player, units, *target),
             CommandPayload::Heal { units, target } => self.order_heal(player, units, *target),
             CommandPayload::Repair { units, target } => self.order_repair(player, units, *target),
+            CommandPayload::Buy { resource } => self.order_trade_goods(player, *resource, true),
+            CommandPayload::Sell { resource } => self.order_trade_goods(player, *resource, false),
+            CommandPayload::Tribute {
+                to,
+                resource,
+                amount,
+            } => self.order_tribute(player, *to, *resource, *amount),
+            CommandPayload::Trade { units, market } => self.order_trade(player, units, *market),
             CommandPayload::Research { building, tech } => {
                 self.order_research(player, *building, *tech)
             }
@@ -593,6 +614,7 @@ impl Sim {
                 Task::Convert { .. } => self.convert_tick(i),
                 Task::Heal { target } => self.heal_tick(i, target),
                 Task::Repair { target } => self.repair_tick(i, target),
+                Task::Trade { target } => self.trade_tick(i, target),
                 _ if unit.path.is_empty() => self.act(i),
                 _ => self.walk(i),
             }
@@ -638,7 +660,8 @@ impl Sim {
             Task::Attack { .. }
             | Task::Convert { .. }
             | Task::Heal { .. }
-            | Task::Repair { .. } => {
+            | Task::Repair { .. }
+            | Task::Trade { .. } => {
                 unreachable!("fighters, converters and healers act in their own ticks")
             }
         }

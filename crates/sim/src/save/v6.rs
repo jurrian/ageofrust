@@ -160,10 +160,10 @@ pub struct SaveFile {
 impl SaveFile {
     /// The same game as a current save. The current schema only adds a task,
     /// so the file reads as it is.
-    pub fn migrate(self) -> super::SaveFile {
-        let mut file: super::SaveFile =
+    pub fn migrate(self) -> super::v7::SaveFile {
+        let mut file: super::v7::SaveFile =
             ron::from_str(&ron::to_string(&self).expect("saves serialize")).expect("a superset");
-        file.format = super::SAVE_FORMAT;
+        file.format = 7;
         file
     }
 }

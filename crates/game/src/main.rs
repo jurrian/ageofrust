@@ -1272,7 +1272,8 @@ fn animate_sprites(
             Task::Attack { target }
             | Task::Convert { target, .. }
             | Task::Heal { target }
-            | Task::Repair { target } => Some(target),
+            | Task::Repair { target }
+            | Task::Trade { target } => Some(target),
             Task::Garrison { building } => Some(building),
             Task::Idle | Task::Move => None,
         };

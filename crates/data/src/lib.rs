@@ -198,6 +198,24 @@ pub struct UnitType {
     /// times as fast, a builder constructs and repairs this many times as fast.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub work_rate: Fixed,
+    /// Whether the player's resources can be bought and sold here (the Market).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub market: bool,
+    /// How it trades between buildings; `None` for units that do not trade.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trader: Option<Trader>,
+}
+
+/// A trade cart or cog: it shuttles between two buildings of its kind and
+/// is paid by how far apart they are.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Trader {
+    /// The unit type it trades between: the Market for carts, the Dock for cogs.
+    pub between: String,
+    /// The unit's work rate in the data, a factor of the profit.
+    pub rate: Fixed,
+    /// A second factor the executable divides the profit by.
+    pub divisor: Fixed,
 }
 
 fn is_one(v: &Fixed) -> bool {
@@ -1192,6 +1210,13 @@ impl GameData {
             if u.work_rate != Fixed::ONE {
                 (0x30E0u16, u.work_rate).hash_state(&mut h);
             }
+            if u.market || u.trader.is_some() {
+                (0x3A2Eu16, u.market).hash_state(&mut h);
+                if let Some(t) = &u.trader {
+                    t.between.as_bytes().to_vec().hash_state(&mut h);
+                    (t.rate, t.divisor).hash_state(&mut h);
+                }
+            }
             if u.leaves_id.is_some() || u.lifetime.is_some() {
                 (u.leaves_id.map(|t| t.0), u.lifetime).hash_state(&mut h);
             }
@@ -1354,7 +1379,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 19;
+pub const DATA_FORMAT: u32 = 20;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

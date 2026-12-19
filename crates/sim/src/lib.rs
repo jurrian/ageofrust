@@ -15,6 +15,7 @@ pub mod gather;
 pub mod grid;
 mod hunting;
 pub mod map;
+mod market;
 mod monk;
 pub mod pathfinding;
 mod repair;
@@ -32,6 +33,7 @@ pub use command::{
     Command, CommandError, CommandPayload, PlayerId, Rejected, Rejection, TICKS_PER_SECOND, Tick,
 };
 pub use map::Map;
+pub use market::TRADED;
 pub use sim::{GameSetup, SetupError, Sim, StartUnit};
 pub use timer::TimerQueue;
 pub use unit::{Production, Task, Unit, UnitId};
