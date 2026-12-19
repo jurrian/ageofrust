@@ -1547,6 +1547,52 @@ mod tests {
     }
 
     #[test]
+    fn the_in_game_menu_saves_and_loads_a_game() {
+        let dir = std::env::temp_dir().join(format!("oar-menu-saves-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = app(Mode::Offline);
+        app.insert_resource(crate::menu::SavesFolder(Some(dir.clone())));
+        press(&mut app, Action::Play);
+        app.update();
+        assert_eq!(state(&app), AppState::Playing);
+        for _ in 0..40 {
+            app.update();
+        }
+        app.world_mut().resource_mut::<Game>().menu_open = true;
+        app.update();
+        press(&mut app, Action::OpenSave);
+        app.update();
+        press(&mut app, Action::SaveAs);
+        let saved_tick = app.world().resource::<Game>().sim.tick();
+        assert!(
+            app.world().resource::<MenuStatus>().0.starts_with("Saved"),
+            "{}",
+            app.world().resource::<MenuStatus>().0
+        );
+        assert!(dir.join("save.save.ron").is_file());
+        // The game moves on, then the save is loaded.
+        {
+            let mut game = app.world_mut().resource_mut::<Game>();
+            game.menu_open = false;
+        }
+        for _ in 0..10 {
+            app.update();
+        }
+        app.world_mut().resource_mut::<Game>().menu_open = true;
+        app.update();
+        press(&mut app, Action::OpenLoad);
+        app.update();
+        press(&mut app, Action::Slot(0));
+        app.update();
+        app.update();
+        assert_eq!(state(&app), AppState::Playing);
+        let game = app.world().resource::<Game>();
+        assert_eq!(game.sim.tick(), saved_tick, "the saved moment is back");
+        assert!(game.menu_open, "a loaded game starts paused");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_start_screen_shows_the_version() {
         let mut app = app(Mode::Offline);
         let texts: Vec<String> = app

@@ -366,10 +366,6 @@ pub fn slot_file_name(name: &str) -> Result<String, String> {
 }
 
 /// One entry of the save list.
-#[allow(
-    dead_code,
-    reason = "the save menu of the interface branch lists and deletes slots"
-)]
 #[derive(Clone, Debug)]
 pub struct SlotInfo {
     pub file: String,
@@ -379,10 +375,6 @@ pub struct SlotInfo {
 
 /// Every `*.save.ron` in the folder, newest first. Broken files are listed
 /// with their error. A missing folder is an empty list.
-#[allow(
-    dead_code,
-    reason = "the save menu of the interface branch lists and deletes slots"
-)]
 pub fn list_slots(dir: &Path, running_version: &str) -> Vec<SlotInfo> {
     list_slots_capped(dir, running_version, MAX_SAVE_BYTES)
 }

@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-19
+
+### Added
+
+- **Save and load from the game menu:** F10 or Esc now shows Save game and Load game in a single player game. Save asks for a name or saves over an existing save; Load lists your saves, newest first, with how long the game had run and the version that saved it, and a save that cannot be loaded says why. A loaded game starts paused, with the camera and selection where you left them.
+
 ## [0.15.4] - 2026-12-19
 
 ### Changed

@@ -39,6 +39,65 @@ pub enum Action {
     Resume,
     /// End the game and return to the start screen.
     Leave,
+    /// Show the page to save the game.
+    OpenSave,
+    /// Show the page to load a game.
+    OpenLoad,
+    /// Back to the first page of the in-game menu.
+    Back,
+    /// Save under the name in the name field.
+    SaveAs,
+    /// A listed slot: saved over on the save page, loaded on the load page.
+    Slot(usize),
+}
+
+/// Which page of the in-game menu shows.
+#[derive(Resource, Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum MenuPage {
+    #[default]
+    Main,
+    Save,
+    Load,
+}
+
+/// Where the menu saves and loads games.
+#[derive(Resource)]
+pub struct SavesFolder(pub Option<std::path::PathBuf>);
+
+impl Default for SavesFolder {
+    fn default() -> Self {
+        SavesFolder(crate::saves::saves_dir())
+    }
+}
+
+impl SavesFolder {
+    fn list(&self) -> Vec<crate::saves::SlotInfo> {
+        self.0
+            .as_deref()
+            .map(|dir| crate::saves::list_slots(dir, &crate::version::full()))
+            .unwrap_or_default()
+    }
+}
+
+/// The save slots the save and load pages list, read when a page opens.
+#[derive(Resource, Default)]
+struct Slots(Vec<crate::saves::SlotInfo>);
+
+/// How a slot reads in the list: its name, how long the game had run, the
+/// version that saved it, and why it cannot be loaded if it cannot.
+fn slot_label(slot: &crate::saves::SlotInfo) -> String {
+    use oar_sim::save::Compat;
+    let Ok(h) = &slot.header else {
+        return format!("{} (broken file)", slot.file);
+    };
+    let minutes = h.tick / u64::from(oar_sim::TICKS_PER_SECOND) / 60;
+    let mut text = format!("{}  -  {minutes} min  -  version {}", h.name, h.version);
+    match slot.compat {
+        Some(Compat::Incompatible { .. }) => text.push_str("  (another major version)"),
+        Some(Compat::TooNew { .. }) => text.push_str("  (newer save format)"),
+        _ => {}
+    }
+    text
 }
 
 /// A button of the menus.
@@ -54,15 +113,17 @@ pub enum Field {
     Port,
     /// The address to join.
     Address,
+    /// The name to save the game under.
+    SaveName,
 }
 
 /// Why the last choice failed or the last game ended, shown on the start screen.
 #[derive(Resource, Default, Debug)]
 pub struct MenuStatus(pub String);
 
-/// The in-game menu panel.
+/// The in-game menu panel, and the page it shows.
 #[derive(Component)]
-struct GameMenu;
+struct GameMenu(MenuPage);
 
 /// The status line's text.
 #[derive(Component)]
@@ -71,6 +132,9 @@ struct StatusLine;
 /// Adds the start screen.
 pub fn add(app: &mut App) {
     app.init_resource::<MenuStatus>()
+        .init_resource::<MenuPage>()
+        .init_resource::<Slots>()
+        .init_resource::<SavesFolder>()
         .add_systems(OnEnter(AppState::Menu), spawn)
         .add_systems(
             Update,
@@ -78,7 +142,7 @@ pub fn add(app: &mut App) {
         )
         .add_systems(
             Update,
-            (toggle, show_game_menu, hover)
+            (toggle, show_game_menu, show_status, hover)
                 .chain()
                 .before(crate::input::hotkeys)
                 .run_if(in_state(AppState::Playing)),
@@ -248,6 +312,11 @@ fn activate(
     mut status: ResMut<MenuStatus>,
     mut next: ResMut<NextState<AppState>>,
     mut exit: MessageWriter<AppExit>,
+    mut page: ResMut<MenuPage>,
+    mut slots: ResMut<Slots>,
+    folder: Res<SavesFolder>,
+    cameras: Query<(&Transform, &Projection), With<Camera2d>>,
+    mut commands: Commands,
 ) {
     let Ok(&MenuButton(action)) = buttons.get(event.entity) else {
         return;
@@ -274,7 +343,61 @@ fn activate(
             return;
         }
         Action::Leave => {
+            *page = MenuPage::Main;
             next.set(AppState::Menu);
+            return;
+        }
+        Action::OpenSave | Action::OpenLoad | Action::Back => {
+            *page = match action {
+                Action::OpenSave => MenuPage::Save,
+                Action::OpenLoad => MenuPage::Load,
+                _ => MenuPage::Main,
+            };
+            status.0.clear();
+            if *page != MenuPage::Main {
+                slots.0 = folder.list();
+            }
+            return;
+        }
+        Action::SaveAs | Action::Slot(_) => {
+            let Some(game) = game else { return };
+            let slot_name = |i: usize| {
+                slots
+                    .0
+                    .get(i)
+                    .and_then(|s| s.header.as_ref().ok())
+                    .map(|h| h.name.clone())
+            };
+            match (action, *page) {
+                (Action::Slot(i), MenuPage::Load) => {
+                    let Some(name) = slot_name(i) else { return };
+                    match crate::saves::prepare_load(folder.0.as_deref(), &name, &game.data, None) {
+                        Ok(pending) => {
+                            commands.insert_resource(pending);
+                            *page = MenuPage::Main;
+                            status.0.clear();
+                            // Entering the state again builds the game from the save.
+                            next.set(AppState::Playing);
+                        }
+                        Err(e) => status.0 = e,
+                    }
+                }
+                _ => {
+                    let name = match action {
+                        Action::Slot(i) => slot_name(i).unwrap_or_default(),
+                        _ => text(Field::SaveName).trim().to_string(),
+                    };
+                    let camera = cameras
+                        .iter()
+                        .next()
+                        .map_or([0.0, 0.0, 1.0], |(t, p)| crate::saves::camera_of(t, p));
+                    status.0 = match save_game(&game, camera, &name, folder.0.as_deref()) {
+                        Ok(()) => format!("Saved \"{name}\"."),
+                        Err(e) => e,
+                    };
+                    slots.0 = folder.list();
+                }
+            }
             return;
         }
     };
@@ -290,6 +413,24 @@ fn activate(
         }
         Err(e) => status.0 = e,
     }
+}
+
+/// Writes the game to the slot `name`.
+fn save_game(
+    game: &Game,
+    camera: [f32; 3],
+    name: &str,
+    dir: Option<&std::path::Path>,
+) -> Result<(), String> {
+    if name.is_empty() {
+        return Err("Give the save a name.".into());
+    }
+    let saved_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let file = crate::saves::capture(game, camera, name, saved_at)?;
+    let dir = dir.ok_or("There is no saves folder on this system.")?;
+    crate::saves::save_slot(dir, &file)
 }
 
 fn show_status(status: Res<MenuStatus>, mut line: Query<&mut Text, With<StatusLine>>) {
@@ -328,25 +469,36 @@ pub fn toggle(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
     }
 }
 
-/// Shows the in-game menu while it is open.
+/// Shows the in-game menu while it is open, on the page that is chosen.
 fn show_game_menu(
     mut commands: Commands,
     game: Res<Game>,
     volumes: Res<Volumes>,
     skin: Option<Res<Skin>>,
-    shown: Query<Entity, With<GameMenu>>,
+    mut page: ResMut<MenuPage>,
+    slots: Res<Slots>,
+    shown: Query<(Entity, &GameMenu)>,
 ) {
     let skin = skin.as_deref();
+    if !game.menu_open {
+        page.set_if_neq(MenuPage::Main);
+    }
     match (game.menu_open, shown.single()) {
+        (true, Ok((menu, GameMenu(on)))) if *on != *page || slots.is_changed() => {
+            commands.entity(menu).despawn();
+        }
         (true, Err(_)) => {
-            let title = if game.paused() {
-                "Paused"
-            } else {
-                "Menu (the game goes on)"
+            let title = match *page {
+                MenuPage::Save => "Save game",
+                MenuPage::Load => "Load game",
+                MenuPage::Main if game.paused() => "Paused",
+                MenuPage::Main => "Menu (the game goes on)",
             };
+            let can_save = matches!(game.net, crate::net::Net::Offline) && !game.script;
+            let on = *page;
             commands
                 .spawn((
-                    GameMenu,
+                    GameMenu(on),
                     HudNode,
                     RelativeCursorPosition::default(),
                     DespawnOnExit(AppState::Playing),
@@ -363,7 +515,7 @@ fn show_game_menu(
                 ))
                 .with_children(|root| {
                     let mut frame = root.spawn(Node {
-                        width: px(320.0),
+                        width: px(if on == MenuPage::Main { 320.0 } else { 520.0 }),
                         ..default()
                     });
                     match skin {
@@ -389,15 +541,60 @@ fn show_game_menu(
                                         ..default()
                                     },
                                 ));
-                                button(panel, skin, Action::Resume, "Resume");
-                                volume_rows(panel, &volumes, BUTTON, skin);
-                                button(panel, skin, Action::Leave, "Leave game");
-                                button(panel, skin, Action::Quit, "Quit");
+                                match on {
+                                    MenuPage::Main => {
+                                        button(panel, skin, Action::Resume, "Resume");
+                                        if can_save {
+                                            button(panel, skin, Action::OpenSave, "Save game");
+                                            button(panel, skin, Action::OpenLoad, "Load game");
+                                        }
+                                        volume_rows(panel, &volumes, BUTTON, skin);
+                                        button(panel, skin, Action::Leave, "Leave game");
+                                        button(panel, skin, Action::Quit, "Quit");
+                                    }
+                                    MenuPage::Save => {
+                                        panel.spawn((
+                                            StatusLine,
+                                            Text::new(""),
+                                            TextFont::from_font_size(14.0),
+                                            TextColor(STATUS),
+                                        ));
+                                        label(panel, "Name");
+                                        field(panel, Field::SaveName, "Save", true);
+                                        button(panel, skin, Action::SaveAs, "Save");
+                                        if !slots.0.is_empty() {
+                                            label(panel, "Save over");
+                                            slot_buttons(panel, skin, &slots);
+                                        }
+                                        button(panel, skin, Action::Back, "Back");
+                                    }
+                                    MenuPage::Load => {
+                                        panel.spawn((
+                                            StatusLine,
+                                            Text::new(""),
+                                            TextFont::from_font_size(14.0),
+                                            TextColor(STATUS),
+                                        ));
+                                        if slots.0.is_empty() {
+                                            label(panel, "There are no saved games yet.");
+                                        } else {
+                                            slot_buttons(panel, skin, &slots);
+                                        }
+                                        button(panel, skin, Action::Back, "Back");
+                                    }
+                                }
                             });
                     });
                 });
         }
-        (false, Ok(menu)) => commands.entity(menu).despawn(),
+        (false, Ok((menu, _))) => commands.entity(menu).despawn(),
         _ => {}
+    }
+}
+
+/// One button for each of the saves that can be read, newest first.
+fn slot_buttons(panel: &mut ChildSpawnerCommands, skin: Option<&Skin>, slots: &Slots) {
+    for (i, slot) in slots.0.iter().enumerate().take(12) {
+        button(panel, skin, Action::Slot(i), &slot_label(slot));
     }
 }
