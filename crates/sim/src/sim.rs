@@ -185,6 +185,8 @@ pub struct Sim {
     /// Units that arrived at a building to go in this tick, and the building;
     /// empty between ticks.
     pub(crate) entering: Vec<(UnitId, UnitId)>,
+    /// Monks and the relics they lift this tick, moved once the loop is over.
+    pub(crate) lifting: Vec<(UnitId, UnitId)>,
     /// Shots waiting to leave or in the air.
     pub(crate) shots: Vec<crate::shots::Shot>,
 }
@@ -251,6 +253,7 @@ impl Sim {
             sea_fields: crate::pathfinding::FieldCache::default(),
             buckets: crate::buckets::Buckets::default(),
             entering: Vec::new(),
+            lifting: Vec::new(),
             shots: Vec::new(),
         };
         sim.rebuild_blocked();
@@ -545,6 +548,10 @@ impl Sim {
                 amount,
             } => self.order_tribute(player, *to, *resource, *amount),
             CommandPayload::Trade { units, market } => self.order_trade(player, units, *market),
+            CommandPayload::PickUp { units, relic } => self.order_pickup(player, units, *relic),
+            CommandPayload::Deposit { units, building } => {
+                self.order_deposit(player, units, *building)
+            }
             CommandPayload::Research { building, tech } => {
                 self.order_research(player, *building, *tech)
             }
@@ -637,6 +644,8 @@ impl Sim {
                 Task::Heal { target } => self.heal_tick(i, target),
                 Task::Repair { target } => self.repair_tick(i, target),
                 Task::Trade { target } => self.trade_tick(i, target),
+                Task::PickUp { relic } => self.pickup_tick(i, relic),
+                Task::Deposit { building } => self.deposit_tick(i, building),
                 _ if unit.path.is_empty() => self.act(i),
                 _ => self.walk(i),
             }
@@ -647,7 +656,9 @@ impl Sim {
             }
         }
         self.enter_buildings();
+        self.lift_relics();
         self.step_shots();
+        self.relic_income();
         self.remove_exhausted_sites();
         self.decay_units();
         self.remove_dead();
@@ -683,7 +694,9 @@ impl Sim {
             | Task::Convert { .. }
             | Task::Heal { .. }
             | Task::Repair { .. }
-            | Task::Trade { .. } => {
+            | Task::Trade { .. }
+            | Task::PickUp { .. }
+            | Task::Deposit { .. } => {
                 unreachable!("fighters, converters and healers act in their own ticks")
             }
         }

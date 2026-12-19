@@ -7,6 +7,18 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-19
+
+### Added
+
+- **Relics:** relics lie on the map. Right-click one with a monk selected and the monk picks it up; right-click your Monastery with that monk and the relic stays there. Each relic in a Monastery brings gold. If the monk is killed the relic drops.
+
+### Changed
+
+- **Saves:** the save format is 9. Older saves load as before.
+- **Multiplayer:** the protocol number is 28, so this version cannot play against older ones.
+- **Converted data:** the data format is 24, so the data is converted again on the first start.
+
 ## [0.24.2] - 2026-12-19
 
 ### Added

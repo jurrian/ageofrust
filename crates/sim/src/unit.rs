@@ -109,6 +109,16 @@ pub enum Task {
         /// The wounded unit.
         target: UnitId,
     },
+    /// Walking to a relic to pick it up.
+    PickUp {
+        /// The relic.
+        relic: UnitId,
+    },
+    /// Carrying a relic to a Monastery.
+    Deposit {
+        /// The Monastery.
+        building: UnitId,
+    },
     /// Walking to a market or dock to trade there.
     Trade {
         /// The building.
@@ -227,6 +237,8 @@ impl StateHash for Unit {
             Task::Heal { target } => (8, Some(target), None),
             Task::Repair { target } => (9, Some(target), None),
             Task::Trade { target } => (10, Some(target), None),
+            Task::PickUp { relic } => (11, Some(relic), None),
+            Task::Deposit { building } => (12, Some(building), None),
         };
         tag.hash_state(h);
         first.hash_state(h);

@@ -330,6 +330,36 @@ pub fn order(
                 target: building,
             });
         }
+    } else if let Some(relic) =
+        pick_relic(&game.sim, &game.fog, game.player, target, &game.selected)
+    {
+        let (monks, rest): (Vec<UnitId>, Vec<UnitId>) =
+            game.selected.iter().copied().partition(|&id| {
+                game.sim
+                    .unit(id)
+                    .is_some_and(|u| game.sim.type_of(u).lifts.is_some())
+            });
+        walk = rest;
+        if !monks.is_empty() {
+            game.pending.push(CommandPayload::PickUp {
+                units: monks,
+                relic,
+            });
+        }
+    } else if let Some(house) = pick_relic_house(&game.sim, game.player, target, &game.selected) {
+        let (monks, rest): (Vec<UnitId>, Vec<UnitId>) =
+            game.selected.iter().copied().partition(|&id| {
+                game.sim
+                    .unit(id)
+                    .is_some_and(|u| game.sim.type_of(u).deposits.is_some())
+            });
+        walk = rest;
+        if !monks.is_empty() {
+            game.pending.push(CommandPayload::Deposit {
+                units: monks,
+                building: house,
+            });
+        }
     } else if let Some(market) = pick_trade_building(&game.sim, game.player, target, &game.selected)
     {
         let (traders, rest): (Vec<UnitId>, Vec<UnitId>) =
@@ -455,6 +485,56 @@ pub fn pick_enemy(sim: &Sim, fog: &Fog, player: PlayerId, at: Phys2) -> Option<U
             }
         })
         .map(|u| u.id)
+}
+
+/// The relic the player sees under `at`, if a selected monk can lift it.
+fn pick_relic(
+    sim: &Sim,
+    fog: &Fog,
+    player: PlayerId,
+    at: Phys2,
+    selected: &BTreeSet<UnitId>,
+) -> Option<UnitId> {
+    let lifts = selected
+        .iter()
+        .filter_map(|&id| sim.unit(id))
+        .any(|u| sim.type_of(u).lifts.is_some());
+    if !lifts {
+        return None;
+    }
+    sim.units()
+        .iter()
+        .filter(|u| u.owner.is_none() && sim.type_of(u).relic && fog.shows(sim, player, u))
+        .find(|u| {
+            (u.pos - at).length() <= sim.type_of(u).radius.max(oar_core::Fixed::from_ratio(1, 2))
+        })
+        .map(|u| u.id)
+}
+
+/// The finished Monastery of the player's under `at`, if a selected monk
+/// carries a relic that goes there.
+fn pick_relic_house(
+    sim: &Sim,
+    player: PlayerId,
+    at: Phys2,
+    selected: &BTreeSet<UnitId>,
+) -> Option<UnitId> {
+    let tile = at.tile();
+    sim.units()
+        .iter()
+        .filter(|b| b.owner == Some(player) && b.is_complete())
+        .filter(|b| {
+            footprint_tiles(b.pos.tile(), sim.type_of(b).footprint.unwrap_or(1)).any(|t| t == tile)
+        })
+        .find(|b| {
+            selected.iter().filter_map(|&id| sim.unit(id)).any(|u| {
+                sim.type_of(u)
+                    .deposits
+                    .as_ref()
+                    .is_some_and(|d| d.target == sim.type_of(b).name)
+            })
+        })
+        .map(|b| b.id)
 }
 
 /// The finished building of the player's under `at` that a selected trade

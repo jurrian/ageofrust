@@ -162,6 +162,10 @@ impl Sim {
                 Task::Heal { target } => TaskSave::Heal { target: id(target) },
                 Task::Repair { target } => TaskSave::Repair { target: id(target) },
                 Task::Trade { target } => TaskSave::Trade { target: id(target) },
+                Task::PickUp { relic } => TaskSave::PickUp { relic: id(relic) },
+                Task::Deposit { building } => TaskSave::Deposit {
+                    building: id(building),
+                },
             },
             path: u.path.iter().map(|&p| raw2(p)).collect(),
             queue: u
@@ -311,6 +315,12 @@ impl Sim {
                 TaskSave::Trade { target } => Task::Trade {
                     target: UnitId(target),
                 },
+                TaskSave::PickUp { relic } => Task::PickUp {
+                    relic: UnitId(relic),
+                },
+                TaskSave::Deposit { building } => Task::Deposit {
+                    building: UnitId(building),
+                },
             };
             // A referenced unit may have died since; it must only be a
             // number that was handed out.
@@ -324,6 +334,7 @@ impl Sim {
                 | TaskSave::Heal { target }
                 | TaskSave::Repair { target }
                 | TaskSave::Trade { target } => known(target),
+                TaskSave::PickUp { relic: id } | TaskSave::Deposit { building: id } => known(id),
             };
             if !refs_known {
                 return Err(invalid(format!(
@@ -469,6 +480,7 @@ impl Sim {
             sea_fields: crate::pathfinding::FieldCache::default(),
             buckets: crate::buckets::Buckets::default(),
             entering: Vec::new(),
+            lifting: Vec::new(),
         };
         sim.rebuild_blocked();
         // A save from before the age requirements holds no building techs

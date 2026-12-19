@@ -139,6 +139,7 @@ pub fn apply(
         t.converter = converter_of(unit);
         t.healer = healer_of(unit);
         t.market = id == 84;
+        t.relic = id == super::units::RELIC;
         // Siege weapons with the unpack task (125) must unpack before they shoot.
         // Stand-in time, see U-SIEGE-1 in `docs/de-unknowns.md`.
         if dat
@@ -153,6 +154,39 @@ pub fn apply(
         let name = unit.object.tail.name.as_str();
         t.shore = name.starts_with("DOCK");
         t.naval = naval(dat, unit);
+    }
+    // Monks that lift relics and the relic carriers that deposit them.
+    let name_of = |types: &[UnitType], id: usize| index.get(&id).map(|&at| types[at].name.clone());
+    for &id in ids {
+        let Some(&at) = index.get(&id) else { continue };
+        let tasks: Vec<_> = dat
+            .unit_tasks
+            .get(id)
+            .and_then(|t| t.as_ref())
+            .into_iter()
+            .flatten()
+            .collect();
+        if let Some(t) = tasks.iter().find(|t| t.kind == 132)
+            && let (Some(target), Some(becomes)) = (
+                usize::try_from(t.unit_id)
+                    .ok()
+                    .and_then(|r| name_of(types, r)),
+                name_of(types, super::units::RELIC_MONK),
+            )
+        {
+            types[at].lifts = Some(oar_data::RelicHandling { target, becomes });
+        }
+        if let Some(t) = tasks.iter().find(|t| t.kind == 136)
+            && id == super::units::RELIC_MONK
+            && let (Some(target), Some(becomes)) = (
+                usize::try_from(t.unit_id)
+                    .ok()
+                    .and_then(|r| name_of(types, r)),
+                name_of(types, 125),
+            )
+        {
+            types[at].deposits = Some(oar_data::RelicHandling { target, becomes });
+        }
     }
     // Trade carts and cogs: the work value of their trade task names what
     // they trade between.

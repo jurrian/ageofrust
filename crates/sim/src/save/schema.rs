@@ -127,6 +127,12 @@ pub enum TaskSave {
     Trade {
         target: u32,
     },
+    PickUp {
+        relic: u32,
+    },
+    Deposit {
+        building: u32,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

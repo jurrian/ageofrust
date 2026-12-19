@@ -18,6 +18,7 @@ pub mod map;
 mod market;
 mod monk;
 pub mod pathfinding;
+mod relic;
 mod repair;
 pub mod replay;
 pub mod research;

@@ -134,6 +134,20 @@ pub enum CommandPayload {
         /// How much arrives.
         amount: u32,
     },
+    /// Monks walk to a relic and pick it up.
+    PickUp {
+        /// The monks.
+        units: Vec<UnitId>,
+        /// The relic.
+        relic: UnitId,
+    },
+    /// Monks carrying relics take them to a Monastery.
+    Deposit {
+        /// The monks.
+        units: Vec<UnitId>,
+        /// The Monastery.
+        building: UnitId,
+    },
     /// Trade carts or cogs shuttle between their buildings and the one named.
     Trade {
         /// The traders.
@@ -219,6 +233,8 @@ pub enum Rejection {
     CannotTribute,
     /// The unit cannot trade with that building, or has no other to trade with.
     CannotTrade(UnitId),
+    /// The unit cannot carry that, or the target is no relic or Monastery.
+    CannotCarry(UnitId),
 }
 
 impl fmt::Display for Rejection {
@@ -243,6 +259,7 @@ impl fmt::Display for Rejection {
             Rejection::CannotTradeGoods => write!(f, "needs a Market"),
             Rejection::CannotTribute => write!(f, "cannot send tribute"),
             Rejection::CannotTrade(_) => write!(f, "cannot trade there"),
+            Rejection::CannotCarry(_) => write!(f, "cannot carry that"),
         }
     }
 }

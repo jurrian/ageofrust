@@ -24,6 +24,10 @@ pub const GATHERERS: [(usize, ResourceKind); 4] = [
     (124, ResourceKind::Stone),
 ];
 
+/// The relic, and the monk that carries one.
+pub const RELIC: usize = 285;
+pub const RELIC_MONK: usize = 286;
+
 /// The villager variant buildings name as their train location.
 pub const BUILDER: usize = 118;
 
@@ -184,7 +188,7 @@ fn selected(dat: &Dat) -> Vec<usize> {
         .map(|u| u.id)
         .chain(tree.buildings.iter().map(|b| b.id))
         .filter_map(|id| usize::try_from(id).ok())
-        .chain([VILLAGER])
+        .chain([VILLAGER, RELIC, RELIC_MONK])
         .filter(|&id| source(dat, id).is_some())
         .collect();
     if let Some(gaia) = dat.civs.first() {
@@ -720,6 +724,9 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         conversion_resistance: Fixed::ZERO,
         work_rate: Fixed::ONE,
         market: false,
+        relic: false,
+        lifts: None,
+        deposits: None,
         naval: false,
         shore: false,
         trader: None,
