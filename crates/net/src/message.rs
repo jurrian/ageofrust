@@ -7,6 +7,7 @@
 use std::fmt;
 
 use oar_core::Checksum;
+use oar_data::CivId;
 use oar_sim::{CommandPayload, GameSetup, PlayerId, Tick};
 use serde::{Deserialize, Serialize};
 
@@ -64,8 +65,27 @@ pub enum Message {
         /// Why, for the player to read.
         reason: String,
     },
-    /// The host starts the game.
-    Start,
+    /// The lobby as it is now, which the host sends to every client after a
+    /// welcome and whenever it changes.
+    Lobby {
+        /// The receiving client's own player slot (it changes when a player
+        /// before it leaves).
+        player: PlayerId,
+        /// The players who joined, by slot, the host's first.
+        names: Vec<String>,
+        /// The civilisation of each slot, taken ones and open ones.
+        civs: Vec<CivId>,
+    },
+    /// A client chooses its civilisation.
+    Pick {
+        /// The civilisation.
+        civ: CivId,
+    },
+    /// The host starts the game, with the civilisations as they were chosen.
+    Start {
+        /// The civilisation of each player.
+        civs: Vec<CivId>,
+    },
     /// One player's input for one tick.
     Tick(TickInput),
 }
@@ -250,7 +270,15 @@ mod tests {
             Message::Reject {
                 reason: "full".into(),
             },
-            Message::Start,
+            Message::Start {
+                civs: vec![CivId(3), CivId(0), CivId(7)],
+            },
+            Message::Lobby {
+                player: PlayerId(2),
+                names: vec!["host".into(), "ana".into()],
+                civs: vec![CivId(1), CivId(2), CivId(2)],
+            },
+            Message::Pick { civ: CivId(9) },
             Message::Tick(tick),
         ] {
             assert_eq!(decode(&encode(&message)).unwrap(), message);

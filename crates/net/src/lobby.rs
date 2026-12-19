@@ -2,6 +2,7 @@
 //! and the game setup, or a reason why not.
 
 use oar_core::Checksum;
+use oar_data::CivId;
 use oar_sim::{GameSetup, PlayerId, Tick};
 
 use crate::message::{Message, PROTOCOL_VERSION};
@@ -18,6 +19,9 @@ pub struct Host {
     snapshot: Option<(Tick, Vec<String>)>,
     /// Player names by slot, the host's first.
     names: Vec<String>,
+    /// The civilisation of every slot: the players' choices, and for the
+    /// open slots what the setup has.
+    civs: Vec<CivId>,
 }
 
 impl Host {
@@ -32,6 +36,7 @@ impl Host {
         Host {
             game_version,
             data,
+            civs: setup.civs.clone(),
             setup,
             delay,
             snapshot: None,
@@ -99,6 +104,36 @@ impl Host {
         }
     }
 
+    /// A player chooses a civilisation; false for a slot nobody holds.
+    pub fn pick(&mut self, player: PlayerId, civ: CivId) -> bool {
+        let slot = usize::from(player.0);
+        // The civilisations of a saved game are the save's.
+        if slot >= self.names.len() || self.snapshot.is_some() {
+            return false;
+        }
+        self.civs[slot] = civ;
+        true
+    }
+
+    /// A player leaves: the players after them move up a slot, and the slot
+    /// at the end is open again with the civilisation the setup gave it.
+    pub fn leave(&mut self, player: PlayerId) {
+        let slot = usize::from(player.0);
+        if slot == 0 || slot >= self.names.len() {
+            return;
+        }
+        self.names.remove(slot);
+        self.civs.remove(slot);
+        let open = self.names.len();
+        self.civs.truncate(open);
+        self.civs.extend_from_slice(&self.setup.civs[open..]);
+    }
+
+    /// The civilisation of every slot.
+    pub fn civs(&self) -> &[CivId] {
+        &self.civs
+    }
+
     /// Whether every player slot is taken.
     pub fn full(&self) -> bool {
         self.names.len() >= usize::from(self.setup.players)
@@ -137,6 +172,7 @@ pub fn client_hello(name: String, game_version: String, data: Checksum) -> Messa
 #[cfg(test)]
 mod tests {
     use oar_core::Checksum;
+    use oar_data::CivId;
     use oar_sim::PlayerId;
 
     use super::{Host, client_hello};
@@ -183,7 +219,10 @@ mod tests {
             game_version: VERSION.into(),
         };
         assert!(rejected(host.hello(old)));
-        assert!(rejected(host.hello(Message::Start)), "not a hello");
+        assert!(
+            rejected(host.hello(Message::Pick { civ: CivId(0) })),
+            "not a hello"
+        );
         assert!(!host.full(), "rejected clients take no slot");
         host.hello(client_hello("a".into(), VERSION.into(), DATA));
         host.hello(client_hello("b".into(), VERSION.into(), DATA));
@@ -224,5 +263,32 @@ mod tests {
         let mut host = Host::new("host".into(), VERSION.into(), DATA, setup(), DELAY);
         let said = reason(host.hello(client_hello("a".into(), String::new(), DATA)));
         assert!(said.contains("unknown version"), "{said}");
+    }
+
+    #[test]
+    fn players_pick_civilisations_and_leaving_moves_the_others_up() {
+        let mut host = Host::new("host".into(), VERSION.into(), DATA, setup(), DELAY);
+        host.hello(client_hello("a".into(), VERSION.into(), DATA));
+        host.hello(client_hello("b".into(), VERSION.into(), DATA));
+        assert!(host.pick(PlayerId(0), CivId(5)));
+        assert!(host.pick(PlayerId(2), CivId(7)));
+        assert_eq!(host.civs(), [CivId(5), CivId(0), CivId(7)]);
+        // `a` leaves: `b` is player 1 now, and the last slot is open again.
+        host.leave(PlayerId(1));
+        assert_eq!(host.names(), ["host", "b"]);
+        assert_eq!(host.civs(), [CivId(5), CivId(7), CivId(0)]);
+        assert!(!host.full());
+        assert!(!host.pick(PlayerId(2), CivId(1)), "nobody holds slot 2");
+        host.leave(PlayerId(0));
+        assert_eq!(host.names().len(), 2, "the host cannot leave its own lobby");
+    }
+
+    #[test]
+    fn a_saved_game_keeps_the_civilisations_it_has() {
+        let mut host = Host::new("host".into(), VERSION.into(), DATA, setup(), DELAY)
+            .with_snapshot(10, vec!["x".into()]);
+        host.hello(client_hello("a".into(), VERSION.into(), DATA));
+        assert!(!host.pick(PlayerId(1), CivId(4)));
+        assert_eq!(host.civs(), setup().civs.as_slice());
     }
 }

@@ -91,8 +91,10 @@ impl HostLobby {
         self.listener.local_addr()
     }
 
-    /// Accepts new clients and answers their hellos; fails if a welcomed client leaves.
+    /// Accepts new clients and answers their hellos, takes in their civilisation
+    /// picks, and drops the clients who left; every change goes to every client.
     pub fn poll(&mut self) -> Result<(), NetError> {
+        let mut changed = false;
         while let Some(link) = self.listener.try_accept() {
             self.pending.push(link);
         }
@@ -114,6 +116,11 @@ impl HostLobby {
                         });
                         if sent.is_ok() {
                             self.players.push(link);
+                            changed = true;
+                        } else {
+                            self.host.leave(PlayerId(
+                                u8::try_from(self.players.len() + 1).expect("few players"),
+                            ));
                         }
                     }
                 }
@@ -122,14 +129,56 @@ impl HostLobby {
             }
         }
         self.pending = waiting;
-        for link in &self.players {
-            match link.try_recv() {
-                None => {}
-                Some(Ok(m)) => return Err(NetError::Malformed(format!("{m:?} in the lobby"))),
-                Some(Err(e)) => return Err(e),
+        let mut gone = Vec::new();
+        for (i, link) in self.players.iter().enumerate() {
+            let player = client_player(i);
+            while let Some(message) = link.try_recv() {
+                match message {
+                    Ok(Message::Pick { civ }) => {
+                        changed |= self.host.pick(player, civ);
+                    }
+                    Ok(m) => return Err(NetError::Malformed(format!("{m:?} in the lobby"))),
+                    // A player leaving the lobby is not the end of the game.
+                    Err(_) => {
+                        gone.push(i);
+                        break;
+                    }
+                }
             }
         }
+        for &i in gone.iter().rev() {
+            self.players.remove(i);
+            self.host.leave(client_player(i));
+            changed = true;
+        }
+        if changed {
+            self.poll_changed();
+        }
         Ok(())
+    }
+
+    /// The host chooses its own civilisation.
+    pub fn pick(&mut self, civ: oar_data::CivId) {
+        if self.host.pick(PlayerId(0), civ) {
+            self.poll_changed();
+        }
+    }
+
+    /// The civilisation of every slot.
+    pub fn civs(&self) -> &[oar_data::CivId] {
+        self.host.civs()
+    }
+
+    /// Tells every client how the lobby is. One that cannot be written to has
+    /// left; the next poll sees it.
+    fn poll_changed(&mut self) {
+        for (i, link) in self.players.iter().enumerate() {
+            let _ = link.send(&Message::Lobby {
+                player: client_player(i),
+                names: self.host.names().to_vec(),
+                civs: self.host.civs().to_vec(),
+            });
+        }
     }
 
     /// Player names by slot.
@@ -145,8 +194,9 @@ impl HostLobby {
     /// Starts the game; the lobby must be full.
     pub fn start(self) -> Result<Session, NetError> {
         assert!(self.full(), "games start with every player");
+        let civs = self.host.civs().to_vec();
         for link in &self.players {
-            link.send(&Message::Start)?;
+            link.send(&Message::Start { civs: civs.clone() })?;
         }
         let links = self
             .players
@@ -173,6 +223,11 @@ fn client_player(i: usize) -> PlayerId {
 pub struct ClientLobby {
     link: Link,
     welcome: Option<Welcome>,
+    /// The lobby as the host last told it: who joined and their civilisations.
+    names: Vec<String>,
+    civs: Vec<oar_data::CivId>,
+    /// The civilisations the host started the game with.
+    final_civs: Option<Vec<oar_data::CivId>>,
     /// The parts of a saved game's state that arrived.
     parts: Vec<String>,
     started: bool,
@@ -225,6 +280,9 @@ impl ClientLobby {
         Ok(ClientLobby {
             link,
             welcome: None,
+            names: Vec::new(),
+            civs: Vec::new(),
+            final_civs: None,
             parts: Vec::new(),
             started: false,
         })
@@ -267,7 +325,24 @@ impl ClientLobby {
                     self.parts.push(text);
                 }
                 (Message::Reject { reason }, None) => return Err(NetError::Rejected(reason)),
-                (Message::Start, Some(w)) if self.parts.len() == w.snapshot_parts as usize => {
+                (
+                    Message::Lobby {
+                        player,
+                        names,
+                        civs,
+                    },
+                    Some(_),
+                ) => {
+                    if let Some(w) = &mut self.welcome {
+                        w.player = player;
+                    }
+                    self.names = names;
+                    self.civs = civs;
+                }
+                (Message::Start { civs }, Some(w))
+                    if self.parts.len() == w.snapshot_parts as usize =>
+                {
+                    self.final_civs = Some(civs);
                     self.started = true;
                 }
                 (m, _) => return Err(NetError::Malformed(format!("{m:?} in the lobby"))),
@@ -279,6 +354,28 @@ impl ClientLobby {
     /// The local player, once welcomed.
     pub fn player(&self) -> Option<PlayerId> {
         self.welcome.as_ref().map(|w| w.player)
+    }
+
+    /// The players who joined, by slot, as the host last told it.
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// The civilisation of every slot, as the host last told it.
+    pub fn civs(&self) -> &[oar_data::CivId] {
+        &self.civs
+    }
+
+    /// The number of players the game is for, once welcomed.
+    pub fn slots(&self) -> usize {
+        self.welcome
+            .as_ref()
+            .map_or(0, |w| usize::from(w.setup.players))
+    }
+
+    /// Chooses the local player's civilisation.
+    pub fn pick(&self, civ: oar_data::CivId) -> Result<(), NetError> {
+        self.link.send(&Message::Pick { civ })
     }
 
     /// The tick a saved game continues from, once welcomed; 0 for a new game.
@@ -293,9 +390,14 @@ impl ClientLobby {
         (w.snapshot_parts > 0).then(|| self.parts.concat())
     }
 
-    /// The game to play, once welcomed.
-    pub fn setup(&self) -> Option<&GameSetup> {
-        self.welcome.as_ref().map(|w| &w.setup)
+    /// The game to play, once welcomed, with the civilisations the host
+    /// started it with once it has.
+    pub fn setup(&self) -> Option<GameSetup> {
+        let mut setup = self.welcome.as_ref()?.setup.clone();
+        if let Some(civs) = &self.final_civs {
+            setup.civs.clone_from(civs);
+        }
+        Some(setup)
     }
 
     /// The game's session; [`ClientLobby::poll`] must have returned true.
@@ -434,7 +536,7 @@ mod tests {
                 assert!(start.elapsed() < WAIT, "the game never started");
                 std::thread::sleep(Duration::from_millis(2));
             }
-            assert_eq!(client.setup(), Some(&setup()));
+            assert_eq!(client.setup(), Some(setup()));
             sessions.push(client.start());
         }
         sessions
@@ -668,5 +770,97 @@ mod tests {
             assert!(begin.elapsed() < WAIT, "the client took it");
             std::thread::sleep(Duration::from_millis(2));
         }
+    }
+
+    /// Polls the host and the clients until `done` holds or the time is up.
+    fn settle(
+        host: &mut HostLobby,
+        clients: &mut [ClientLobby],
+        done: impl Fn(&HostLobby) -> bool,
+    ) {
+        let begin = Instant::now();
+        while !done(host) {
+            host.poll().unwrap();
+            for c in clients.iter_mut() {
+                c.poll().unwrap();
+            }
+            assert!(begin.elapsed() < WAIT, "the lobby never settled");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        // A few more rounds, so that what the host sent arrives.
+        for _ in 0..40 {
+            host.poll().unwrap();
+            for c in clients.iter_mut() {
+                c.poll().unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn clients_see_who_joined_and_their_picks_and_the_game_starts_with_them() {
+        use oar_data::CivId;
+        let mut host = HostLobby::open(
+            "host".into(),
+            "0.1.0".into(),
+            data_checksum(),
+            setup(),
+            DELAY,
+            loopback(),
+        )
+        .unwrap();
+        let addr = host.local_addr().unwrap();
+        let mut clients: Vec<ClientLobby> = ["ana", "bo"]
+            .iter()
+            .map(|n| ClientLobby::join(addr, (*n).into(), "0.1.0".into(), data_checksum()).unwrap())
+            .collect();
+        settle(&mut host, &mut clients, |h| h.full());
+        for c in &clients {
+            assert_eq!(c.names(), ["host", "ana", "bo"]);
+        }
+        clients[1].pick(CivId(2)).unwrap();
+        host.pick(CivId(1));
+        settle(&mut host, &mut clients, |h| h.civs()[2] == CivId(2));
+        for c in &clients {
+            assert_eq!(c.civs(), [CivId(1), CivId(0), CivId(2)]);
+        }
+        let civs = host.civs().to_vec();
+        let _host_session = host.start().unwrap();
+        for c in &mut clients {
+            let begin = Instant::now();
+            while !c.poll().unwrap() {
+                assert!(begin.elapsed() < WAIT);
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert_eq!(c.setup().unwrap().civs, civs, "the picks are in the setup");
+        }
+    }
+
+    #[test]
+    fn a_client_leaving_the_lobby_frees_its_place_for_the_next() {
+        let mut host = HostLobby::open(
+            "host".into(),
+            "0.1.0".into(),
+            data_checksum(),
+            setup(),
+            DELAY,
+            loopback(),
+        )
+        .unwrap();
+        let addr = host.local_addr().unwrap();
+        let join = |name: &str| {
+            ClientLobby::join(addr, name.into(), "0.1.0".into(), data_checksum()).unwrap()
+        };
+        let mut clients = vec![join("ana"), join("bo")];
+        settle(&mut host, &mut clients, |h| h.full());
+        let ana = clients.remove(0);
+        drop(ana);
+        settle(&mut host, &mut clients, |h| h.names().len() == 2);
+        assert_eq!(host.names(), ["host", "bo"], "bo moved up");
+        assert_eq!(clients[0].player(), Some(oar_sim::PlayerId(1)));
+        assert_eq!(clients[0].names(), ["host", "bo"]);
+        clients.push(join("cy"));
+        settle(&mut host, &mut clients, |h| h.full());
+        assert_eq!(host.names(), ["host", "bo", "cy"]);
     }
 }

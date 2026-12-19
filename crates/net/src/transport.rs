@@ -446,8 +446,16 @@ pub(crate) mod tests {
         client.send(&hello("ana")).unwrap();
         let host = accept(&listener);
         assert_eq!(recv(&host), Ok(hello("ana")));
-        host.send(&Message::Start).unwrap();
-        assert_eq!(recv(&client), Ok(Message::Start));
+        host.send(&Message::Pick {
+            civ: oar_data::CivId(1),
+        })
+        .unwrap();
+        assert_eq!(
+            recv(&client),
+            Ok(Message::Pick {
+                civ: oar_data::CivId(1)
+            })
+        );
         assert!(client.try_recv().is_none());
     }
 
@@ -462,8 +470,17 @@ pub(crate) mod tests {
         let host_b = accept(&listener);
         assert_eq!(recv(&host_a), Ok(hello("a")));
         assert_eq!(recv(&host_b), Ok(hello("b")));
-        host_b.send(&Message::Start).unwrap();
-        assert_eq!(recv(&b), Ok(Message::Start));
+        host_b
+            .send(&Message::Pick {
+                civ: oar_data::CivId(1),
+            })
+            .unwrap();
+        assert_eq!(
+            recv(&b),
+            Ok(Message::Pick {
+                civ: oar_data::CivId(1)
+            })
+        );
         assert!(a.recv_timeout(Duration::from_millis(200)).is_none());
     }
 
