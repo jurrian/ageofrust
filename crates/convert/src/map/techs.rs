@@ -422,6 +422,31 @@ pub(crate) fn effect_in(
             .is_some_and(|u| {
                 ["VMBLD", "VFBLD", "VMREP", "VFREP"].contains(&u.object.tail.name.as_str())
             });
+    // The farmer's and the hunter's rates are the villager's, for farms and carcasses.
+    let attribute = match (e.attr_c, e.attr_a) {
+        (13, 259) => Some(Attribute::FarmRate),
+        (13, 122) => Some(Attribute::HuntRate),
+        _ => None,
+    };
+    if let (Some(attribute), Some(villager), true) = (
+        attribute,
+        units.names.get(&VILLAGER),
+        matches!(e.type_id, SET | ADD | MULTIPLY),
+    ) {
+        return Some(Effect {
+            units: vec![villager.clone()],
+            attribute,
+            op: match e.type_id {
+                SET => Op::Set,
+                ADD => Op::Add,
+                _ => Op::Multiply,
+            },
+            value: fixed(e.attr_d),
+            class: None,
+            class_id: Default::default(),
+            unit_ids: Vec::new(),
+        });
+    }
     if builder && let Some(villager) = units.names.get(&VILLAGER) {
         return Some(Effect {
             units: vec![villager.clone()],
@@ -446,7 +471,7 @@ pub(crate) fn effect_in(
         && let Some(u) = crate::map::units::source(dat, id)
     {
         let name = u.object.tail.name.as_str();
-        let female = name.starts_with("VF") && !["VFFAR", "VFHUN", "VFSHE"].contains(&name);
+        let female = name.starts_with("VF") && name != "VFSHE";
         let variant = u.object.head.unit_class == 3;
         if female || variant {
             return None;

@@ -132,6 +132,7 @@ impl Sim {
         let rate = gatherer
             .hunt_rate
             .filter(|_| carcass)
+            .or(gatherer.farm_rate.filter(|_| self.units[j].owner.is_some()))
             .or_else(|| gatherer.rate(kind))
             .expect("validated gather rate");
         let capacity =

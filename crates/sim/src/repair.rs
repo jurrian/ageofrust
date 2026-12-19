@@ -12,10 +12,6 @@ use crate::combat::contact;
 use crate::command::Rejection;
 use crate::{PlayerId, Sim, TICKS_PER_SECOND, Task, UnitId};
 
-/// Hit points a builder repairs in a second: the repair task's value in the
-/// data (1.0), times the unit's work rate, which is 1 for villagers.
-const RATE: i32 = 1;
-
 impl Sim {
     /// Whether unit `j` is a finished building of `player`'s with hit points missing.
     fn can_be_repaired(&self, player: PlayerId, j: usize) -> bool {
@@ -64,7 +60,8 @@ impl Sim {
         self.units[i].path.clear();
         let ticks = Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
         let progress = self.units[j].heal_progress
-            + Fixed::from_int(RATE) * self.type_of(&self.units[i]).work_rate / ticks;
+            + self.type_of(&self.units[i]).repair_rate * self.type_of(&self.units[i]).work_rate
+                / ticks;
         let max = self.type_of(&self.units[j]).hp;
         let price = self.type_of(&self.units[j]).cost;
         let mut hp = self.units[j].hp;

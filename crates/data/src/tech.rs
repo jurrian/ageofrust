@@ -101,6 +101,10 @@ pub enum Attribute {
     Range,
     /// How fast a building produces and a builder works (see `UnitType::work_rate`).
     WorkRate,
+    /// Food a farmer gets from a farm.
+    FarmRate,
+    /// Food a hunter gets from a carcass.
+    HuntRate,
     /// Every gather rate of the unit, such as a fishing ship's.
     AllGatherRates,
     /// What a new supplier holds (farm food: Horse Collar, Heavy Plow).
@@ -186,6 +190,22 @@ impl Effect {
                 }
             }
             Attribute::WorkRate => t.work_rate = op.on(t.work_rate, v),
+            Attribute::FarmRate => {
+                if let Some(g) = &mut t.gatherer {
+                    let base = g
+                        .farm_rate
+                        .or_else(|| g.rate(ResourceKind::Food))
+                        .unwrap_or(Fixed::ZERO);
+                    g.farm_rate = Some(op.on(base, v));
+                }
+            }
+            Attribute::HuntRate => {
+                if let Some(g) = &mut t.gatherer
+                    && let Some(r) = g.hunt_rate
+                {
+                    g.hunt_rate = Some(op.on(r, v));
+                }
+            }
             Attribute::AllGatherRates => {
                 if let Some(g) = &mut t.gatherer {
                     for r in &mut g.rates {

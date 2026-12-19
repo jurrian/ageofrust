@@ -24,6 +24,9 @@ pub const GATHERERS: [(usize, ResourceKind); 4] = [
     (124, ResourceKind::Stone),
 ];
 
+/// The villager variant that farms.
+const FARMER: usize = 259;
+
 /// The relic, and the monk that carries one.
 pub const RELIC: usize = 285;
 pub const RELIC_MONK: usize = 286;
@@ -323,6 +326,10 @@ pub fn convert_units_with(
                     .and_then(|u| u.action.as_ref())
                     .map(|a| fixed(a.head.work_rate))
                     .filter(|&r| r > Fixed::ZERO),
+                farm_rate: source(dat, FARMER)
+                    .and_then(|u| u.action.as_ref())
+                    .map(|a| fixed(a.head.work_rate))
+                    .filter(|&r| r > Fixed::ZERO),
             });
         }
     }
@@ -355,6 +362,7 @@ pub fn convert_units_with(
                 }],
                 hunt: None,
                 hunt_rate: None,
+                farm_rate: None,
             });
             for &site in &action.drop_sites {
                 if let Some(&b) = usize::try_from(site).ok().and_then(|s| index.get(&s))
@@ -725,6 +733,7 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         work_rate: Fixed::ONE,
         market: false,
         relic: false,
+        repair_rate: Fixed::ONE,
         auto_convert: false,
         lifts: None,
         deposits: None,

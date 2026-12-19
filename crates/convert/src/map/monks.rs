@@ -140,6 +140,18 @@ pub fn apply(
         t.healer = healer_of(unit);
         t.market = id == 84;
         t.relic = id == super::units::RELIC;
+        // The villager repairs at the repairer variant's rate times its task's value.
+        if id == super::VILLAGER
+            && let Some(repairer) = source(dat, 156)
+            && let Some(action) = repairer.action.as_ref()
+        {
+            let value = action
+                .commands
+                .iter()
+                .find(|c| c.kind == 106)
+                .map_or(1.0, |c| c.work_value1);
+            t.repair_rate = fixed(action.head.work_rate * value);
+        }
         // The Fish Trap holds the food of the civilisations' slot 88, not a farm's.
         if id == 199
             && let (Some(s), Some(&food)) = (

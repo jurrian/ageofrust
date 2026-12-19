@@ -7,6 +7,18 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.25.4] - 2026-12-19
+
+### Fixed
+
+- **Repair speed:** a villager repairs at the rate the original game gives (12.5 hit points a second), not 1.
+- **Farmers, hunters and foragers have their own speeds:** a farmer gets food from a farm at the farmer's rate, a hunter from a carcass at the hunter's, and a forager from berries at the forager's; the Horse Collar, Heavy Plow and hunting bonuses change the right one.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 31, so this version cannot play against older ones.
+- **Converted data:** the data format is 28, so the data is converted again on the first start.
+
 ## [0.25.3] - 2026-12-19
 
 ### Fixed

@@ -57,7 +57,7 @@ Read from the executable (`004356f0`, the damage of an attack on a unit; `00533f
 
 ## Repair
 
-Read from `00548bc0` (the action's update) and `0052dc20` (the building's repair). A builder adds hit points at the task's value (1.0) a second times its work rate, never above the maximum. Each hit point costs, of every resource in the building's price, price / (2 × maximum hit points), so a full repair costs half the price. The repair stops when the player cannot pay. The executable also scales the rate by a difficulty byte for computer players, which is not modelled.
+Read from `00548bc0` (the action's update) and `0052dc20` (the building's repair). A builder adds hit points at the task's value (1.0) times the repairing villager's work rate (12.5) a second, never above the maximum. Each hit point costs, of every resource in the building's price, price / (2 × maximum hit points), so a full repair costs half the price. The repair stops when the player cannot pay. The executable also scales the rate by a difficulty byte for computer players, which is not modelled.
 
 ## Monks
 

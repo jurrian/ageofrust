@@ -83,7 +83,7 @@ The converter handles set, add and multiply effects on hit points, line of sight
 | effect type 103 | 8 | change a technology's time | all 8 only remove a technology: nothing to do |
 | attribute 20 | 5 | minimum range (Murder Holes) | **done in 0.22.3** (`U-COMBAT-14`) |
 | attributes 21, 2, 107, 17 | 4, 4, 1, 1 | storage, garrison capacity, most projectiles, icon angle | |
-| work rates of units other than the villager | 49 | | **done in 0.22.4** for builders, buildings and ships; **open:** the farmer, hunter and shepherd rates (8), which need a gather rate per source and not per resource |
+| work rates of units other than the villager | 49 | | **done in 0.22.4** for builders, buildings and ships; farmer and hunter rates **done in 0.25.4** (`farm_rate`, `hunt_rate`); **open:** the shepherd's (a few uses) |
 
 Each of these changes what some technology or bonus does, so 1.0.0 is not complete until they are mapped or listed here as known differences.
 

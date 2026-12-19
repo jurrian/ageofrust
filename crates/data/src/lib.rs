@@ -201,6 +201,9 @@ pub struct UnitType {
     /// times as fast, a builder constructs and repairs this many times as fast.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub work_rate: Fixed,
+    /// Hit points a builder repairs in a second.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub repair_rate: Fixed,
     /// Whether the player's resources can be bought and sold here (the Market).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub market: bool,
@@ -563,6 +566,10 @@ pub struct Gatherer {
     /// [`Gatherer::rates`] applies.
     #[serde(default)]
     pub hunt_rate: Option<Fixed>,
+    /// Food per second from a farm or other supplier a player owns; without
+    /// it the food rate applies.
+    #[serde(default)]
+    pub farm_rate: Option<Fixed>,
 }
 
 impl Gatherer {
@@ -1250,6 +1257,12 @@ impl GameData {
             if u.work_rate != Fixed::ONE {
                 (0x30E0u16, u.work_rate).hash_state(&mut h);
             }
+            if u.repair_rate != Fixed::ONE {
+                (0x30E1u16, u.repair_rate).hash_state(&mut h);
+            }
+            if let Some(f) = u.gatherer.as_ref().and_then(|g| g.farm_rate) {
+                (0x30E2u16, f).hash_state(&mut h);
+            }
             if u.auto_convert {
                 0xA070u16.hash_state(&mut h);
             }
@@ -1367,6 +1380,8 @@ fn hash_effects(effects: &[Effect], h: &mut Hasher) {
             Attribute::SmartProjectile => (14, 0),
             Attribute::SupplyAmount => (15, 0),
             Attribute::WorkRate => (16, 0),
+            Attribute::FarmRate => (18, 0),
+            Attribute::HuntRate => (19, 0),
             Attribute::AllGatherRates => (17, 0),
         };
         (attribute, kind).hash_state(h);
@@ -1432,7 +1447,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 27;
+pub const DATA_FORMAT: u32 = 28;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {
