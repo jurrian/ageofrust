@@ -40,7 +40,7 @@ A unit's data lists the tasks it can do. These are the kinds AoK's units use (th
 | 120 | wonder victory | 1 | **no** |
 | 125 | unpack and attack (trebuchets, siege) | 5 | **no**: siege does not unpack |
 | 132, 135, 136 | pick up, take, drop a unit (relics) | 3, 4, 11 | **no** |
-| 12 | unload a ship | 3 | **no**: no ship garrisons |
+| 12 | unload a ship | 3 | yes (0.24.0): transports carry units; fishing, fish and ship combat on water are **not** checked yet |
 | 21, 121 | make (farms) | 2 | partly (farms, no reseed) |
 | 122 | loot | 6 | **no** |
 | 109, 10, 11 | not named in the data | 177, 2, 6 | not known |

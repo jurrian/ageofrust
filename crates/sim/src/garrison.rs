@@ -40,7 +40,11 @@ impl Sim {
                 self.reject(player, Rejection::CannotGarrison(id));
                 continue;
             }
-            match self.path_next_to_unit(self.units[i].pos, building) {
+            match self.path_next_to_unit(
+                self.units[i].pos,
+                building,
+                self.type_of(&self.units[i]).naval,
+            ) {
                 Some(path) => {
                     self.units[i].task = Task::Garrison { building };
                     self.units[i].path = path;
@@ -72,7 +76,7 @@ impl Sim {
             let Some(b) = self.index_of(building) else {
                 break;
             };
-            match self.free_tile_around(b) {
+            match self.free_tile_around(b, self.type_of(&unit).naval) {
                 Some(tile) => {
                     unit.pos = tile.center();
                     unit.task = Task::Idle;
@@ -384,6 +388,123 @@ mod tests {
                 player: P0,
                 reason: Rejection::UnknownUnit(UnitId(1))
             }]
+        );
+    }
+}
+
+#[cfg(test)]
+mod ship_tests {
+    use std::sync::Arc;
+
+    use oar_core::Tile;
+    use oar_data::{CivId, GameData, Garrison, TerrainId, UnitTypeId};
+
+    use crate::command::{Command, CommandPayload, PlayerId, TICKS_PER_SECOND};
+    use crate::map::Map;
+    use crate::sim::{GameSetup, Sim, StartUnit};
+    use crate::unit::UnitId;
+
+    const P0: PlayerId = PlayerId(0);
+
+    /// Land on the west, a lake on the east (columns 8 to 15). Unit 0: a
+    /// ship (the scout made to sail) in the lake; 1: a villager ashore.
+    fn game() -> Sim {
+        let mut data = GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap();
+        data.terrains[4].sea = Some(1);
+        data.unit_types[2].naval = true;
+        data.unit_types[2].garrison = Some(Garrison {
+            capacity: 5,
+            accepts: vec![data.unit_types[0].name.clone()],
+            heal: oar_core::Fixed::ZERO,
+            accepts_ids: vec![UnitTypeId(0)],
+        });
+        let mut map = Map::new(16, 16, TerrainId(0));
+        for ne in 8..16 {
+            for se in 0..16 {
+                map.set(Tile::new(ne, se), TerrainId(4));
+            }
+        }
+        let at = |t: u16, ne, se| StartUnit {
+            owner: Some(P0),
+            unit_type: UnitTypeId(t),
+            pos: Tile::new(ne, se).center(),
+        };
+        Sim::new(
+            Arc::new(data),
+            &GameSetup {
+                seed: 1,
+                players: 1,
+                resources: [0; 4],
+                civs: vec![CivId(0)],
+                map,
+                units: vec![at(2, 12, 8), at(0, 5, 8)],
+            },
+        )
+        .unwrap()
+    }
+
+    fn send(sim: &mut Sim, payload: CommandPayload) {
+        let tick = sim.tick();
+        sim.step(&[Command {
+            player: P0,
+            tick,
+            payload,
+        }])
+        .unwrap();
+    }
+
+    fn run(sim: &mut Sim, seconds: u32) {
+        for _ in 0..seconds * TICKS_PER_SECOND {
+            sim.step(&[]).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_ship_sails_on_water_only_and_carries_a_unit_ashore() {
+        let mut sim = game();
+        // Sailing to a land tile does nothing; to a water tile it works.
+        send(
+            &mut sim,
+            CommandPayload::Move {
+                units: vec![UnitId(0)],
+                target: Tile::new(2, 2).center(),
+            },
+        );
+        assert!(
+            sim.unit(UnitId(0)).unwrap().path.is_empty(),
+            "no way onto land"
+        );
+        send(
+            &mut sim,
+            CommandPayload::Move {
+                units: vec![UnitId(0)],
+                target: Tile::new(8, 8).center(),
+            },
+        );
+        run(&mut sim, 20);
+        assert_eq!(sim.unit(UnitId(0)).unwrap().pos.tile(), Tile::new(8, 8));
+        // The villager walks to the ship at the shore and goes aboard.
+        send(
+            &mut sim,
+            CommandPayload::Garrison {
+                units: vec![UnitId(1)],
+                building: UnitId(0),
+            },
+        );
+        run(&mut sim, 30);
+        assert_eq!(sim.unit(UnitId(0)).unwrap().garrisoned().len(), 1);
+        // Unloaded, it stands on land.
+        send(
+            &mut sim,
+            CommandPayload::Ungarrison {
+                building: UnitId(0),
+            },
+        );
+        let out = sim.unit(UnitId(1)).expect("it came out");
+        assert!(
+            out.pos.tile().ne < 8,
+            "ashore, not in the water: {:?}",
+            out.pos
         );
     }
 }

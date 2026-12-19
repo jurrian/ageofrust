@@ -144,9 +144,9 @@ impl Sim {
         if stale {
             let from = self.units[i].pos;
             let path = if building {
-                self.path_next_to_unit(from, target)
+                self.path_next_to_unit(from, target, self.type_of(&self.units[i]).naval)
             } else {
-                find_path(&self.grid(), from, target_pos)
+                find_path(&self.grid_of(i), from, target_pos)
             };
             match path {
                 Some(path) if !path.is_empty() => self.units[i].path = path,
@@ -296,7 +296,7 @@ impl Sim {
                 (here.ne + dn * distance).clamp(1, width),
                 (here.se + ds * distance).clamp(1, height),
             );
-            if let Some(path) = find_path(&self.grid(), pos, to.center())
+            if let Some(path) = find_path(&self.grid_of(i), pos, to.center())
                 && !path.is_empty()
             {
                 self.units[i].task = Task::Move;

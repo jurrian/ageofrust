@@ -178,6 +178,8 @@ pub struct Sim {
     pub(crate) blocked: Vec<bool>,
     /// Path fields shared within a tick; not part of the game state.
     pub(crate) fields: crate::pathfinding::FieldCache,
+    /// The same for ships.
+    pub(crate) sea_fields: crate::pathfinding::FieldCache,
     /// Units by area during a tick; not part of the game state.
     pub(crate) buckets: crate::buckets::Buckets,
     /// Units that arrived at a building to go in this tick, and the building;
@@ -246,6 +248,7 @@ impl Sim {
             units,
             blocked: Vec::new(),
             fields: crate::pathfinding::FieldCache::default(),
+            sea_fields: crate::pathfinding::FieldCache::default(),
             buckets: crate::buckets::Buckets::default(),
             entering: Vec::new(),
             shots: Vec::new(),
@@ -281,11 +284,29 @@ impl Sim {
         }
         self.blocked = blocked;
         self.fields.clear();
+        self.sea_fields.clear();
     }
 
     /// Walkable tiles, with unit footprints blocked.
     pub fn grid(&self) -> Grid<'_> {
         Grid::new(&self.map, &self.data, &self.blocked).with_fields(&self.fields)
+    }
+
+    /// The tiles ships or land units can use, with unit footprints blocked.
+    pub fn grid_for(&self, naval: bool) -> Grid<'_> {
+        let fields = if naval {
+            &self.sea_fields
+        } else {
+            &self.fields
+        };
+        Grid::new(&self.map, &self.data, &self.blocked)
+            .with_fields(fields)
+            .for_ships(naval)
+    }
+
+    /// The grid unit `i` moves on.
+    pub(crate) fn grid_of(&self, i: usize) -> Grid<'_> {
+        self.grid_for(self.type_of(&self.units[i]).naval)
     }
 
     /// How many players are in the game.
@@ -402,6 +423,7 @@ impl Sim {
         }
         self.rejections.clear();
         self.fields.new_tick();
+        self.sea_fields.new_tick();
 
         let mut ordered: Vec<&Command> = commands.iter().collect();
         ordered.sort_by_key(|c| c.player);
@@ -505,7 +527,7 @@ impl Sim {
                     let Some(i) = self.owned(player, id) else {
                         continue;
                     };
-                    if let Some(path) = find_path(&self.grid(), self.units[i].pos, *target) {
+                    if let Some(path) = find_path(&self.grid_of(i), self.units[i].pos, *target) {
                         self.units[i].path = path;
                         self.units[i].task = Task::Move;
                     }

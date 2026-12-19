@@ -71,6 +71,9 @@ pub struct Terrain {
     pub name: String,
     /// Movement cost per tile, 1..=254; `None` is impassable.
     pub cost: Option<u8>,
+    /// Movement cost per tile for ships; `None` where ships cannot go.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sea: Option<u8>,
     /// Placeholder colour, for presentation only.
     pub color: [u8; 3],
     /// Name of the texture `terrain/<texture>.png` beside converted data,
@@ -201,6 +204,12 @@ pub struct UnitType {
     /// Whether the player's resources can be bought and sold here (the Market).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub market: bool,
+    /// Whether the unit sails: it moves on the terrain with a `sea` cost, not on land.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub naval: bool,
+    /// Whether the building stands on the shore, partly on water (Docks).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shore: bool,
     /// How it trades between buildings; `None` for units that do not trade.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trader: Option<Trader>,
@@ -1099,6 +1108,10 @@ impl GameData {
         for t in &self.terrains {
             hash_str(&t.name, &mut h);
             t.cost.hash_state(&mut h);
+            // Only where ships can sail, so other data hashes as before.
+            if t.sea.is_some() {
+                (0x5EA0u16, t.sea).hash_state(&mut h);
+            }
         }
         (self.unit_types.len() as u64).hash_state(&mut h);
         for u in &self.unit_types {
@@ -1209,6 +1222,9 @@ impl GameData {
             }
             if u.work_rate != Fixed::ONE {
                 (0x30E0u16, u.work_rate).hash_state(&mut h);
+            }
+            if u.naval || u.shore {
+                (0x5A11u16, u8::from(u.naval) | (u8::from(u.shore) << 1)).hash_state(&mut h);
             }
             if u.market || u.trader.is_some() {
                 (0x3A2Eu16, u.market).hash_state(&mut h);
@@ -1379,7 +1395,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 20;
+pub const DATA_FORMAT: u32 = 21;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

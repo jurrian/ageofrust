@@ -13,6 +13,8 @@ pub struct Grid<'a> {
     blocked: &'a [bool],
     /// Fields already computed for these costs, if searches may share them.
     pub(crate) fields: Option<&'a crate::pathfinding::FieldCache>,
+    /// Whether the costs are the sea's, for ships, and not the land's.
+    naval: bool,
 }
 
 impl<'a> Grid<'a> {
@@ -31,6 +33,7 @@ impl<'a> Grid<'a> {
             data,
             blocked,
             fields: None,
+            naval: false,
         }
     }
 
@@ -41,6 +44,11 @@ impl<'a> Grid<'a> {
             fields: Some(fields),
             ..self
         }
+    }
+
+    /// The same grid for ships (`true`) or for land units.
+    pub fn for_ships(self, naval: bool) -> Grid<'a> {
+        Grid { naval, ..self }
     }
 
     /// The map.
@@ -54,7 +62,12 @@ impl<'a> Grid<'a> {
         if self.blocked[i] {
             return None;
         }
-        self.data.terrain(self.map.get(t)?).cost.map(u32::from)
+        let terrain = self.data.terrain(self.map.get(t)?);
+        if self.naval {
+            terrain.sea.map(u32::from)
+        } else {
+            terrain.cost.map(u32::from)
+        }
     }
 }
 

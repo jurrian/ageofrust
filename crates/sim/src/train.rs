@@ -114,7 +114,8 @@ impl Sim {
         if used + u32::from(pop_cost) > space {
             return;
         }
-        let Some(tile) = self.free_tile_around(i) else {
+        let Some(tile) = self.free_tile_around(i, self.unit_type(Some(owner), unit_type).naval)
+        else {
             return;
         };
         self.units[i].queue.remove(0);
@@ -124,10 +125,10 @@ impl Sim {
 
     /// The first free, passable tile in the rings around unit `i`'s footprint.
     /// Stand-in, see U-PROD-4 in `docs/de-unknowns.md`.
-    pub(crate) fn free_tile_around(&self, i: usize) -> Option<Tile> {
+    pub(crate) fn free_tile_around(&self, i: usize, naval: bool) -> Option<Tile> {
         let anchor = self.units[i].pos.tile();
         let size = i32::from(self.type_of(&self.units[i]).footprint.unwrap_or(1));
-        let grid = self.grid();
+        let grid = self.grid_for(naval);
         let occupied = |t: Tile| self.units.iter().any(|u| u.pos.tile() == t);
         (1..=SPAWN_RINGS).find_map(|r| {
             let (lo_ne, lo_se) = (anchor.ne - r, anchor.se - r);

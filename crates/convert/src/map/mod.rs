@@ -334,6 +334,15 @@ fn terrains(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> Vec<Terrain> {
         .and_then(Option::as_ref)
         .and_then(|v| usize::try_from(v.object.head.terrain_restriction).ok())
         .and_then(|r| dat.terrain_restrictions.get(r));
+    // Ships sail where the first ship's (transport's) restriction lets them.
+    let ship = dat
+        .civs
+        .get(1)
+        .into_iter()
+        .flat_map(|c| c.units.iter().flatten())
+        .find(|u| u.object.head.unit_class == 20)
+        .and_then(|u| usize::try_from(u.object.head.terrain_restriction).ok())
+        .and_then(|r| dat.terrain_restrictions.get(r));
     let names = terrain_names(dat, strings);
     dat.terrain_block
         .terrains
@@ -347,6 +356,10 @@ fn terrains(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> Vec<Terrain> {
             Terrain {
                 name: names[&id].clone(),
                 cost: passable.then_some(1),
+                sea: ship
+                    .and_then(|r| r.accessible.get(id))
+                    .is_some_and(|&a| a > 0.0)
+                    .then_some(1),
                 texture: (!t.filename.is_empty()).then(|| t.filename.clone()),
                 color: palette
                     .get(usize::from(t.map_color_hi))

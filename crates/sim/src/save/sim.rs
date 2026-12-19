@@ -466,6 +466,7 @@ impl Sim {
             next_id: save.next_id,
             blocked: Vec::new(),
             fields: crate::pathfinding::FieldCache::default(),
+            sea_fields: crate::pathfinding::FieldCache::default(),
             buckets: crate::buckets::Buckets::default(),
             entering: Vec::new(),
         };

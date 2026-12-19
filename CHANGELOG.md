@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-19
+
+### Added
+
+- **Ships sail:** ships move on water only and land units on land only. Docks stand on the shore, partly in the water, and ships appear on the water beside them. Transport ships carry units: send a unit to the ship at the shore to board, and unload to put them ashore.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 25, so this version cannot play against older ones.
+- **Converted data:** the data format is 21, so the data is converted again on the first start.
+
 ## [0.23.0] - 2026-12-19
 
 ### Added

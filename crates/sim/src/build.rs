@@ -20,10 +20,19 @@ impl Sim {
         let Some(size) = self.unit_type(None, unit_type).footprint else {
             return false;
         };
-        let grid = self.grid();
         let tiles: Vec<Tile> = footprint_tiles(at, size).collect();
-        tiles.iter().all(|&t| grid.cost(t).is_some())
-            && !self.units.iter().any(|u| tiles.contains(&u.pos.tile()))
+        let free = !self.units.iter().any(|u| tiles.contains(&u.pos.tile()));
+        if self.unit_type(None, unit_type).shore {
+            // A dock stands half on land, half on water.
+            let (land, sea) = (self.grid_for(false), self.grid_for(true));
+            let on = |g: &crate::grid::Grid, t: Tile| g.cost(t).is_some();
+            return free
+                && tiles.iter().all(|&t| on(&land, t) || on(&sea, t))
+                && tiles.iter().any(|&t| on(&sea, t))
+                && tiles.iter().any(|&t| on(&land, t));
+        }
+        let grid = self.grid();
+        tiles.iter().all(|&t| grid.cost(t).is_some()) && free
     }
 
     /// Applies a build command: places and pays for a foundation, sends the builders.
@@ -94,7 +103,7 @@ impl Sim {
 
     /// Sends unit `i` to construct `site`; idles it if the site cannot be reached.
     fn start_build(&mut self, i: usize, site: UnitId) {
-        match self.path_next_to_unit(self.units[i].pos, site) {
+        match self.path_next_to_unit(self.units[i].pos, site, self.type_of(&self.units[i]).naval) {
             Some(path) => {
                 self.units[i].task = Task::Build { site };
                 self.units[i].path = path;

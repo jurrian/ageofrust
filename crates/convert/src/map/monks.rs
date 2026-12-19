@@ -139,6 +139,9 @@ pub fn apply(
         t.converter = converter_of(unit);
         t.healer = healer_of(unit);
         t.market = id == 84;
+        let name = unit.object.tail.name.as_str();
+        t.shore = name.starts_with("DOCK");
+        t.naval = naval(dat, unit);
     }
     // Trade carts and cogs: the work value of their trade task names what
     // they trade between.
@@ -199,6 +202,17 @@ pub fn slot_effects(dat: &Dat, bundle: i16) -> Vec<SlotEffect> {
             })
         })
         .collect()
+}
+
+/// Whether a unit sails: its terrain restriction keeps it off the first terrain
+/// (grass) and lets it onto some other.
+fn naval(dat: &Dat, unit: &Unit) -> bool {
+    usize::try_from(unit.object.head.terrain_restriction)
+        .ok()
+        .and_then(|r| dat.terrain_restrictions.get(r))
+        .is_some_and(|r| {
+            r.accessible.first().is_some_and(|&a| a <= 0.0) && r.accessible.iter().any(|&a| a > 0.0)
+        })
 }
 
 /// The technologies that have no research building and change a slot that

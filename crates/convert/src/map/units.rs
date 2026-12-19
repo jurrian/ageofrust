@@ -422,11 +422,14 @@ fn garrisons(
         let Some(b) = source(dat, building) else {
             continue;
         };
-        let Some(part) = b.building.as_ref() else {
-            continue;
-        };
+        // A building holds what its garrison type says; a ship (no building
+        // part) holds as many as its capacity.
+        let part = b.building.as_ref();
         let capacity = b.object.head.garrison_capacity;
-        if capacity <= 0 || part.garrison_type <= 0 {
+        if capacity <= 0 || part.is_some_and(|p| p.garrison_type <= 0) {
+            continue;
+        }
+        if part.is_none() && b.object.head.unit_class != 20 {
             continue;
         }
         let class = b.object.head.unit_class;
@@ -456,7 +459,9 @@ fn garrisons(
             types[i].garrison = Some(oar_data::Garrison {
                 capacity: u8::try_from(capacity).unwrap_or(u8::MAX),
                 accepts,
-                heal: fixed(part.garrison_heal_rate).max(Fixed::ZERO),
+                heal: part.map_or(Fixed::ZERO, |p| {
+                    fixed(p.garrison_heal_rate).max(Fixed::ZERO)
+                }),
                 accepts_ids: Vec::new(),
             });
         }
@@ -664,6 +669,8 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         conversion_resistance: Fixed::ZERO,
         work_rate: Fixed::ONE,
         market: false,
+        naval: false,
+        shore: false,
         trader: None,
     }
 }

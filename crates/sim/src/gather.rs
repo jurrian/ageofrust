@@ -20,7 +20,7 @@ const RETARGET_RANGE: i32 = 10;
 impl Sim {
     /// Sends unit `i` to gather from `site`; idles it if the site cannot be reached.
     pub(crate) fn start_gather(&mut self, i: usize, site: UnitId) {
-        match self.path_next_to_unit(self.units[i].pos, site) {
+        match self.path_next_to_unit(self.units[i].pos, site, self.type_of(&self.units[i]).naval) {
             Some(path) => {
                 self.units[i].task = Task::Gather { site };
                 self.units[i].path = path;
@@ -177,7 +177,9 @@ impl Sim {
             .collect();
         dropsites.sort();
         for (_, dropsite) in dropsites {
-            if let Some(path) = self.path_next_to_unit(from, dropsite) {
+            if let Some(path) =
+                self.path_next_to_unit(from, dropsite, self.type_of(&self.units[i]).naval)
+            {
                 self.units[i].task = Task::Deliver { site, dropsite };
                 self.units[i].path = path;
                 return;
@@ -226,7 +228,9 @@ impl Sim {
             .collect();
         sites.sort();
         for (_, site) in sites {
-            if let Some(path) = self.path_next_to_unit(from, site) {
+            if let Some(path) =
+                self.path_next_to_unit(from, site, self.type_of(&self.units[i]).naval)
+            {
                 self.units[i].task = Task::Gather { site };
                 self.units[i].path = path;
                 return;
@@ -237,10 +241,15 @@ impl Sim {
     }
 
     /// Path from `from` to a free tile next to `target`'s footprint.
-    pub(crate) fn path_next_to_unit(&self, from: Phys2, target: UnitId) -> Option<Vec<Phys2>> {
+    pub(crate) fn path_next_to_unit(
+        &self,
+        from: Phys2,
+        target: UnitId,
+        naval: bool,
+    ) -> Option<Vec<Phys2>> {
         let t = self.unit(target)?;
         let size = self.type_of(t).footprint.unwrap_or(1);
-        find_path_next_to(&self.grid(), from, (t.pos.tile(), size))
+        find_path_next_to(&self.grid_for(naval), from, (t.pos.tile(), size))
     }
 }
 
