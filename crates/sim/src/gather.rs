@@ -60,11 +60,18 @@ impl Sim {
     /// gatherers on. A player's emptied site, such as a farm, stays so that it
     /// can be reseeded; its gatherers move on too.
     pub(crate) fn remove_exhausted_sites(&mut self) {
-        let exhausted: Vec<(UnitId, ResourceKind)> = self
+        let exhausted: Vec<(UnitId, ResourceKind, Option<u8>)> = self
             .units
             .iter()
             .filter(|u| u.supply_left == Some(0))
-            .map(|u| (u.id, self.type_of(u).supply.expect("site has supply").kind))
+            .map(|u| {
+                let t = self.type_of(u);
+                (
+                    u.id,
+                    t.supply.expect("site has supply").kind,
+                    t.gather_group,
+                )
+            })
             .collect();
         if exhausted.is_empty() {
             return;
@@ -90,9 +97,9 @@ impl Sim {
         }
         for i in 0..self.units.len() {
             if let Task::Gather { site } = self.units[i].task
-                && let Some(&(_, kind)) = exhausted.iter().find(|(id, _)| *id == site)
+                && let Some(&(_, kind, group)) = exhausted.iter().find(|(id, ..)| *id == site)
             {
-                self.retarget(i, kind);
+                self.retarget(i, kind, group);
             }
         }
     }
@@ -200,18 +207,28 @@ impl Sim {
         self.stockpiles[usize::from(owner.0)][kind.index()] += whole;
 
         // Back to the site unless it is gone or has run dry.
+        let group = self.unit(site).and_then(|s| self.type_of(s).gather_group);
         if self
             .unit(site)
             .is_some_and(|s| s.supply_left.is_none_or(|n| n > 0))
         {
             self.start_gather(i, site);
         } else {
-            self.retarget(i, kind);
+            self.retarget(i, kind, group);
         }
     }
 
-    /// Sends unit `i` to the nearest reachable site of `kind` within range; idles it if there is none.
-    pub(crate) fn retarget(&mut self, i: usize, kind: ResourceKind) {
+    /// Sends unit `i` to the nearest reachable site of `kind` within range;
+    /// idles it if there is none. With data that marks the sites gatherers
+    /// move on to by themselves (AoK's auto-gather), only those count, and
+    /// only those of the same gather `group` as the site that ran out: a
+    /// forager goes to another bush, not to a farm or a deer.
+    pub(crate) fn retarget(&mut self, i: usize, kind: ResourceKind, group: Option<u8>) {
+        let grouped = self
+            .data
+            .unit_types
+            .iter()
+            .any(|t| t.gather_group.is_some());
         let from = self.units[i].pos;
         let owner = self.units[i].owner;
         // As far as the gatherer's search radius reaches, where the data gives one.
@@ -228,6 +245,10 @@ impl Sim {
             // Only gaia's sites and one's own finished ones, as for a command.
             .filter(|u| u.owner.is_none() || (u.owner == owner && u.is_complete()))
             .filter(|u| self.type_of(u).supply.is_some_and(|s| s.kind == kind))
+            .filter(|u| {
+                let g = self.type_of(u).gather_group;
+                !grouped || (g.is_some() && (group.is_none() || g == group))
+            })
             .map(|u| (distance_squared(from, u.pos), u.id))
             .filter(|&(d, _)| d <= range)
             .collect();

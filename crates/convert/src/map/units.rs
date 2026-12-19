@@ -735,6 +735,8 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         relic: false,
         class: head.unit_class,
         combat_level: u8::try_from(head.combat_level.max(0)).unwrap_or(0),
+        gather_group: (head.enable_auto_gather != 0)
+            .then(|| u8::try_from(head.resource_gather_drop.max(0)).unwrap_or(0)),
         search_radius: unit.action.as_ref().map_or(Fixed::ZERO, |a| {
             fixed(a.head.search_radius).max(Fixed::ZERO)
         }),

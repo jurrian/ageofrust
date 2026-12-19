@@ -7,6 +7,18 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.28.2] - 2026-12-19
+
+### Fixed
+
+- **Gatherers move on to the same kind of site:** a villager whose berry bush runs out goes to another bush, a fisherman to more fish, a gold miner to more gold; never from berries to a farm or a deer, as in The Age of Kings.
+- **Soldiers do not go after scenery:** idle units only pick enemies that can be fought.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 39, so this version cannot play against older ones.
+- **Converted data:** the data format is 35, so the data is converted again on the first start.
+
 ## [0.28.1] - 2026-12-19
 
 ### Changed

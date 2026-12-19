@@ -164,7 +164,7 @@ impl Sim {
             return;
         }
         for kind in self.type_of(&self.units[j]).dropsite.clone() {
-            self.retarget(b, kind);
+            self.retarget(b, kind, None);
             if matches!(self.units[b].task, Task::Gather { .. }) {
                 return;
             }

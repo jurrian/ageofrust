@@ -194,8 +194,13 @@ impl Sim {
             (Some(attack), None) => (attack.range + contact()).min(t.line_of_sight),
             _ => t.line_of_sight,
         };
-        let enemy =
-            |j: usize| self.units[j].owner.is_some_and(|o| o != owner) && self.units[j].hp > 0;
+        // With AoK's data a unit without a combat level cannot be fought.
+        let levels = self.data.unit_types.iter().any(|t| t.combat_level > 0);
+        let enemy = |j: usize| {
+            self.units[j].owner.is_some_and(|o| o != owner)
+                && self.units[j].hp > 0
+                && (!levels || self.type_of(&self.units[j]).combat_level > 0)
+        };
         let in_sight = |j: usize| (self.gap(i, j), self.units[j].id);
         let nearest = if self.buckets.hold(self.units.len()) {
             let reach = crate::buckets::tiles_up(sight + t.radius) + self.buckets.extent + 1;

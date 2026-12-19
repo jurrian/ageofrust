@@ -222,6 +222,11 @@ pub struct UnitType {
     /// itself (the data's search radius); 0 where the data gives none.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub search_radius: Fixed,
+    /// For a resource a gatherer moves on to by itself when its site runs
+    /// out: the group of sites it moves among (trees 0, berries 1, fish 2,
+    /// stone 3, gold 4). `None`: gatherers do not move on to it by themselves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gather_group: Option<u8>,
     /// The data's combat level: units that can be fought have one (trees and
     /// mines do not). A task with the combat flag only picks such targets.
     #[serde(default, skip_serializing_if = "is_zero_u8")]
@@ -1357,6 +1362,7 @@ impl GameData {
                 (0x7A5Cu16, u.class as u16).hash_state(&mut h);
                 u16::from(u.combat_level).hash_state(&mut h);
                 u.search_radius.hash_state(&mut h);
+                u.gather_group.map(u16::from).hash_state(&mut h);
                 for t in &u.tasks {
                     (t.kind, t.class as u16).hash_state(&mut h);
                     t.unit
@@ -1560,7 +1566,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 34;
+pub const DATA_FORMAT: u32 = 35;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {
