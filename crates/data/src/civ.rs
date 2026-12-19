@@ -45,6 +45,13 @@ pub struct Civ {
     /// Name of the scout its players start with (DE's slot 263).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starting_scout: Option<String>,
+    /// The start values of the player slots the rules read (see
+    /// [`crate::slot`]), by slot number.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub slots: BTreeMap<u16, Fixed>,
+    /// Changes to the player slots its players get when the game starts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slot_effects: Vec<crate::SlotEffect>,
 }
 
 impl Civ {

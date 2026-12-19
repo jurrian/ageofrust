@@ -53,6 +53,7 @@ fn facts(n: u32) -> Facts {
         3 => FACTS_3,
         4 => FACTS_4,
         5 => FACTS_5,
+        6 => FACTS_6,
         _ => panic!("no facts for fixture format-{n}; add a row to facts()"),
     }
 }
@@ -114,6 +115,10 @@ const FACTS_4: Facts = Facts {
 
 /// Format 5: the same game, and the rules it is played by are written down.
 const FACTS_5: Facts = FACTS_4;
+
+/// Format 6: the same game; units now carry a monk's faith and healing, and
+/// tasks include converting and healing, none of which this game has.
+const FACTS_6: Facts = FACTS_5;
 
 /// Parses `format-N.save.ron` with N a plain number without leading zeros.
 fn parse_fixture_name(name: &str) -> Result<u32, String> {
@@ -299,6 +304,24 @@ fn a_format_4_save_is_migrated_and_is_a_definitive_edition_game() {
     assert_eq!(file.ruleset, "de");
     assert_eq!(file.sim.shots.len(), FACTS_4.shots, "the arrows survive");
     assert_eq!(file.sim.units.len(), FACTS_4.units, "no unit was lost");
+}
+
+#[test]
+fn a_format_5_save_is_migrated_without_faith_or_healing() {
+    let text = std::fs::read_to_string(fixture_path(5)).unwrap();
+    assert!(!text.contains("faith"), "format 5 knew no faith");
+    let file = from_text(&text).unwrap();
+    assert_eq!(file.format, SAVE_FORMAT);
+    assert_eq!(file.ruleset, "de", "the ruleset it was saved with is kept");
+    assert!(
+        file.sim
+            .units
+            .iter()
+            .all(|u| u.faith == 0 && u.heal_progress == 0),
+        "no monk had any"
+    );
+    assert_eq!(file.sim.units.len(), FACTS_5.units, "no unit was lost");
+    assert_eq!(file.sim.shots.len(), FACTS_5.shots, "the arrows survive");
 }
 
 #[test]

@@ -206,14 +206,31 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 ## Monks
 
 ### U-MONK-1 Conversion
+- **Settled for AoK (0.22.0)** from its executable and data: see "Monks" in `docs/aok-rules.md`. What is left open for AoK is **U-MONK-3** and **U-MONK-4**. The text below is DE's, for 2.0.0.
 - **Known:** Convert Building Chance 25 (slot 182); Military Convert Chance 38, or 25 for three civilisations (slot 281); range 5 and recharge 6 for three civilisations (slots 280, 282). The `.dat` has the min and max conversion time and chance mods per unit (parsed, dropped). The monk's Convert task (104) has work values 4 and 10 (lead: the shortest and longest time of a conversion, in seconds).
 - **Unknown:** the formula. Slots 176 to 181 (min and max adjusts) and 77 (resistance) are written by the game's code.
 - **Find it:** the executable, task type 104 Convert; measure in DE.
 
 ### U-MONK-2 Healing
+- **Settled for AoK (0.22.0):** the rate is the task value times the work rate, 2.5 hit points a second; slot 89 multiplies it (`docs/aok-rules.md`). DE's own values stay open for 2.0.0.
 - **Known:** the monk's Heal task (105) has work value 2.0 (its unit is not known).
 - **Unknown:** the rate and range (slots 89, 90 are written by the game's code).
 - **Find it:** the executable, task type 105; measure in DE.
+
+### U-MONK-3 A new monk's faith
+- **Ours:** a monk starts with a whole faith (100), so it can convert at once.
+- **Known:** the faith field is at +0x44 and the recharge reads it up to 100. The initial value is set where a unit is created, which has not been read.
+- **Find it:** the unit creation code of AoK's executable.
+
+### U-MONK-4 A third criterion of resistance
+- **Ours:** a target is resistant if its unit id is 448 or 546 or its class is 2, 20, 21, 22 or 53 (the ones that were readable).
+- **Known:** the code also tests a byte of the target's master record at +0x97, with 2 or 10 as the interesting values. Which units have it is not known.
+- **Find it:** the same executable function (`005313f3` area), by following what writes that byte.
+
+### U-MONK-5 Idle monks and the heal range
+- **Ours:** monks only heal when told to. They have no automatic healing of friends nearby.
+- **Known:** slot 90 is read as the distance at which healing stops, and 0.1 is the default slack in the code.
+- **Find it:** the executable's idle-unit logic.
 
 ## Garrisons
 

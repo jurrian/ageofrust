@@ -15,6 +15,7 @@ pub mod gather;
 pub mod grid;
 mod hunting;
 pub mod map;
+mod monk;
 pub mod pathfinding;
 pub mod replay;
 pub mod research;

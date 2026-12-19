@@ -146,6 +146,16 @@ impl Sim {
                 Task::Garrison { building } => TaskSave::Garrison {
                     building: id(building),
                 },
+                Task::Convert {
+                    target,
+                    elapsed,
+                    remaining,
+                } => TaskSave::Convert {
+                    target: id(target),
+                    elapsed: elapsed.raw(),
+                    remaining: remaining.raw(),
+                },
+                Task::Heal { target } => TaskSave::Heal { target: id(target) },
             },
             path: u.path.iter().map(|&p| raw2(p)).collect(),
             queue: u
@@ -158,6 +168,8 @@ impl Sim {
                 .collect(),
             progress: u.progress.raw(),
             decay: u.decay,
+            faith: u.faith.raw(),
+            heal_progress: u.heal_progress.raw(),
             garrisoned: u.garrisoned.iter().map(|g| self.unit_save(g)).collect(),
         }
     }
@@ -270,6 +282,18 @@ impl Sim {
                 TaskSave::Garrison { building } => Task::Garrison {
                     building: UnitId(building),
                 },
+                TaskSave::Convert {
+                    target,
+                    elapsed,
+                    remaining,
+                } => Task::Convert {
+                    target: UnitId(target),
+                    elapsed: Fixed::from_raw(elapsed),
+                    remaining: Fixed::from_raw(remaining),
+                },
+                TaskSave::Heal { target } => Task::Heal {
+                    target: UnitId(target),
+                },
             };
             // A referenced unit may have died since; it must only be a
             // number that was handed out.
@@ -279,6 +303,7 @@ impl Sim {
                 TaskSave::Deliver { site, dropsite } => known(site) && known(dropsite),
                 TaskSave::Attack { target } => known(target),
                 TaskSave::Garrison { building } => known(building),
+                TaskSave::Convert { target, .. } | TaskSave::Heal { target } => known(target),
             };
             if !refs_known {
                 return Err(invalid(format!(
@@ -328,6 +353,9 @@ impl Sim {
                     .decay
                     .filter(|_| data.unit_type(unit_type).lifetime.is_some()),
                 garrisoned: Vec::new(),
+                faith: Fixed::from_raw(u.faith)
+                    .clamp(Fixed::ZERO, Fixed::from_int(crate::monk::FAITH_FULL)),
+                heal_progress: Fixed::from_raw(u.heal_progress).clamp(Fixed::ZERO, Fixed::ONE),
             })
         };
         let mut seen = std::collections::BTreeSet::new();

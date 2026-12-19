@@ -364,6 +364,7 @@ pub fn convert_units_with(
     let families = families(dat, &ids);
     share_training(&families, &index, &mut types);
     garrisons(dat, &ids, &name_of, &index, &mut types);
+    crate::map::monks::apply(dat, &ids, &index, &mut types, source);
     let classes = ids
         .iter()
         .map(|&id| {
@@ -657,6 +658,10 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
             .find(|s| s.kind == DECAY_TIME && s.amount > 0.0)
             .filter(|_| head.resource_decay > 0.0)
             .map(|s| fixed(s.amount / head.resource_decay).max(Fixed::ONE)),
+        converter: None,
+        healer: None,
+        convert_target: oar_data::ConvertTarget::Unit,
+        conversion_resistance: Fixed::ZERO,
     }
 }
 

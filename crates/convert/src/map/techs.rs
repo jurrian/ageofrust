@@ -116,6 +116,8 @@ pub fn convert_techs(
         steps = pseudo_techs(dat, &ids, &enabling);
     }
     prune_unreachable(dat, &ids, &mut steps, units);
+    let have: Vec<usize> = ids.iter().chain(&steps).copied().collect();
+    steps.extend(crate::map::monks::slot_steps(dat, &have));
     ids.extend(steps.iter().copied());
     ids.sort_unstable();
     let name_of: BTreeMap<usize, String> = ids
@@ -294,6 +296,7 @@ fn tech(
         requires,
         requires_count,
         effects: effects(dat, source.head.tech_effect_id, units, report),
+        slot_effects: crate::map::monks::slot_effects(dat, source.head.tech_effect_id),
         researched_at_ids: Vec::new(),
         requires_ids: Vec::new(),
     }
@@ -341,6 +344,7 @@ pub fn effects(dat: &Dat, bundle: i16, units: &Units, report: &mut Report) -> Ve
     bundle
         .effects
         .iter()
+        .filter(|e| !crate::map::monks::is_known_slot_effect(dat, e.type_id, e.attr_a))
         .filter_map(|e| effect(e, units, report))
         .collect()
 }

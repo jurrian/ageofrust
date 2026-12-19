@@ -22,6 +22,7 @@ mod v1;
 mod v2;
 mod v3;
 mod v4;
+mod v5;
 
 use std::fmt;
 
@@ -32,7 +33,7 @@ pub use compat::{Compat, check};
 pub use schema::*;
 
 /// The save file format written by this game.
-pub const SAVE_FORMAT: u32 = 5;
+pub const SAVE_FORMAT: u32 = 6;
 /// The game version, written into every save.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -153,15 +154,18 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
         ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))
     } else if format == 1 {
         let old: v1::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
-        Ok(old.migrate().migrate().migrate().migrate())
+        Ok(old.migrate().migrate().migrate().migrate().migrate())
     } else if format == 2 {
         let old: v2::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
-        Ok(old.migrate().migrate().migrate())
+        Ok(old.migrate().migrate().migrate().migrate())
     } else if format == 3 {
         let old: v3::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
-        Ok(old.migrate().migrate())
+        Ok(old.migrate().migrate().migrate())
     } else if format == 4 {
         let old: v4::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
+        Ok(old.migrate().migrate())
+    } else if format == 5 {
+        let old: v5::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
         Ok(old.migrate())
     } else if format > SAVE_FORMAT {
         Err(SaveError::TooNew { format })
@@ -220,6 +224,8 @@ mod tests {
             queue,
             progress: -1,
             decay: Some(7),
+            faith: 6_553_600,
+            heal_progress: 12_345,
             garrisoned: Vec::new(),
         }
     }
@@ -236,6 +242,12 @@ mod tests {
             TaskSave::Attack { target: 6 },
             TaskSave::Garrison { building: 7 },
             TaskSave::Build { site: 7 },
+            TaskSave::Convert {
+                target: 8,
+                elapsed: 262_144,
+                remaining: -3,
+            },
+            TaskSave::Heal { target: 9 },
         ];
         let units = tasks
             .into_iter()

@@ -7,6 +7,19 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-19
+
+### Added
+
+- **Monks convert and heal, by The Age of Kings' rules:** right-click an enemy unit with monks selected to make them chant until it joins you; right-click a wounded friend to heal it. A monk needs all of its faith (it recharges between conversions), and your civilisation needs the technologies that unlock converting units (Atonement for monks, Redemption for buildings and siege). The first seconds of the chant never succeed, after the longest one it always does; scouts, light cavalry and ships resist, as do some others. Healing is 2.5 hit points a second, and the Byzantines heal faster. Buildings you convert let everyone inside out.
+- **Technologies change what your civilisation can do, not only its units:** conversion enablers, Illumination's faster faith, Atonement and Redemption, and each civilisation's own bonuses to these, now work.
+
+### Changed
+
+- **Saves:** the save format is 6; a save now holds each monk's faith and what monks are doing. Older saves load as before.
+- **Multiplayer:** the protocol number is 19, so this version cannot play against older ones.
+- **Converted data:** the data format is 16, so the data is converted again on the first start.
+
 ## [0.21.1] - 2026-12-19
 
 ### Fixed

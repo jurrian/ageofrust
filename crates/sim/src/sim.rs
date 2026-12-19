@@ -54,6 +54,8 @@ pub(crate) struct PlayerState {
     pub(crate) research_order: Vec<TechId>,
     /// The player's civilization.
     pub(crate) civ: CivId,
+    /// The player slots the rules read, by slot number (see [`oar_data::slot`]).
+    pub(crate) slots: std::collections::BTreeMap<u16, Fixed>,
 }
 
 impl PlayerState {
@@ -70,11 +72,17 @@ impl PlayerState {
         for t in &data.civ(civ).starting_tech_ids {
             researched[usize::from(t.0)] = true;
         }
+        let mut slots = data.civ(civ).slots.clone();
+        for effect in &data.civ(civ).slot_effects {
+            let v = slots.entry(effect.slot).or_insert(Fixed::ZERO);
+            *v = effect.apply(*v);
+        }
         PlayerState {
             types,
             researched,
             research_order: Vec::new(),
             civ,
+            slots,
         }
     }
 
@@ -84,6 +92,10 @@ impl PlayerState {
     pub(crate) fn apply_tech(&mut self, data: &GameData, tech: TechId) -> Vec<(UnitTypeId, u32)> {
         self.researched[usize::from(tech.0)] = true;
         self.research_order.push(tech);
+        for effect in &data.tech(tech).slot_effects {
+            let v = self.slots.entry(effect.slot).or_insert(Fixed::ZERO);
+            *v = effect.apply(*v);
+        }
         let mut gains = Vec::new();
         for effect in &data.tech(tech).effects {
             for &id in &effect.unit_ids {
@@ -487,6 +499,8 @@ impl Sim {
                 }
             }
             CommandPayload::Attack { units, target } => self.order_attack(player, units, *target),
+            CommandPayload::Convert { units, target } => self.order_convert(player, units, *target),
+            CommandPayload::Heal { units, target } => self.order_heal(player, units, *target),
             CommandPayload::Research { building, tech } => {
                 self.order_research(player, *building, *tech)
             }
@@ -571,13 +585,14 @@ impl Sim {
         for i in 0..self.units.len() {
             self.units[i].cooldown = self.units[i].cooldown.saturating_sub(1);
             self.seek_enemy(i);
+            self.recharge_faith(i);
             let unit = &self.units[i];
-            if let Task::Attack { target } = unit.task {
-                self.fight(i, target);
-            } else if unit.path.is_empty() {
-                self.act(i);
-            } else {
-                self.walk(i);
+            match unit.task {
+                Task::Attack { target } => self.fight(i, target),
+                Task::Convert { .. } => self.convert_tick(i),
+                Task::Heal { target } => self.heal_tick(i, target),
+                _ if unit.path.is_empty() => self.act(i),
+                _ => self.walk(i),
             }
         }
         for i in 0..self.units.len() {
@@ -618,7 +633,9 @@ impl Sim {
                 self.entering.push((id, building));
                 self.units[i].task = Task::Idle;
             }
-            Task::Attack { .. } => unreachable!("attackers fight instead"),
+            Task::Attack { .. } | Task::Convert { .. } | Task::Heal { .. } => {
+                unreachable!("fighters, converters and healers act in their own ticks")
+            }
         }
     }
 

@@ -31,8 +31,8 @@ A unit's data lists the tasks it can do. These are the kinds AoK's units use (th
 | 101 | build | 3 | yes (builders add up linearly, `U-ECO-1`) |
 | 110 | hunt | 8 | yes |
 | 6 | graze (animals) | 10 | prey flees by a stand-in (`U-ECO-6`) |
-| 104 | convert | 6 | **no**: monks cannot convert |
-| 105 | heal | 5 | **no** |
+| 104 | convert | 6 | yes (0.22.0, see "Monks" below) |
+| 105 | heal | 5 | yes (0.22.0, see "Monks") |
 | 106 | repair | 2 | **no** |
 | 107 | get auto-converted (livestock, relics) | 2 | **no** |
 | 111 | trade | 6 | **no**: no market trade, no trade carts |
@@ -45,7 +45,17 @@ A unit's data lists the tasks it can do. These are the kinds AoK's units use (th
 | 122 | loot | 6 | **no** |
 | 109, 10, 11 | not named in the data | 177, 2, 6 | not known |
 
-So the answer to "is everything important covered" is **no**. The economy and the fight are, the rest of the game is not: monks, healing, repair, trade, relics, siege unpacking and ships.
+So the answer to "is everything important covered" is **no**. The economy, the fight and (since 0.22.0) conversion and healing are covered; repair, trade, relics, siege unpacking and ships are not.
+
+## Monks
+
+Read from AoK's executable (class tables `0x628368` convert and `0x6287cc` heal; the begin check `0053f670`, the chant update `0053fe60`, the faith recharge `005336c0`, the heal tick `00542e00`) and from the data. The numbers are AoK's own, read from `EMPIRES2.DAT` by the converter. "Slot" is a number in the player's attribute table; AoK and DE number them alike.
+
+- **Faith.** A monk has faith from 0 to 100 and converts only at 100. Its owner's slot 35 recharges it each second (1.6 in the data; Illumination sets 3.0). A successful conversion resets it to 0. A new monk starts with a whole faith (U-MONK-3).
+- **Who may convert.** The owner needs slot 67, which the "Conversion enabler" sets to 1 for every player as soon as the Dark Age has set it to 0 (the converter writes that technology as an automatic step since 0.22.0; it has no research building). Converting monks needs slot 27 (Atonement), buildings, towers and siege need slot 28 (Redemption). Never convertible: Town Centres, Castles, Monasteries, Fish Traps, some other buildings, walls, gates and livestock.
+- **The chant.** One round per monk reload (1 s; 0.5 s against buildings and siege). Before the shortest chant it always fails. The shortest is the task's work value (4 s) plus slot 176 of the owner plus slot 178 of the target's owner. After the longest (12 s plus slots 177 and 179) it always succeeds. In between each round succeeds if a roll of 0 to 100, times the target's resistance, is at most the monk's accuracy (25). The resistance is 3 for scouts, light cavalry, ships and a few others, plus slot 77 of the target's owner when set. Buildings and towers use slots 180 and 181 for the times (15 and 25 s) and slot 182 for the chance (20).
+- **Healing.** A monk heals 2.5 hit points a second (the heal task's value 2 times the monk's work rate), times the owner's slot 89 where that is above 0 (Byzantines: 3). Range is contact. Buildings and siege are not healed.
+- **Conversion changes the owner.** A converted building lets everyone inside out; its queue is dropped.
 
 ## Coverage audit: what the player can build, train and research
 
@@ -70,7 +80,7 @@ The classes AoK's units have (`cargo run -p oar-convert --example aok_classes --
 
 | Class | Units | Mechanic | Our game |
 |---|---|---|---|
-| 18 | monks | convert, heal, pick up relics | **no** |
+| 18 | monks | convert, heal, pick up relics | convert and heal yes (0.22.0); relics **no** |
 | 43 | monks carrying a relic | the relic walks to a monastery (task 136) | **no** |
 | 19, 2 | trade cart, trade cog | trade (tasks 111, 131) | **no** |
 | 20 | transport ship | carries units (task 12) | **no** |

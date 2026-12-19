@@ -76,6 +76,10 @@ pub struct UnitSave {
     pub progress: i64,
     /// Ticks until it vanishes by itself, for stumps and carcasses.
     pub decay: Option<u32>,
+    /// A monk's faith (raw fixed-point, 0 to 100).
+    pub faith: i64,
+    /// The part of a hit point a monk has healed it so far (raw fixed-point).
+    pub heal_progress: i64,
     /// Units inside it; saves from before garrisons have none.
     #[serde(default)]
     pub garrisoned: Vec<UnitSave>,
@@ -85,11 +89,31 @@ pub struct UnitSave {
 pub enum TaskSave {
     Idle,
     Move,
-    Gather { site: u32 },
-    Deliver { site: u32, dropsite: u32 },
-    Attack { target: u32 },
-    Build { site: u32 },
-    Garrison { building: u32 },
+    Gather {
+        site: u32,
+    },
+    Deliver {
+        site: u32,
+        dropsite: u32,
+    },
+    Attack {
+        target: u32,
+    },
+    Build {
+        site: u32,
+    },
+    Garrison {
+        building: u32,
+    },
+    /// Chanting at an enemy; times are raw fixed-point seconds.
+    Convert {
+        target: u32,
+        elapsed: i64,
+        remaining: i64,
+    },
+    Heal {
+        target: u32,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

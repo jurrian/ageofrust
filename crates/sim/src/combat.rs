@@ -53,7 +53,7 @@ pub fn damage(data: &GameData, attack: &Attack, target: &UnitType) -> u32 {
 /// Slack added to every range, in tiles, so attackers standing on a tile next
 /// to their target (diagonally too) are in reach.
 /// Stand-in, see U-COMBAT-5 in `docs/de-unknowns.md`.
-fn contact() -> Fixed {
+pub(crate) fn contact() -> Fixed {
     Fixed::from_ratio(3, 4)
 }
 
@@ -123,6 +123,14 @@ impl Sim {
             return;
         }
 
+        self.approach(i, j);
+    }
+
+    /// One step of unit `i` towards unit `j`: a new path when it has none or
+    /// the target has moved on, then a step along it. The unit goes idle if
+    /// there is no way there.
+    pub(crate) fn approach(&mut self, i: usize, j: usize) {
+        let target = self.units[j].id;
         let target_pos = self.units[j].pos;
         let building = self.type_of(&self.units[j]).footprint.is_some();
         // Buildings stay put; units are re-pathed once they move a tile from the path's end.
@@ -296,7 +304,7 @@ impl Sim {
     }
 
     /// Gap between unit `i`'s edge and unit `j`'s edge or footprint, in tiles.
-    fn gap(&self, i: usize, j: usize) -> Fixed {
+    pub(crate) fn gap(&self, i: usize, j: usize) -> Fixed {
         let (a, b) = (&self.units[i], &self.units[j]);
         let radius = self.type_of(a).radius;
         let target = self.type_of(b);
@@ -314,7 +322,7 @@ impl Sim {
         }
     }
 
-    fn idle(&mut self, i: usize) {
+    pub(crate) fn idle(&mut self, i: usize) {
         self.units[i].task = Task::Idle;
         self.units[i].path.clear();
     }

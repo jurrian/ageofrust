@@ -92,6 +92,21 @@ pub enum CommandPayload {
         /// The building.
         building: UnitId,
     },
+    /// The monks walk to an enemy unit and chant until it is converted, if
+    /// the player's rules allow converting it.
+    Convert {
+        /// The monks.
+        units: Vec<UnitId>,
+        /// The enemy.
+        target: UnitId,
+    },
+    /// The monks walk to a wounded unit of the player's and heal it.
+    Heal {
+        /// The monks.
+        units: Vec<UnitId>,
+        /// The wounded unit.
+        target: UnitId,
+    },
     /// The player pays a supplier's price to fill it again, such as a farm
     /// that ran out of food.
     Reseed {
@@ -157,6 +172,11 @@ pub enum Rejection {
     CannotReseed,
     /// The building cannot hold that unit, or holds nothing.
     CannotGarrison(UnitId),
+    /// The unit cannot convert, is not ready, or the target cannot be
+    /// converted by the player now.
+    CannotConvert(UnitId),
+    /// The unit cannot heal, or the target is not a wounded unit of the player's.
+    CannotHeal(UnitId),
 }
 
 impl fmt::Display for Rejection {
@@ -175,6 +195,8 @@ impl fmt::Display for Rejection {
             Rejection::NotAvailable => write!(f, "not available to your civilization"),
             Rejection::CannotReseed => write!(f, "cannot reseed that"),
             Rejection::CannotGarrison(_) => write!(f, "that cannot go in there"),
+            Rejection::CannotConvert(_) => write!(f, "cannot convert that now"),
+            Rejection::CannotHeal(_) => write!(f, "cannot heal that"),
         }
     }
 }

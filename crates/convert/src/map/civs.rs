@@ -89,7 +89,9 @@ pub fn convert_civs(dat: &Dat, units: &Units, techs: &Techs, report: &mut Report
                         .ok()
                         .and_then(|a| units.names.get(&a)),
                     _ => {
-                        bonuses.extend(effect(e, units, report));
+                        if !crate::map::monks::is_known_slot_effect(dat, e.type_id, e.attr_a) {
+                            bonuses.extend(effect(e, units, report));
+                        }
                         continue;
                     }
                 };
@@ -105,12 +107,18 @@ pub fn convert_civs(dat: &Dat, units: &Units, techs: &Techs, report: &mut Report
                 }
             }
             bonuses.extend(mapped(dat, civ.team_bonus_id, units, report));
+            let mut slot_effects = crate::map::monks::slot_effects(dat, civ.tech_tree_id);
+            slot_effects.extend(crate::map::monks::slot_effects(dat, civ.team_bonus_id));
             for tech in free_techs(dat, index) {
                 bonuses.extend(mapped(
                     dat,
                     dat.techs[tech].head.tech_effect_id,
                     units,
                     report,
+                ));
+                slot_effects.extend(crate::map::monks::slot_effects(
+                    dat,
+                    dat.techs[tech].head.tech_effect_id,
                 ));
             }
             let (resources, starting_scout) = resources(&civ.resources, units, report);
@@ -124,6 +132,8 @@ pub fn convert_civs(dat: &Dat, units: &Units, techs: &Techs, report: &mut Report
                 starting_techs: starting_techs(dat, index, techs),
                 starting_tech_ids: Vec::new(),
                 starting_scout,
+                slots: crate::map::monks::civ_slots(dat, &civ.resources),
+                slot_effects,
             }
         })
         .collect()
@@ -165,6 +175,7 @@ fn mapped(dat: &Dat, bundle: i16, units: &Units, report: &mut Report) -> Vec<Eff
     bundle
         .effects
         .iter()
+        .filter(|e| !crate::map::monks::is_known_slot_effect(dat, e.type_id, e.attr_a))
         .filter_map(|e| effect(e, units, report))
         .collect()
 }

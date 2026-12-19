@@ -303,6 +303,35 @@ pub fn order(
                 target: enemy,
             });
         }
+        // Monks with all their faith convert what the player's rules allow.
+        if game.sim.may_convert(game.player, enemy) {
+            let (monks, rest): (Vec<UnitId>, Vec<UnitId>) = walk
+                .into_iter()
+                .partition(|&id| game.sim.is_ready_to_convert(id));
+            walk = rest;
+            if !monks.is_empty() {
+                game.pending.push(CommandPayload::Convert {
+                    units: monks,
+                    target: enemy,
+                });
+            }
+        }
+    } else if let Some(wounded) = pick_wounded_friend(&game.sim, game.player, target) {
+        let (healers, rest): (Vec<UnitId>, Vec<UnitId>) =
+            game.selected.iter().copied().partition(|&id| {
+                id != wounded
+                    && game
+                        .sim
+                        .unit(id)
+                        .is_some_and(|u| game.sim.type_of(u).healer.is_some())
+            });
+        walk = rest;
+        if !healers.is_empty() {
+            game.pending.push(CommandPayload::Heal {
+                units: healers,
+                target: wounded,
+            });
+        }
     } else if let Some(site) = pick_target(&game.sim, &game.fog, game.player, target) {
         let gather;
         (gather, walk) = split_gatherers(&game.sim, &game.selected, site);
@@ -392,6 +421,15 @@ pub fn pick_enemy(sim: &Sim, fog: &Fog, player: PlayerId, at: Phys2) -> Option<U
                 None => (u.pos - at).length() <= t.radius,
             }
         })
+        .map(|u| u.id)
+}
+
+/// The wounded unit of the player's, not a building, under `at`, if any.
+fn pick_wounded_friend(sim: &Sim, player: PlayerId, at: Phys2) -> Option<UnitId> {
+    sim.units()
+        .iter()
+        .filter(|u| u.owner == Some(player) && sim.may_heal(u.id))
+        .find(|u| (u.pos - at).length() <= sim.type_of(u).radius)
         .map(|u| u.id)
 }
 

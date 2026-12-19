@@ -1269,13 +1269,19 @@ fn animate_sprites(
         let moving = from.distance_squared(to) > 1e-6;
         let target = match unit.task() {
             Task::Gather { site } | Task::Build { site } | Task::Deliver { site, .. } => Some(site),
-            Task::Attack { target } => Some(target),
+            Task::Attack { target } | Task::Convert { target, .. } | Task::Heal { target } => {
+                Some(target)
+            }
             Task::Garrison { building } => Some(building),
             Task::Idle | Task::Move => None,
         };
         let working = matches!(
             unit.task(),
-            Task::Gather { .. } | Task::Build { .. } | Task::Attack { .. }
+            Task::Gather { .. }
+                | Task::Build { .. }
+                | Task::Attack { .. }
+                | Task::Convert { .. }
+                | Task::Heal { .. }
         );
         if moving {
             sprited.facing = Some((to - from).to_angle());

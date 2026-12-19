@@ -21,7 +21,7 @@ pub use sounds::{GraphicSound, SoundManifest, SoundSet, UnitSounds};
 pub use sprites::{
     JobGraphics, SpriteDelta, SpriteFrame, SpriteGraphic, SpriteManifest, UnitGraphics,
 };
-pub use tech::{Attribute, Effect, Op, Tech, TechId};
+pub use tech::{Attribute, Effect, Op, SlotEffect, Tech, TechId};
 
 use oar_core::{Checksum, Fixed, Hasher, StateHash};
 use serde::{Deserialize, Serialize};
@@ -181,6 +181,103 @@ pub struct UnitType {
     /// carcass; `None` for units that stay.
     #[serde(default)]
     pub lifetime: Option<Fixed>,
+    /// Ability to convert enemy units, as a monk does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub converter: Option<Converter>,
+    /// Ability to heal friendly units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub healer: Option<Healer>,
+    /// What this unit is when an enemy tries to convert it.
+    #[serde(default, skip_serializing_if = "ConvertTarget::is_unit")]
+    pub convert_target: ConvertTarget,
+    /// Added to the owner's conversion resistance when this unit is converted:
+    /// a target that is harder to convert has the roll multiplied by it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub conversion_resistance: Fixed,
+}
+
+fn is_zero(v: &Fixed) -> bool {
+    *v == Fixed::ZERO
+}
+
+/// What a unit type is as the target of a conversion. Which player rule lets
+/// an enemy convert it depends on this (`slot::CONVERT_PRIEST`,
+/// `slot::CONVERT_BUILDING`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum ConvertTarget {
+    /// An ordinary unit: it can be converted once the enemy has a monastery.
+    #[default]
+    Unit,
+    /// A monk: it can be converted only by a player who has researched the
+    /// technology that allows it.
+    Priest,
+    /// A building or tower: likewise, with another technology, and with the
+    /// chants and the chance the player has for buildings.
+    Building,
+    /// A siege weapon: converted with that same technology, but by the
+    /// monk's own chants and chance, as a unit is.
+    Siege,
+    /// It can never be converted.
+    Never,
+}
+
+impl ConvertTarget {
+    fn is_unit(&self) -> bool {
+        *self == ConvertTarget::Unit
+    }
+}
+
+/// How a unit converts others (a monk). It must have been ready for a whole
+/// `faith` first (the owner's `slot::FAITH_RECHARGE` fills it).
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Converter {
+    /// Seconds of chanting before a conversion can succeed.
+    pub min_time: Fixed,
+    /// Seconds of chanting after which it always succeeds.
+    pub max_time: Fixed,
+    /// Percent chance of success at each roll in between.
+    pub chance: u8,
+    /// Seconds between rolls.
+    pub interval: Fixed,
+    /// How far, in tiles, it converts from.
+    pub range: Fixed,
+}
+
+/// How a unit heals the friendly units around it.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Healer {
+    /// Hit points healed per second.
+    pub rate: Fixed,
+    /// How far, in tiles, it heals from.
+    pub range: Fixed,
+}
+
+/// The player slots (numbered as in the game's data) that rules read.
+pub mod slot {
+    /// Above 0 once monks may convert monks.
+    pub const CONVERT_PRIEST: u16 = 27;
+    /// Above 0 once monks may convert buildings and siege.
+    pub const CONVERT_BUILDING: u16 = 28;
+    /// Faith gained per second.
+    pub const FAITH_RECHARGE: u16 = 35;
+    /// Above 0 once the player may convert at all (a monastery stands).
+    pub const CAN_CONVERT: u16 = 67;
+    /// Multiplies the conversion roll against the player's units.
+    pub const CONVERSION_RESISTANCE: u16 = 77;
+    /// Multiplies the hit points the player's monks heal; 0 means no change.
+    pub const HEAL_RATE_MODIFIER: u16 = 89;
+    /// Added to the shortest and longest chant of the player's monks.
+    pub const CONVERT_MIN_ADJUST: u16 = 176;
+    /// See [`CONVERT_MIN_ADJUST`].
+    pub const CONVERT_MAX_ADJUST: u16 = 177;
+    /// Added to the shortest and longest chant against the player's units.
+    pub const CONVERT_RESIST_MIN_ADJUST: u16 = 178;
+    /// See [`CONVERT_RESIST_MIN_ADJUST`].
+    pub const CONVERT_RESIST_MAX_ADJUST: u16 = 179;
+    /// The shortest and longest chant against buildings, in seconds.
+    pub const CONVERT_BUILDING_MIN: u16 = 180;
+    /// See [`CONVERT_BUILDING_MIN`].
+    pub const CONVERT_BUILDING_MAX: u16 = 181;
 }
 
 /// How a huntable animal reacts when it is hit.
@@ -532,6 +629,24 @@ impl GameData {
                 ),
                 None => None,
             };
+            if let Some(c) = &u.converter
+                && (c.chance > 100
+                    || c.min_time < Fixed::ZERO
+                    || c.max_time < c.min_time
+                    || c.interval <= Fixed::ZERO)
+            {
+                return Err(invalid(
+                    &u.name,
+                    "a converter needs a chance of at most 100, chants from 0 up, and a positive interval"
+                        .to_string(),
+                ));
+            }
+            if u.healer.as_ref().is_some_and(|h| h.rate <= Fixed::ZERO) {
+                return Err(invalid(
+                    &u.name,
+                    "a healer needs a positive rate".to_string(),
+                ));
+            }
             if u.lifetime.is_some_and(|l| l <= Fixed::ZERO) {
                 return Err(invalid(&u.name, "lifetime must be positive".to_string()));
             }
@@ -1031,6 +1146,30 @@ impl GameData {
             if let Some(t) = u.completes_id {
                 (0xC0E7u16, t.0).hash_state(&mut h);
             }
+            // Conversion and healing: hashed only where a unit has them, so
+            // data without them keeps the checksum it had.
+            if u.converter.is_some()
+                || u.healer.is_some()
+                || u.convert_target != ConvertTarget::Unit
+                || u.conversion_resistance != Fixed::ZERO
+            {
+                if let Some(c) = &u.converter {
+                    1u8.hash_state(&mut h);
+                    c.min_time.hash_state(&mut h);
+                    c.max_time.hash_state(&mut h);
+                    c.chance.hash_state(&mut h);
+                    c.interval.hash_state(&mut h);
+                    c.range.hash_state(&mut h);
+                }
+                if let Some(c) = &u.healer {
+                    2u8.hash_state(&mut h);
+                    c.rate.hash_state(&mut h);
+                    c.range.hash_state(&mut h);
+                }
+                3u8.hash_state(&mut h);
+                (u.convert_target as u8).hash_state(&mut h);
+                u.conversion_resistance.hash_state(&mut h);
+            }
             if u.leaves_id.is_some() || u.lifetime.is_some() {
                 (u.leaves_id.map(|t| t.0), u.lifetime).hash_state(&mut h);
             }
@@ -1188,7 +1327,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 15;
+pub const DATA_FORMAT: u32 = 16;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

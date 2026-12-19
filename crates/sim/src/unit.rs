@@ -44,6 +44,10 @@ pub struct Unit {
     /// hits or blocks them, and they come out when told to or when the
     /// building falls.
     pub(crate) garrisoned: Vec<Unit>,
+    /// A monk's faith, 0 to 100: it converts at 100 and starts again from 0.
+    pub(crate) faith: Fixed,
+    /// The part of a hit point a monk has healed it so far.
+    pub(crate) heal_progress: Fixed,
 }
 
 /// Something a building makes.
@@ -89,6 +93,20 @@ pub enum Task {
         /// The foundation.
         site: UnitId,
     },
+    /// Walking to an enemy, then chanting to convert it.
+    Convert {
+        /// The enemy.
+        target: UnitId,
+        /// Seconds chanted so far.
+        elapsed: Fixed,
+        /// Seconds until the next round.
+        remaining: Fixed,
+    },
+    /// Walking to a wounded friend, then healing it.
+    Heal {
+        /// The wounded unit.
+        target: UnitId,
+    },
 }
 
 impl Unit {
@@ -116,6 +134,13 @@ impl Unit {
             progress: Fixed::ZERO,
             decay: t.lifetime.map(crate::combat::ticks),
             garrisoned: Vec::new(),
+            // Stand-in, see U-MONK-3 in `docs/de-unknowns.md`: a monk starts whole.
+            faith: if t.converter.is_some() {
+                Fixed::from_int(crate::monk::FAITH_FULL)
+            } else {
+                Fixed::ZERO
+            },
+            heal_progress: Fixed::ZERO,
         }
     }
 
@@ -185,10 +210,25 @@ impl StateHash for Unit {
             Task::Build { site } => (4, Some(site), None),
             Task::Attack { target } => (5, Some(target), None),
             Task::Garrison { building } => (6, Some(building), None),
+            Task::Convert { target, .. } => (7, Some(target), None),
+            Task::Heal { target } => (8, Some(target), None),
         };
         tag.hash_state(h);
         first.hash_state(h);
         second.hash_state(h);
+        // What only monks have is hashed only where it is there, so that
+        // games without monks keep the checksums they had.
+        if let Task::Convert {
+            elapsed, remaining, ..
+        } = self.task
+        {
+            elapsed.hash_state(h);
+            remaining.hash_state(h);
+        }
+        if self.faith != Fixed::ZERO || self.heal_progress != Fixed::ZERO {
+            self.faith.hash_state(h);
+            self.heal_progress.hash_state(h);
+        }
         (self.hp, self.cooldown).hash_state(h);
         self.path.hash_state(h);
         let queue: Vec<(u8, u16)> = self

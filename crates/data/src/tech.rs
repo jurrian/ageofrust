@@ -36,6 +36,9 @@ pub struct Tech {
     /// What it changes once researched.
     #[serde(default)]
     pub effects: Vec<Effect>,
+    /// What it changes in the player's slots once researched.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slot_effects: Vec<SlotEffect>,
     /// [`Tech::researched_at`] resolved on load.
     #[serde(skip)]
     pub researched_at_ids: Vec<UnitTypeId>,
@@ -65,6 +68,24 @@ pub struct Effect {
     /// [`Effect::class`] resolved on load.
     #[serde(skip)]
     pub class_id: Option<ArmorClassId>,
+}
+
+/// A change to one of the player's slots (see [`crate::slot`]).
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct SlotEffect {
+    /// The slot's number.
+    pub slot: u16,
+    /// How `value` combines with the slot.
+    pub op: Op,
+    /// The operand.
+    pub value: Fixed,
+}
+
+impl SlotEffect {
+    /// The slot's value after the change.
+    pub fn apply(&self, current: Fixed) -> Fixed {
+        self.op.on(current, self.value)
+    }
 }
 
 /// A unit type attribute that effects can change.

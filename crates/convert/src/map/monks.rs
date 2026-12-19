@@ -1,0 +1,232 @@
+//! The rules of conversion and healing as The Age of Kings has them.
+//!
+//! They come from its data (the monk's tasks and numbers) and from its
+//! executable (which classes and units can be converted, and by what; see
+//! `docs/aok-rules.md`). DE's data is left as it is until DE's own rules are
+//! known: everything here does nothing for it.
+
+use std::collections::BTreeMap;
+
+use oar_core::Fixed;
+use oar_data::{ConvertTarget, Converter, Healer, Op, SlotEffect, UnitType, slot};
+
+use crate::dat::Dat;
+use crate::dat::units::Unit;
+use crate::map::units::fixed;
+
+/// The task kinds of converting and healing.
+const CONVERT_TASK: i16 = 104;
+const HEAL_TASK: i16 = 105;
+
+/// Effect types that change a player slot: set or add (6 multiplies).
+const SET_SLOT: u8 = 1;
+
+/// Units that can never be converted, by unit id: the Town Centre and its
+/// parts, the Wonder, the Castle, the Monastery, the Farm and the Fish Trap.
+const NEVER_UNITS: [usize; 11] = [109, 618, 619, 620, 621, 159, 276, 82, 104, 50, 199];
+/// Classes that can never be converted: walls, gates and livestock.
+const NEVER_CLASSES: [i16; 3] = [27, 39, 58];
+/// Classes that need the technology for converting buildings: buildings and
+/// towers, which have chants of their own; and siege weapons (with the two
+/// scorpions, by unit id), which are converted like units.
+const BUILDING_CLASSES: [i16; 3] = [3, 11, 52];
+const SIEGE_CLASSES: [i16; 3] = [51, 54, 13];
+const SIEGE_UNITS: [usize; 2] = [279, 542];
+/// Monks (and monks carrying a relic): converted only with the technology
+/// that allows converting monks.
+const PRIEST_CLASSES: [i16; 2] = [18, 43];
+/// Units and classes that are harder to convert: the scouts, and the ships.
+// Stand-in, see U-MONK-4 in `docs/de-unknowns.md`: the executable also reads
+// a byte of the master record that is not yet known.
+const RESISTANT_UNITS: [usize; 2] = [448, 546];
+const RESISTANT_CLASSES: [i16; 5] = [2, 20, 21, 22, 53];
+
+/// The player slots that conversion and healing read.
+pub const SLOTS: [u16; 14] = [
+    slot::CONVERT_PRIEST,
+    slot::CONVERT_BUILDING,
+    slot::FAITH_RECHARGE,
+    slot::CAN_CONVERT,
+    slot::CONVERSION_RESISTANCE,
+    slot::HEAL_RATE_MODIFIER,
+    90,
+    slot::CONVERT_MIN_ADJUST,
+    slot::CONVERT_MAX_ADJUST,
+    slot::CONVERT_RESIST_MIN_ADJUST,
+    slot::CONVERT_RESIST_MAX_ADJUST,
+    slot::CONVERT_BUILDING_MIN,
+    slot::CONVERT_BUILDING_MAX,
+    182,
+];
+
+/// Whether `dat` is The Age of Kings' data (the version of its file).
+pub fn is_age_of_kings(dat: &Dat) -> bool {
+    dat.version.starts_with("VER 5.")
+}
+
+/// What a unit is as a conversion target, and how hard it is to convert.
+fn as_target(id: usize, class: i16) -> (ConvertTarget, Fixed) {
+    let kind = if NEVER_UNITS.contains(&id) || NEVER_CLASSES.contains(&class) {
+        ConvertTarget::Never
+    } else if PRIEST_CLASSES.contains(&class) {
+        ConvertTarget::Priest
+    } else if BUILDING_CLASSES.contains(&class) {
+        ConvertTarget::Building
+    } else if SIEGE_CLASSES.contains(&class) || SIEGE_UNITS.contains(&id) {
+        ConvertTarget::Siege
+    } else {
+        ConvertTarget::Unit
+    };
+    let resistance = if RESISTANT_UNITS.contains(&id) || RESISTANT_CLASSES.contains(&class) {
+        Fixed::from_int(3)
+    } else {
+        Fixed::ZERO
+    };
+    (kind, resistance)
+}
+
+/// The monk's ability to convert: its task gives the shortest and longest
+/// chant, and its attack numbers give the rest (accuracy is the chance, the
+/// reload is the time between rolls, the range is how far it converts from).
+fn converter_of(unit: &Unit) -> Option<Converter> {
+    let task = unit
+        .action
+        .as_ref()?
+        .commands
+        .iter()
+        .find(|c| c.kind == CONVERT_TASK)?;
+    let combat = unit.combat.as_ref()?;
+    Some(Converter {
+        min_time: fixed(task.work_value1).max(Fixed::ZERO),
+        max_time: fixed(task.work_value2).max(fixed(task.work_value1)),
+        chance: u8::try_from(combat.tail.accuracy.clamp(0, 100)).unwrap_or(0),
+        interval: fixed(combat.tail.attack_speed).max(Fixed::from_ratio(1, 10)),
+        range: fixed(combat.tail.weapon_range_max).max(Fixed::ZERO),
+    })
+}
+
+/// The monk's ability to heal: the task's value times the unit's work rate
+/// is the hit points a second, and it heals from next to its target.
+fn healer_of(unit: &Unit) -> Option<Healer> {
+    let action = unit.action.as_ref()?;
+    let task = action.commands.iter().find(|c| c.kind == HEAL_TASK)?;
+    Some(Healer {
+        rate: fixed(task.work_value1 * action.head.work_rate).max(Fixed::ZERO),
+        range: Fixed::from_ratio(1, 10),
+    })
+}
+
+/// Gives the converted units their conversion and healing rules.
+pub fn apply(
+    dat: &Dat,
+    ids: &[usize],
+    index: &BTreeMap<usize, usize>,
+    types: &mut [UnitType],
+    source: impl Fn(&Dat, usize) -> Option<&Unit>,
+) {
+    if !is_age_of_kings(dat) {
+        return;
+    }
+    for &id in ids {
+        let (Some(unit), Some(&at)) = (source(dat, id), index.get(&id)) else {
+            continue;
+        };
+        let t = &mut types[at];
+        (t.convert_target, t.conversion_resistance) = as_target(id, unit.object.head.unit_class);
+        t.converter = converter_of(unit);
+        t.healer = healer_of(unit);
+    }
+}
+
+/// A civilisation's start values of the slots conversion reads.
+pub fn civ_slots(dat: &Dat, values: &[f32]) -> BTreeMap<u16, Fixed> {
+    if !is_age_of_kings(dat) {
+        return BTreeMap::new();
+    }
+    SLOTS
+        .iter()
+        .filter_map(|&s| Some((s, fixed(*values.get(usize::from(s))?))))
+        .collect()
+}
+
+/// What effect bundle `bundle` does to the slots conversion reads.
+pub fn slot_effects(dat: &Dat, bundle: i16) -> Vec<SlotEffect> {
+    if !is_age_of_kings(dat) {
+        return Vec::new();
+    }
+    usize::try_from(bundle)
+        .ok()
+        .and_then(|b| dat.effect_bundles.get(b))
+        .into_iter()
+        .flat_map(|b| &b.effects)
+        .filter(|e| e.type_id == SET_SLOT)
+        .filter_map(|e| {
+            let s = u16::try_from(e.attr_a).ok().filter(|s| SLOTS.contains(s))?;
+            Some(SlotEffect {
+                slot: s,
+                op: if e.attr_b == 1 { Op::Add } else { Op::Set },
+                value: fixed(e.attr_d),
+            })
+        })
+        .collect()
+}
+
+/// The technologies that have no research building and change a slot that
+/// conversion reads, such as the "Conversion enabler" that every player gets
+/// with the Dark Age. The game researches them by itself once what they need
+/// is there, so they come as automatic steps.
+pub fn slot_steps(dat: &Dat, have: &[usize]) -> Vec<usize> {
+    if !is_age_of_kings(dat) {
+        return Vec::new();
+    }
+    dat.techs
+        .iter()
+        .enumerate()
+        .filter(|(id, t)| {
+            !have.contains(id)
+                && t.location.research_location_id < 0
+                && t.head.required_techs.iter().any(|&r| r >= 0)
+                && !slot_effects(dat, t.head.tech_effect_id).is_empty()
+        })
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// Whether an effect of type 1 changes a slot that conversion reads, so
+/// that the converter does not report it as left out.
+pub fn is_known_slot_effect(dat: &Dat, type_id: u8, slot: i16) -> bool {
+    is_age_of_kings(dat)
+        && type_id == SET_SLOT
+        && u16::try_from(slot).is_ok_and(|s| SLOTS.contains(&s))
+}
+
+#[cfg(test)]
+mod tests {
+    use oar_core::Fixed;
+    use oar_data::ConvertTarget;
+
+    use super::as_target;
+
+    #[test]
+    fn what_a_unit_is_as_a_target_follows_its_class_and_id() {
+        assert_eq!(as_target(109, 3).0, ConvertTarget::Never, "the Town Centre");
+        assert_eq!(as_target(1, 27).0, ConvertTarget::Never, "a wall");
+        assert_eq!(as_target(1, 58).0, ConvertTarget::Never, "livestock");
+        assert_eq!(as_target(125, 18).0, ConvertTarget::Priest, "a monk");
+        assert_eq!(as_target(70, 3).0, ConvertTarget::Building, "a house");
+        assert_eq!(as_target(35, 13).0, ConvertTarget::Siege, "a ram is siege");
+        assert_eq!(as_target(4, 0).0, ConvertTarget::Unit, "an archer");
+        assert_eq!(
+            as_target(11, 36).0,
+            ConvertTarget::Unit,
+            "mounted archers are units: class 36, not the hexadecimal 0x36 of trebuchets"
+        );
+    }
+
+    #[test]
+    fn scouts_and_ships_resist_conversion() {
+        assert_eq!(as_target(448, 47).1, Fixed::from_int(3), "a scout");
+        assert_eq!(as_target(21, 22).1, Fixed::from_int(3), "a war ship");
+        assert_eq!(as_target(4, 0).1, Fixed::ZERO, "an archer");
+    }
+}
