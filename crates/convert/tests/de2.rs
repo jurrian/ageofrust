@@ -395,6 +395,85 @@ fn the_ai_grows_on_arabia() {
     assert!(own("house") >= 1, "the AI builds houses");
 }
 
+#[test]
+fn the_ai_reaches_the_feudal_age_on_arabia() {
+    let Some(game) = game() else { return };
+    let dat = Dat::read(&inflate(&std::fs::read(game.join(DAT_PATH)).unwrap()).unwrap()).unwrap();
+    let strings = Strings::parse(
+        &std::fs::read_to_string(
+            game.join("resources/en/strings/key-value/key-value-strings-utf8.txt"),
+        )
+        .unwrap(),
+    );
+    let data = converted(&game);
+    let ids = oar_convert::map::map_ids(&dat, &strings);
+    let dir = game.join(oar_convert::maps::SCRIPTS_DIR);
+    let text = format!(
+        "#include_drs random_map.def\n{}",
+        std::fs::read_to_string(dir.join("Arabia.rms")).unwrap()
+    );
+    let loader = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+    let script = oar_maps::script::Script::parse(
+        &text,
+        &oar_maps::script::Context::standard(2),
+        &mut oar_core::Rng::new(4),
+        &loader,
+    )
+    .unwrap();
+    let g =
+        oar_maps::generate::generate(&script, &ids, &data, 2, &mut oar_core::Rng::new(4)).unwrap();
+    let setup = GameSetup {
+        seed: 4,
+        players: 2,
+        resources: [200; 4],
+        civs: vec![oar_data::CivId(0), oar_data::CivId(1)],
+        map: g.map,
+        units: g.units,
+    };
+    let mut sim = Sim::new(Arc::new(data.clone()), &setup).unwrap();
+    let ai = PlayerId(1);
+    for tick in 0..24_000u64 {
+        let commands: Vec<Command> = if tick % oar_ai::THINK_EVERY == 0 {
+            oar_ai::think(&sim, ai)
+                .into_iter()
+                .map(|payload| Command {
+                    tick,
+                    player: ai,
+                    payload,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        sim.step(&commands).unwrap();
+    }
+    let kinds: Vec<_> = sim
+        .units()
+        .iter()
+        .filter(|u| u.owner == Some(ai))
+        .map(|u| data.unit_type(u.unit_type).name.clone())
+        .collect();
+    eprintln!("after 20 minutes: {kinds:?}");
+    let feudal = data.tech_id("feudal_age").unwrap();
+    eprintln!(
+        "requirements met: {}, stock {:?}",
+        sim.requirements_met(ai, feudal),
+        sim.stockpile(ai)
+    );
+    for r in &data.tech(feudal).requires_ids {
+        eprintln!(
+            "  needs {} ({}): {}",
+            data.tech(*r).name,
+            data.tech(*r).requires.join(","),
+            sim.has_researched(ai, *r)
+        );
+    }
+    assert!(
+        sim.has_researched(ai, feudal),
+        "the AI builds what the Feudal Age asks for and reaches it"
+    );
+}
+
 /// Every package in the game's `wwise` folder, with its bytes.
 fn wwise_packages(game: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut out = Vec::new();

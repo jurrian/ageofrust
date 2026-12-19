@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-19
+
+### Fixed
+
+- **The computer player reaches the Feudal Age:** it kept spending its food on villagers and soldiers and never had the 500 food the age costs. Now it saves the food once the age is within reach (with the buildings it needs, which it already builds).
+
 ## [0.15.1] - 2026-12-19
 
 ### Added

@@ -434,10 +434,21 @@ pub fn think(sim: &Sim, player: PlayerId) -> Vec<CommandPayload> {
     let centre = centres.iter().copied().find(|c| c.is_complete());
     mind.gather(&villagers);
 
+    // Once the Feudal Age is within reach, the food for it is not spent on
+    // units.
+    let saving = sim
+        .data()
+        .tech_id("feudal_age")
+        .filter(|&t| {
+            villagers.len() >= FEUDAL_AT
+                && !sim.has_researched(player, t)
+                && sim.requirements_met(player, t)
+        })
+        .map_or(0, |t| sim.data().tech(t).cost.food);
     if let (Some(centre), Some(villager)) = (centre, mind.id("villager"))
         && villagers.len() < MAX_VILLAGERS
     {
-        mind.train(centre, villager, 0);
+        mind.train(centre, villager, saving);
     }
     let (used, space) = sim.population(player);
     let building = |list: &[&Unit]| list.iter().any(|u| !u.is_complete());
@@ -477,7 +488,8 @@ pub fn think(sim: &Sim, player: PlayerId) -> Vec<CommandPayload> {
         FOOD_RESERVE
     } else {
         0
-    };
+    }
+    .max(saving);
     for (list, name) in [(&barracks, "militia"), (&ranges, "archer")] {
         if let Some(unit_type) = mind.id(name) {
             for b in list.iter() {
