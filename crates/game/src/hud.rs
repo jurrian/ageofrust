@@ -1080,6 +1080,7 @@ mod tests {
             unpack: oar_core::Fixed::ZERO,
             blast: oar_core::Fixed::ZERO,
             blast_level: 3,
+            volley: 1,
         }
     }
 

@@ -232,15 +232,18 @@ impl Sim {
         let reload = ticks(attack.reload);
         if attack.projectile.is_some() {
             let launch_at = self.tick + u64::from(ticks(attack.launch));
-            let shot = crate::shots::Shot {
-                shooter: self.units[i].id,
-                target: self.units[j].id,
-                owner: self.units[i].owner,
-                unit_type: self.units[i].unit_type,
-                hunting,
-                phase: crate::shots::ShotPhase::Waiting { launch_at },
-            };
-            self.shots.push(shot);
+            let volley = attack.volley.max(1);
+            for _ in 0..volley {
+                let shot = crate::shots::Shot {
+                    shooter: self.units[i].id,
+                    target: self.units[j].id,
+                    owner: self.units[i].owner,
+                    unit_type: self.units[i].unit_type,
+                    hunting,
+                    phase: crate::shots::ShotPhase::Waiting { launch_at },
+                };
+                self.shots.push(shot);
+            }
         } else {
             let damage = damage(self.data(), attack, self.type_of(&self.units[j]));
             let (attacker, origin) = (self.units[i].id, self.units[i].pos);

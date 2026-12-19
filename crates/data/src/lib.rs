@@ -460,6 +460,13 @@ pub struct Attack {
     /// The least blast defense level a unit needs to be hurt by the blast.
     #[serde(default = "three")]
     pub blast_level: u8,
+    /// Projectiles shot at once (Chu Ko Nu: 3); each is aimed on its own.
+    #[serde(default = "one_shot")]
+    pub volley: u8,
+}
+
+fn one_shot() -> u8 {
+    1
 }
 
 fn three() -> u8 {
@@ -492,6 +499,9 @@ impl Attack {
             p.arc.hash_state(h);
         }
         // Only where set, so that data without them hashes as before.
+        if self.volley != 1 {
+            (0xB1A4u16, self.volley).hash_state(h);
+        }
         if self.blast != Fixed::ZERO {
             (0xB1A5u16, self.blast).hash_state(h);
             self.blast_level.hash_state(h);
@@ -1470,7 +1480,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 30;
+pub const DATA_FORMAT: u32 = 31;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

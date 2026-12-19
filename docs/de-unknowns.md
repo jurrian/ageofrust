@@ -124,6 +124,12 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** the executable's own comparison and whether the blast hurts at full strength at the edge; whether the hit on the target and the blast share one roll.
 - **Find it:** the code that applies a landing projectile's damage (`00533ff0` and what it calls).
 
+### U-COMBAT-18 Volleys and arrows for what a building holds
+- **Known:** the data gives units a number of projectiles (Chu Ko Nu 3, Elite 5, Longboat 4) and buildings a base and most (Castle 5 to 21, Town Centre 1 to 11, Watch Tower 1 to 5) with a secondary projectile unit; siege has counts (Mangonel 6, Onager 8, Siege Onager 10) that are not several boulders.
+- **Ours:** archers and war ships shoot their count at once, each aimed on its own with the same attack. Buildings shoot one arrow; garrisoned units add none.
+- **Unknown:** whether the extra arrows (secondary projectile unit 510, 512) have the attack of the main one; what the siege counts mean; how a building's arrows follow its garrison (probably the counters at `U-COMBAT-16`).
+- **Find it:** the shooting code of `00533ff0` and the projectile creation it calls.
+
 ### U-COMBAT-14 Minimum range
 - **Known:** the data holds a minimum range (mangonels, trebuchets); Murder Holes adds -1 to it (attribute 20, named `cMinimumRange` in DE's `Constants.xs`).
 - **Ours:** a unit inside its minimum range does not shoot and does not back off.

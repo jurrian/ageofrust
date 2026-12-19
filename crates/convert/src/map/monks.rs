@@ -141,6 +141,19 @@ pub fn apply(
         t.healer = healer_of(unit);
         t.market = id == 84;
         t.relic = id == super::units::RELIC;
+        // Units that always shoot several projectiles at once (the Chu Ko Nu
+        // shoots 3). Buildings with more arrows for what they hold wait for
+        // `U-COMBAT-18`.
+        if let (Some(a), Some(c)) = (&mut t.attack, unit.creatable.as_ref())
+            && unit.building.is_none()
+            // Archers and war ships; the siege weapons' counts (6, 8, 10) are
+            // not several boulders (`U-COMBAT-18`).
+            && matches!(unit.object.head.unit_class, 0 | 22)
+            && c.tail.projectile_max_count > 1
+            && c.tail.projectile_min_count >= 2.0
+        {
+            a.volley = u8::try_from(c.tail.projectile_max_count).unwrap_or(1);
+        }
         // The villager repairs at the repairer variant's rate times its task's value.
         if id == super::VILLAGER
             && let Some(repairer) = source(dat, 156)

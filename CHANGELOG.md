@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.26.3] - 2026-12-19
+
+### Added
+
+- **Volleys:** the Chu Ko Nu shoots three arrows at once (five when elite) and the Longboat four; each flies and can miss on its own.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 36, so this version cannot play against older ones.
+- **Converted data:** the data format is 31, so the data is converted again on the first start.
+
 ## [0.26.2] - 2026-12-19
 
 ### Fixed
