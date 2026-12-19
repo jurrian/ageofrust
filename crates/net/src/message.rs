@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 /// what the simulation does: peers on different releases would start together
 /// and then drift apart. 2: `Reseed`, and gatherers keep to sites they may use.
 /// 3: `Garrison` and `Ungarrison`.
-pub const PROTOCOL_VERSION: u32 = 13;
+pub const PROTOCOL_VERSION: u32 = 14;
 
 /// A message between peers.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -42,6 +42,22 @@ pub enum Message {
         setup: GameSetup,
         /// Input delay in ticks.
         delay: u64,
+        /// The tick the game continues from, when it is a saved game; 0 for a
+        /// new one.
+        #[serde(default)]
+        tick: Tick,
+        /// How many [`Message::Snapshot`] parts follow, when it is a saved
+        /// game; 0 for a new one.
+        #[serde(default)]
+        snapshot_parts: u32,
+    },
+    /// One part of the saved game's state, which the host sends after the
+    /// welcome: the parts joined are the text of the save.
+    Snapshot {
+        /// Which part, from 0.
+        index: u32,
+        /// The text of this part.
+        text: String,
     },
     /// The host refuses a client.
     Reject {
@@ -217,6 +233,19 @@ mod tests {
                 player: PlayerId(1),
                 setup: setup(),
                 delay: 4,
+                tick: 0,
+                snapshot_parts: 0,
+            },
+            Message::Welcome {
+                player: PlayerId(2),
+                setup: setup(),
+                delay: 4,
+                tick: 1234,
+                snapshot_parts: 2,
+            },
+            Message::Snapshot {
+                index: 1,
+                text: "(tick: 5, \"quoted\")".into(),
             },
             Message::Reject {
                 reason: "full".into(),

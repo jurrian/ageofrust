@@ -494,7 +494,11 @@ fn show_game_menu(
                 MenuPage::Main if game.paused() => "Paused",
                 MenuPage::Main => "Menu (the game goes on)",
             };
-            let can_save = matches!(game.net, crate::net::Net::Offline) && !game.script;
+            let can_save = matches!(
+                game.net,
+                crate::net::Net::Offline | crate::net::Net::Playing(_)
+            ) && !game.script;
+            let can_load = matches!(game.net, crate::net::Net::Offline) && !game.script;
             let on = *page;
             commands
                 .spawn((
@@ -546,7 +550,9 @@ fn show_game_menu(
                                         button(panel, skin, Action::Resume, "Resume");
                                         if can_save {
                                             button(panel, skin, Action::OpenSave, "Save game");
-                                            button(panel, skin, Action::OpenLoad, "Load game");
+                                            if can_load {
+                                                button(panel, skin, Action::OpenLoad, "Load game");
+                                            }
                                         }
                                         volume_rows(panel, &volumes, BUTTON, skin);
                                         button(panel, skin, Action::Leave, "Leave game");

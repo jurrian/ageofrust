@@ -14,6 +14,8 @@ pub struct Host {
     data: Checksum,
     setup: GameSetup,
     delay: Tick,
+    /// The tick and state of a saved game being continued.
+    snapshot: Option<(Tick, Vec<String>)>,
     /// Player names by slot, the host's first.
     names: Vec<String>,
 }
@@ -32,8 +34,21 @@ impl Host {
             data,
             setup,
             delay,
+            snapshot: None,
             names: vec![name],
         }
+    }
+
+    /// Makes the lobby one for a saved game: every client gets the state of
+    /// tick `tick`, in `parts`, and continues from there.
+    pub fn with_snapshot(mut self, tick: Tick, parts: Vec<String>) -> Host {
+        self.snapshot = Some((tick, parts));
+        self
+    }
+
+    /// The parts of the saved state to send after a welcome.
+    pub fn snapshot_parts(&self) -> Option<&[String]> {
+        self.snapshot.as_ref().map(|(_, parts)| parts.as_slice())
     }
 
     /// Answers a client's message: a [`Message::Welcome`] with the next free
@@ -76,6 +91,11 @@ impl Host {
             player,
             setup: self.setup.clone(),
             delay: self.delay,
+            tick: self.snapshot.as_ref().map_or(0, |(t, _)| *t),
+            snapshot_parts: self
+                .snapshot
+                .as_ref()
+                .map_or(0, |(_, p)| u32::try_from(p.len()).unwrap_or(u32::MAX)),
         }
     }
 
@@ -137,7 +157,9 @@ mod tests {
                 Message::Welcome {
                     player: PlayerId(p),
                     setup: setup(),
-                    delay: DELAY
+                    delay: DELAY,
+                    tick: 0,
+                    snapshot_parts: 0,
                 }
             );
         }

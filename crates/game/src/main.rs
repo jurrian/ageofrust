@@ -336,7 +336,11 @@ fn start_game(
     mut next: ResMut<NextState<AppState>>,
     pending: Option<ResMut<saves::PendingLoad>>,
 ) {
-    if let Some(game) = pending.and_then(|mut p| p.take_game()) {
+    if let Some(mut game) = pending.and_then(|mut p| p.take_game()) {
+        // A saved game that is hosted waits for the other players to join it.
+        if let Mode::Host(port) = launch.mode {
+            host_saved(&mut game, &launch, port);
+        }
         commands.insert_resource(game);
         return;
     }
@@ -447,6 +451,41 @@ fn present_by_focus(mut windows: Query<&mut Window>, bench: Option<Res<bench::Be
 
 fn spawn_camera(mut commands: Commands) {
     commands.spawn((Camera2d, Transform::default()));
+}
+
+/// Makes a loaded game one that others join: the host plays player 0, every
+/// other player of the save is a place for a joining player, and each of
+/// them gets the saved state when they join. The computer players of the save
+/// stay out: those places are for people.
+fn host_saved(game: &mut Game, launch: &Launch, port: u16) {
+    let addr = (std::net::Ipv4Addr::UNSPECIFIED, port).into();
+    let state = ron::ser::to_string(&game.sim.to_save());
+    let opened = state
+        .map_err(|e| NetError::Malformed(format!("the saved state: {e}")))
+        .and_then(|state| {
+            HostLobby::open_saved(
+                launch.name.clone(),
+                version::full(),
+                game.data.checksum(),
+                game.setup.clone(),
+                INPUT_DELAY,
+                addr,
+                oar_net::Saved {
+                    tick: game.sim.tick(),
+                    state: &state,
+                },
+            )
+        });
+    game.net = opened.map_or_else(|e| Net::Ended(e.to_string()), Net::Hosting);
+    // The host sees the game as its first player does.
+    if game.player != sandbox::LOCAL_PLAYER {
+        game.player = sandbox::LOCAL_PLAYER;
+        game.fog = Fog::new(game.sim.map().width(), game.sim.map().height());
+        game.fog_tick = None;
+    }
+    game.ai.clear();
+    game.selected.clear();
+    game.menu_open = false;
 }
 
 /// Opens the lobby the launch asks for; the game starts at once offline.
@@ -671,8 +710,23 @@ fn start_network_game(game: &mut Game) -> Result<(), NetError> {
                 };
                 let setup = lobby.setup().expect("started lobbies have a setup").clone();
                 game.player = lobby.player().expect("started lobbies have a player");
-                game.sim = Sim::new(game.data.clone(), &setup)
-                    .map_err(|e| NetError::Malformed(format!("the host's setup: {e}")))?;
+                game.sim = match lobby.snapshot() {
+                    // A saved game: the state the host sent, at its tick.
+                    Some(text) => {
+                        let saved: oar_sim::save::SimSave = ron::from_str(&text)
+                            .map_err(|e| NetError::Malformed(format!("the saved state: {e}")))?;
+                        let sim = Sim::from_save(game.data.clone(), &saved)
+                            .map_err(|e| NetError::Malformed(format!("the saved state: {e}")))?;
+                        if sim.tick() != lobby.tick() {
+                            return Err(NetError::Malformed(
+                                "the saved state is of another tick than the host said".into(),
+                            ));
+                        }
+                        sim
+                    }
+                    None => Sim::new(game.data.clone(), &setup)
+                        .map_err(|e| NetError::Malformed(format!("the host's setup: {e}")))?,
+                };
                 game.previous = positions(&game.sim);
                 game.fog = Fog::new(game.sim.map().width(), game.sim.map().height());
                 game.fog_tick = None;

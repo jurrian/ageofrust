@@ -12,6 +12,15 @@ use crate::lockstep::Lockstep;
 use crate::message::{Message, NetError};
 use crate::transport::{Link, Listener, connect};
 
+/// A saved game that a lobby continues.
+#[derive(Clone, Copy, Debug)]
+pub struct Saved<'a> {
+    /// The tick the save was made at.
+    pub tick: Tick,
+    /// The text of the saved state.
+    pub state: &'a str,
+}
+
 /// The host's lobby: accepts clients until every player slot is taken.
 #[derive(Debug)]
 pub struct HostLobby {
@@ -19,6 +28,8 @@ pub struct HostLobby {
     listener: Listener,
     setup: GameSetup,
     delay: Tick,
+    /// The tick the game continues from; 0 for a new game.
+    tick: Tick,
     /// Connected clients that have not said hello yet.
     pending: Vec<Link>,
     /// Welcomed clients, in player order from player 1.
@@ -26,6 +37,35 @@ pub struct HostLobby {
 }
 
 impl HostLobby {
+    /// Opens a lobby for a saved game: `setup` describes it, `tick` is where
+    /// the save was made and `snapshot` is the text of its state, which is sent
+    /// to every client in parts.
+    pub fn open_saved(
+        name: String,
+        game_version: String,
+        data: Checksum,
+        setup: GameSetup,
+        delay: Tick,
+        addr: SocketAddr,
+        saved: Saved<'_>,
+    ) -> Result<HostLobby, NetError> {
+        let Saved {
+            tick,
+            state: snapshot,
+        } = saved;
+        let host = Host::new(name, game_version, data, setup.clone(), delay)
+            .with_snapshot(tick, split_parts(snapshot));
+        Ok(HostLobby {
+            host,
+            listener: Listener::bind(addr)?,
+            setup,
+            delay,
+            tick,
+            pending: Vec::new(),
+            players: Vec::new(),
+        })
+    }
+
     /// Opens a lobby for `setup` on `addr`, hosted by `name`.
     pub fn open(
         name: String,
@@ -40,6 +80,7 @@ impl HostLobby {
             listener: Listener::bind(addr)?,
             setup,
             delay,
+            tick: 0,
             pending: Vec::new(),
             players: Vec::new(),
         })
@@ -64,7 +105,16 @@ impl HostLobby {
                     let welcomed = matches!(answer, Message::Welcome { .. });
                     // A client that cannot be answered has left already.
                     if link.send(&answer).is_ok() && welcomed {
-                        self.players.push(link);
+                        let parts = self.host.snapshot_parts().unwrap_or(&[]);
+                        let sent = parts.iter().enumerate().try_for_each(|(i, text)| {
+                            link.send(&Message::Snapshot {
+                                index: u32::try_from(i).unwrap_or(u32::MAX),
+                                text: text.clone(),
+                            })
+                        });
+                        if sent.is_ok() {
+                            self.players.push(link);
+                        }
                     }
                 }
                 // A stranger whose connection fails never joined.
@@ -105,7 +155,7 @@ impl HostLobby {
             .map(|(i, link)| (client_player(i), link))
             .collect();
         Ok(Session {
-            lockstep: Lockstep::new(PlayerId(0), self.setup.players, self.delay),
+            lockstep: Lockstep::starting_at(PlayerId(0), self.setup.players, self.delay, self.tick),
             links,
             host: true,
             _listener: Some(self.listener),
@@ -122,8 +172,44 @@ fn client_player(i: usize) -> PlayerId {
 #[derive(Debug)]
 pub struct ClientLobby {
     link: Link,
-    welcome: Option<(PlayerId, GameSetup, Tick)>,
+    welcome: Option<Welcome>,
+    /// The parts of a saved game's state that arrived.
+    parts: Vec<String>,
     started: bool,
+}
+
+/// What a client learns from the host's welcome.
+#[derive(Debug)]
+struct Welcome {
+    player: PlayerId,
+    setup: GameSetup,
+    delay: Tick,
+    tick: Tick,
+    snapshot_parts: u32,
+}
+
+/// The most parts of a saved state a client accepts, so a host cannot make it
+/// collect without end: 2048 parts of 128 KiB are 256 MiB.
+const MAX_PARTS: u32 = 2048;
+
+/// The size a part of a saved state is cut to, in bytes, small enough for one
+/// message even when quotes in it are escaped.
+pub const PART_BYTES: usize = 128 * 1024;
+
+/// Cuts `text` into parts of at most [`PART_BYTES`] bytes, at characters.
+pub fn split_parts(text: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let mut end = PART_BYTES.min(rest.len());
+        while !rest.is_char_boundary(end) {
+            end -= 1;
+        }
+        let (part, tail) = rest.split_at(end);
+        parts.push(part.to_string());
+        rest = tail;
+    }
+    parts
 }
 
 impl ClientLobby {
@@ -139,6 +225,7 @@ impl ClientLobby {
         Ok(ClientLobby {
             link,
             welcome: None,
+            parts: Vec::new(),
             started: false,
         })
     }
@@ -155,11 +242,34 @@ impl ClientLobby {
                         player,
                         setup,
                         delay,
+                        tick,
+                        snapshot_parts,
                     },
                     None,
-                ) => self.welcome = Some((player, setup, delay)),
+                ) => {
+                    if snapshot_parts > MAX_PARTS {
+                        return Err(NetError::Malformed(format!(
+                            "{snapshot_parts} parts of a saved game are too many"
+                        )));
+                    }
+                    self.welcome = Some(Welcome {
+                        player,
+                        setup,
+                        delay,
+                        tick,
+                        snapshot_parts,
+                    });
+                }
+                (Message::Snapshot { index, text }, Some(w))
+                    if self.parts.len() < w.snapshot_parts as usize
+                        && usize::try_from(index).is_ok_and(|i| i == self.parts.len()) =>
+                {
+                    self.parts.push(text);
+                }
                 (Message::Reject { reason }, None) => return Err(NetError::Rejected(reason)),
-                (Message::Start, Some(_)) => self.started = true,
+                (Message::Start, Some(w)) if self.parts.len() == w.snapshot_parts as usize => {
+                    self.started = true;
+                }
                 (m, _) => return Err(NetError::Malformed(format!("{m:?} in the lobby"))),
             }
         }
@@ -168,20 +278,32 @@ impl ClientLobby {
 
     /// The local player, once welcomed.
     pub fn player(&self) -> Option<PlayerId> {
-        self.welcome.as_ref().map(|w| w.0)
+        self.welcome.as_ref().map(|w| w.player)
+    }
+
+    /// The tick a saved game continues from, once welcomed; 0 for a new game.
+    pub fn tick(&self) -> Tick {
+        self.welcome.as_ref().map_or(0, |w| w.tick)
+    }
+
+    /// The text of the saved game's state, once the game started; `None` for
+    /// a new game.
+    pub fn snapshot(&self) -> Option<String> {
+        let w = self.welcome.as_ref()?;
+        (w.snapshot_parts > 0).then(|| self.parts.concat())
     }
 
     /// The game to play, once welcomed.
     pub fn setup(&self) -> Option<&GameSetup> {
-        self.welcome.as_ref().map(|w| &w.1)
+        self.welcome.as_ref().map(|w| &w.setup)
     }
 
     /// The game's session; [`ClientLobby::poll`] must have returned true.
     pub fn start(self) -> Session {
         assert!(self.started, "the host started the game");
-        let (player, setup, delay) = self.welcome.expect("started games were welcomed");
+        let w = self.welcome.expect("started games were welcomed");
         Session {
-            lockstep: Lockstep::new(player, setup.players, delay),
+            lockstep: Lockstep::starting_at(w.player, w.setup.players, w.delay, w.tick),
             links: vec![(PlayerId(0), self.link)],
             host: false,
             _listener: None,
@@ -439,5 +561,112 @@ mod tests {
             std::thread::sleep(Duration::from_millis(2));
         };
         assert!(matches!(error, NetError::Closed(_)), "{error:?}");
+    }
+
+    #[test]
+    fn a_saved_game_goes_to_every_client_in_parts_and_they_play_on_from_its_tick() {
+        // Enough text for several parts, with quotes and a multibyte letter
+        // where a part may be cut.
+        let text = "(\"naïve\": 1) ".repeat(40_000);
+        assert!(text.len() > 3 * super::PART_BYTES);
+        assert_eq!(super::split_parts(&text).concat(), text);
+        let start_tick = 40;
+        let mut host = HostLobby::open_saved(
+            "host".into(),
+            "0.1.0".into(),
+            data_checksum(),
+            setup(),
+            DELAY,
+            loopback(),
+            super::Saved {
+                tick: start_tick,
+                state: &text,
+            },
+        )
+        .unwrap();
+        let addr = host.local_addr().unwrap();
+        let mut clients: Vec<ClientLobby> = ["ana", "bo"]
+            .iter()
+            .map(|n| ClientLobby::join(addr, (*n).into(), "0.1.0".into(), data_checksum()).unwrap())
+            .collect();
+        let begin = Instant::now();
+        while !host.full() {
+            host.poll().unwrap();
+            assert!(begin.elapsed() < WAIT, "clients never joined");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let mut sessions = vec![host.start().unwrap()];
+        for mut client in clients.drain(..) {
+            while !client.poll().unwrap() {
+                assert!(begin.elapsed() < WAIT, "the game never started");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert_eq!(client.tick(), start_tick);
+            assert_eq!(client.snapshot().as_deref(), Some(text.as_str()));
+            sessions.push(client.start());
+        }
+        // Every peer is at the saved tick and plays on.
+        let mut sims: Vec<Sim> = (0..3)
+            .map(|_| {
+                let mut sim = Sim::new(data(), &setup()).unwrap();
+                for _ in 0..start_tick {
+                    sim.step(&[]).unwrap();
+                }
+                sim
+            })
+            .collect();
+        let mut checksums = vec![Vec::new(); 3];
+        for (p, session) in sessions.iter_mut().enumerate() {
+            session.queue(CommandPayload::Move {
+                units: vec![UnitId(p as u32)],
+                target: Tile::new(10 + p as i32, 12).center(),
+            });
+        }
+        let begin = Instant::now();
+        while sims.iter().any(|s| s.tick() < start_tick + 60) {
+            pump(&mut sessions, &mut sims, &mut checksums).unwrap();
+            assert!(begin.elapsed() < WAIT, "the game stalled");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let n = checksums.iter().map(Vec::len).min().unwrap();
+        assert!(n >= 60);
+        for c in &checksums[1..] {
+            assert_eq!(c[..n], checksums[0][..n], "the peers agree");
+        }
+    }
+
+    #[test]
+    fn a_host_that_claims_too_many_parts_is_refused() {
+        // A real host never does this; a client must not collect without end.
+        let listener = crate::transport::Listener::bind(loopback()).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut client =
+            ClientLobby::join(addr, "ana".into(), "0.1.0".into(), data_checksum()).unwrap();
+        let begin = Instant::now();
+        let link = loop {
+            if let Some(link) = listener.try_accept() {
+                break link;
+            }
+            assert!(begin.elapsed() < WAIT);
+            std::thread::sleep(Duration::from_millis(2));
+        };
+        assert!(link.recv_timeout(WAIT).is_some(), "the hello");
+        link.send(&crate::message::Message::Welcome {
+            player: oar_sim::PlayerId(1),
+            setup: setup(),
+            delay: DELAY,
+            tick: 5,
+            snapshot_parts: u32::MAX,
+        })
+        .unwrap();
+        loop {
+            match client.poll() {
+                Err(NetError::Malformed(_)) => break,
+                Err(e) => panic!("unexpected {e:?}"),
+                Ok(_) => {}
+            }
+            assert!(begin.elapsed() < WAIT, "the client took it");
+            std::thread::sleep(Duration::from_millis(2));
+        }
     }
 }

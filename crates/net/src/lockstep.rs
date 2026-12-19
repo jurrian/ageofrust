@@ -16,6 +16,8 @@ pub struct Lockstep {
     player: PlayerId,
     players: u8,
     delay: Tick,
+    /// The tick the game started from: 0, or the tick of a loaded save.
+    start: Tick,
     /// Local commands not sent yet.
     queued: Vec<CommandPayload>,
     /// The next tick to send local input for.
@@ -42,15 +44,22 @@ impl Lockstep {
     /// The lockstep of `player` in a game of `players` with an input delay
     /// of `delay` ticks; ticks before `delay` have no commands.
     pub fn new(player: PlayerId, players: u8, delay: Tick) -> Lockstep {
+        Lockstep::starting_at(player, players, delay, 0)
+    }
+
+    /// Like [`Lockstep::new`] for a game that continues a save made at tick
+    /// `start`: the first `delay` ticks from there have no commands.
+    pub fn starting_at(player: PlayerId, players: u8, delay: Tick, start: Tick) -> Lockstep {
         assert!(player.0 < players, "the local player is in the game");
         Lockstep {
             player,
             players,
             delay,
+            start,
             queued: Vec::new(),
-            next_send: delay,
-            next_tick: 0,
-            expected: vec![delay; usize::from(players)],
+            next_send: start + delay,
+            next_tick: start,
+            expected: vec![start + delay; usize::from(players)],
             inputs: BTreeMap::new(),
             history: Vec::new(),
             checksums: Vec::new(),
@@ -96,7 +105,7 @@ impl Lockstep {
         if player.0 >= self.players {
             return Err(NetError::UnknownPlayer(player));
         }
-        if tick < self.next_tick.max(self.delay) {
+        if tick < self.next_tick.max(self.start + self.delay) {
             return Err(NetError::Late { tick, player });
         }
         // A peer never receives its own input: one claiming to be is a duplicate.
@@ -131,7 +140,7 @@ impl Lockstep {
 
     /// The commands of `tick`, in player order, once every player's input is in.
     pub fn ready(&self, tick: Tick) -> Option<Vec<Command>> {
-        if tick < self.delay {
+        if tick < self.start + self.delay {
             return Some(Vec::new());
         }
         let slots = self.inputs.get(&tick)?;

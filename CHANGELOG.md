@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-19
+
+### Added
+
+- **Saved games in multiplayer:** host a saved game with `--load SLOT --host PORT`. You play the first player; every other player of the save is a place for someone who joins, and each gets the saved state from the host and continues from the same moment. A game in progress can be saved from the menu in multiplayer too (every player has the same state); loading one is done from the start, by the host.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 14, so this version cannot play against older ones.
+
 ## [0.16.1] - 2026-12-19
 
 ### Fixed

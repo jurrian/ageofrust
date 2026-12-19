@@ -128,12 +128,17 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
         }
     }
     if options.load.is_some() {
-        if options.mode.is_some() || map_given || options.seed.is_some() || !options.ai {
+        // `--host` is allowed: the other players join the saved game.
+        if matches!(options.mode, Some(Mode::Offline | Mode::Join(_)))
+            || map_given
+            || options.seed.is_some()
+            || !options.ai
+        {
             return Err(
-                "--load excludes --play, --host, --join, --bench, --map, --seed and --no-ai".into(),
+                "--load excludes --play, --join, --bench, --map, --seed and --no-ai".into(),
             );
         }
-        options.mode = Some(Mode::Offline);
+        options.mode.get_or_insert(Mode::Offline);
     }
     if options.save.is_some() {
         if options.exit_at.is_none() {
@@ -240,9 +245,17 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_game_can_be_hosted() {
+        for line in ["--load x --host 5", "--host 5 --load x"] {
+            let o = args(line).unwrap();
+            assert_eq!(o.mode, Some(Mode::Host(5)), "{line}");
+            assert_eq!(o.load.as_deref(), Some("x"));
+        }
+    }
+
+    #[test]
     fn load_excludes_network_and_map_flags() {
         for flag in [
-            "--host 1",
             "--join 1.2.3.4:5",
             "--play",
             "--map arabia",

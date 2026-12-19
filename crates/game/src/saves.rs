@@ -24,8 +24,9 @@ pub fn capture(
     name: &str,
     saved_at: u64,
 ) -> Result<SaveFile, String> {
-    if !matches!(game.net, Net::Offline) {
-        return Err("Only single player games can be saved.".to_string());
+    // A network game is saved the same way: every player has the same state.
+    if !matches!(game.net, Net::Offline | Net::Playing(_)) {
+        return Err("A game can be saved once it has started.".to_string());
     }
     if game.script {
         return Err("A benchmark run cannot be saved.".to_string());
