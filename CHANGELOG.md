@@ -7,6 +7,24 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-19
+
+### Changed
+
+- **The game plays by the rules of The Age of Kings:** unit stats, costs, train times, technologies and civilisations now come from the original game's data, and the look and sound stay Definitive Edition's. On the first start the game converts them; it needs the folder of the original install once (`oar-convert convert --aok FOLDER`, which it remembers, or the `OAR_AOK_PATH` variable). The 13 civilisations of the original game are offered; the Definitive Edition's own civilisations and units are kept in its data folder and not offered.
+- **`--ruleset de` plays the Definitive Edition rules,** as before, from its own data folder. The two never overwrite each other.
+- **Saves know their rules:** save format 5 records which rules a game was played by. Old saves load as Definitive Edition games; load them with `--ruleset de`. A save is never loaded under the other rules, and the message says how to load it.
+- **Multiplayer:** the protocol number is 17, so this version cannot play against older ones, and the players must use the same rules.
+- **Converted data:** the data format is 13, so the data is converted again on the first start.
+
+### Added
+
+- **Technologies and bonuses change reload time, train time and cost,** as in the original game (for example the cheaper ships of the Shipwright technology and the cheaper houses of one civilisation's bonus).
+
+### Known gaps
+
+- Some effects of the original game's technologies are not mapped yet: smart projectiles (Ballistics), search radius, minimum range, enabling units, changes to resources and to technology cost and time. They are listed in `docs/aok-compat.md`.
+
 ## [0.19.0] - 2026-12-19
 
 ### Added

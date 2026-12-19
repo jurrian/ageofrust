@@ -88,6 +88,13 @@ pub enum Attribute {
     Capacity,
     /// Gather rate of one resource kind.
     GatherRate(ResourceKind),
+    /// Seconds between attacks.
+    ReloadTime,
+    /// Seconds to train or build one, at every building.
+    TrainTime,
+    /// The price: of one resource kind, or of every kind (`None`), which is
+    /// what a percentage of "the cost" means.
+    Cost(Option<ResourceKind>),
 }
 
 /// How an effect's value combines with the current value.
@@ -167,6 +174,31 @@ impl Effect {
                 if let Some(g) = &mut t.gatherer {
                     for r in g.rates.iter_mut().filter(|r| r.kind == kind) {
                         r.rate = op.on(r.rate, v);
+                    }
+                }
+            }
+            Attribute::ReloadTime => {
+                if let Some(a) = &mut t.attack {
+                    a.reload = op.on(a.reload, v);
+                }
+            }
+            Attribute::TrainTime => {
+                t.create_time = t.create_time.map(|c| op.on(c, v));
+                for place in &mut t.train_times {
+                    place.time = op.on(place.time, v);
+                }
+            }
+            Attribute::Cost(kind) => {
+                let c = &mut t.cost;
+                let slots = [
+                    (ResourceKind::Food, &mut c.food),
+                    (ResourceKind::Wood, &mut c.wood),
+                    (ResourceKind::Gold, &mut c.gold),
+                    (ResourceKind::Stone, &mut c.stone),
+                ];
+                for (k, amount) in slots {
+                    if kind.is_none_or(|only| only == k) {
+                        *amount = op.on_int(*amount, v);
                     }
                 }
             }
@@ -258,6 +290,55 @@ mod tests {
         class_effect(&data, Attribute::Armor, PIERCE, Op::Add, Fixed::from_int(2))
             .apply(&mut villager);
         assert_eq!(villager.armor_against(pierce), 2);
+    }
+
+    #[test]
+    fn reload_train_time_and_cost_change() {
+        let data = sandbox();
+        let base = of(&data, "archer");
+        let mut archer = base.clone();
+        effect(
+            Attribute::ReloadTime,
+            Op::Multiply,
+            Fixed::from_ratio(9, 10),
+        )
+        .apply(&mut archer);
+        assert_eq!(
+            archer.attack.as_ref().unwrap().reload,
+            base.attack.as_ref().unwrap().reload * Fixed::from_ratio(9, 10)
+        );
+        effect(Attribute::TrainTime, Op::Multiply, Fixed::from_ratio(1, 2)).apply(&mut archer);
+        assert_eq!(
+            archer.create_time,
+            base.create_time.map(|t| t * Fixed::from_ratio(1, 2))
+        );
+        // Every resource of the price, or one of them.
+        let mut all = base.clone();
+        effect(Attribute::Cost(None), Op::Multiply, Fixed::from_ratio(1, 2)).apply(&mut all);
+        let half = |n: u32| (n + n % 2) / 2;
+        assert_eq!(
+            all.cost.as_array(),
+            base.cost.as_array().map(half),
+            "halved, rounding halves up"
+        );
+        let mut wood = base.clone();
+        effect(
+            Attribute::Cost(Some(ResourceKind::Wood)),
+            Op::Add,
+            Fixed::from_int(-10),
+        )
+        .apply(&mut wood);
+        assert_eq!(wood.cost.wood, base.cost.wood.saturating_sub(10));
+        assert_eq!(
+            (wood.cost.food, wood.cost.gold, wood.cost.stone),
+            (base.cost.food, base.cost.gold, base.cost.stone),
+            "the other resources are left alone"
+        );
+        // A unit that cannot attack or be made has no reload and no time.
+        let mut tree = of(&data, "tree");
+        effect(Attribute::ReloadTime, Op::Multiply, Fixed::from_int(2)).apply(&mut tree);
+        effect(Attribute::TrainTime, Op::Multiply, Fixed::from_int(2)).apply(&mut tree);
+        assert_eq!(tree, of(&data, "tree"));
     }
 
     #[test]

@@ -24,7 +24,7 @@ pub fn setup(data: &GameData) -> Result<GameSetup, String> {
     let terrain = |names: &[&str]| first(names, |n| data.terrain_id(n));
     let villager = unit(&["villager"])?;
     let town_center = unit(&["town_center"])?;
-    let tree = unit(&["tree"])?;
+    let tree = unit(&["tree", "forest_tree", "oak_forest_tree", "pine_forest_tree"])?;
     let forage = unit(&["forage_bush", "berry_bush"])?;
     let gold = unit(&["gold_mine"])?;
     let stone = unit(&["stone_mine"])?;
@@ -119,6 +119,32 @@ mod tests {
     use oar_sim::{PlayerId, Sim};
 
     use super::setup;
+
+    /// The start works on The Age of Kings' data (trees and bushes go by other
+    /// names there) when `OAR_AOK_PATH` names its install.
+    #[test]
+    fn the_start_builds_a_valid_game_from_the_age_of_kings() {
+        let Some(game) = std::env::var_os("OAR_AOK_PATH") else {
+            eprintln!("skipped: set OAR_AOK_PATH to the Age of Kings folder");
+            return;
+        };
+        let game = std::path::Path::new(&game);
+        let (aok, _) = oar_convert::pipeline::read_aok(game).unwrap();
+        let strings = oar_convert::aok::language::strings(
+            &std::fs::read(game.join(oar_convert::aok::LANGUAGE_PATH)).unwrap(),
+        )
+        .unwrap();
+        let (mut data, _) = oar_convert::map::convert_with(
+            &oar_convert::aok::adapt::to_dat(&aok),
+            &strings,
+            &[],
+            &oar_convert::shared::SharedBuildings::default(),
+        );
+        data.ruleset = oar_data::Ruleset::Aok;
+        let data = Arc::new(data);
+        let setup = setup(&data).expect("the start finds its units in The Age of Kings' data");
+        Sim::new(data, &setup).expect("a valid setup");
+    }
 
     #[test]
     fn the_start_builds_a_valid_game() {

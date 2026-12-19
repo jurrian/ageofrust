@@ -1101,6 +1101,10 @@ fn hash_effects(effects: &[Effect], h: &mut Hasher) {
             Attribute::LineOfSight => (6, 0),
             Attribute::Capacity => (7, 0),
             Attribute::GatherRate(k) => (8, k.index() as u8),
+            Attribute::ReloadTime => (9, 0),
+            Attribute::TrainTime => (10, 0),
+            Attribute::Cost(None) => (11, 0),
+            Attribute::Cost(Some(k)) => (12, k.index() as u8),
         };
         (attribute, kind).hash_state(h);
         e.class_id.map(|c| c.0).hash_state(h);

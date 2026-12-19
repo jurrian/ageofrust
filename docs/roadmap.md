@@ -34,6 +34,8 @@ Decided by the user on 2026-12-19. The reference for the rules changes from Defi
 
 The order matters: the AoK numbers come first (phases 1 and 2), because the user wants no period in which the game runs DE's numbers for some units and AoK's for others.
 
+0. **Status (2026-12-19, release 0.20.0):** phases 1 and 2 are built and run: AoK's file is read, converted to its own ruleset folder with DE's art, and played by default (`docs/aok-compat.md` has what is left). Phase 3 (the sim following AoK's formulas, not only its numbers) and phase 4 (stabilising) are next; 1.0.0 waits for the user's yes.
+
 1. **Read AoK.**
    - **Done:** a reader for the version 5.7 `.dat` (`crates/convert/src/aok/`; `AokDat::read`). It reads the whole file, every byte belonging to a record, and gives the units (with their tasks, attacks, armour, costs and train times), civilisations, technologies, effect bundles, tech tree, terrains and restrictions, graphics, sounds and random maps. `cargo run -p oar-convert --example dump_aok -- ~/Downloads/AOE2 83 4` prints a summary and units; the real-file test runs with `OAR_AOK_PATH=~/Downloads/AOE2`.
    - Decompile and map AoK's executable per rule (`~/oar-re/aok/`, outside the repo). Write what is found in `docs/aok-rules.md`, each rule with the function it came from.

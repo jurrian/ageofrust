@@ -356,6 +356,25 @@ pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Optio
         12 => (Attribute::Range, fixed(e.attr_d)),
         14 => (Attribute::Capacity, fixed(e.attr_d)),
         24 => (Attribute::BonusDamageResistance, fixed(e.attr_d)),
+        10 => (Attribute::ReloadTime, fixed(e.attr_d)),
+        101 => (Attribute::TrainTime, fixed(e.attr_d)),
+        // 100 is "the cost", which only a percentage can mean for every
+        // resource at once; 103 to 106 are the food, wood, gold and stone
+        // costs on their own.
+        100 if op == Op::Multiply => (Attribute::Cost(None), fixed(e.attr_d)),
+        100 => {
+            report.note("cost effects that add or set every resource left out");
+            return None;
+        }
+        103..=106 => (
+            Attribute::Cost(Some(match e.attr_c {
+                103 => ResourceKind::Food,
+                104 => ResourceKind::Wood,
+                105 => ResourceKind::Gold,
+                _ => ResourceKind::Stone,
+            })),
+            fixed(e.attr_d),
+        ),
         8 | 9 => {
             let (class, amount) = class_and_amount(e.attr_d);
             let Ok(class) = u16::try_from(class) else {
@@ -479,7 +498,7 @@ mod tests {
     use crate::dat::world::Effect as DatEffect;
     use crate::map::Report;
     use crate::map::sample;
-    use crate::map::units::convert_units;
+    use crate::map::units::{convert_units, fixed};
     use crate::strings::Names;
 
     fn convert() -> (Vec<oar_data::Tech>, Vec<oar_data::UnitType>, Report) {
@@ -590,6 +609,62 @@ mod tests {
             attr_d: value,
         };
         (effect(&e, &units, &mut report), report)
+    }
+
+    #[test]
+    fn reload_train_time_and_cost_effects_are_mapped() {
+        let check = |type_id, attr, value, want: (Attribute, Op, Fixed)| {
+            let (e, _) = mapped(type_id, attr, value);
+            let e = e.unwrap_or_else(|| panic!("{attr} is left out"));
+            assert_eq!((e.attribute, e.op, e.value), want, "attribute {attr}");
+        };
+        let tenth = Fixed::from_ratio(9, 10);
+        check(
+            5,
+            10,
+            0.9,
+            (Attribute::ReloadTime, Op::Multiply, fixed(0.9)),
+        );
+        check(
+            5,
+            101,
+            0.9,
+            (Attribute::TrainTime, Op::Multiply, fixed(0.9)),
+        );
+        check(
+            5,
+            100,
+            0.75,
+            (Attribute::Cost(None), Op::Multiply, fixed(0.75)),
+        );
+        check(
+            5,
+            104,
+            0.8,
+            (
+                Attribute::Cost(Some(ResourceKind::Wood)),
+                Op::Multiply,
+                fixed(0.8),
+            ),
+        );
+        check(
+            4,
+            105,
+            -10.0,
+            (
+                Attribute::Cost(Some(ResourceKind::Gold)),
+                Op::Add,
+                Fixed::from_int(-10),
+            ),
+        );
+        assert_eq!(fixed(0.9), tenth, "the rounding the data uses");
+        // Adding to or setting "the cost" does not say which resource.
+        let (e, report) = mapped(4, 100, 5.0);
+        assert!(e.is_none());
+        assert_eq!(
+            report.count("cost effects that add or set every resource left out"),
+            1
+        );
     }
 
     #[test]

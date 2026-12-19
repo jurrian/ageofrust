@@ -11,6 +11,12 @@ cargo run -p oar-convert --example aok_assets -- AOK DE          # graphic, icon
 cargo run -p oar-convert --example aok_convert -- AOK DE         # AoK through the converter, with the report
 ```
 
+## Status
+
+Built and running (0.20.0): `oar-convert convert --aok FOLDER` writes the AoK ruleset to its own folder (`aok-f13`; DE's stays `de2-f13`), the game converts and plays it by default (`--ruleset de` plays DE's), saves record their ruleset (save format 5) and refuse the other one. A real run of 1,500 ticks on the AoK rules with DE's art gave a normal start (Dark Age, 200 of each resource, the British Town Centre, villagers and scout).
+
+Still open, all listed below: effects the converter does not map yet, assets with no DE counterpart, DE-only hotkey and map inputs, and AoK's own random maps.
+
 ## The design these findings lead to
 
 - **A ruleset is a converted data folder.** The converter writes one folder per ruleset: `aok` (the default) and `de`. A save names the ruleset it was made in (an old save without one is `de`), so everything made under DE keeps loading, and DE can become the default in a later version by changing one word.
@@ -41,15 +47,15 @@ Only 255 of 462 shared units use the same string id in DE, and DE's table gives 
 
 ### Technology names
 
-AoK's pseudo-technologies (the age prerequisites, such as "any two of these buildings built") have no name in the file, and their string ids point at chat taunts, so they come out as `yes`, `laugh`, `blame_your_isp`, `dadgum` and so on. They work (they are `automatic` and the "any of" counts carry over), but the names are noise and the chat taunts are real technologies in AoK too (none has a research building, so none is offered). Planned: name a technology with no research building `tech_<id>` unless it is an age.
+AoK's pseudo-technologies (the age prerequisites, such as "any two of these buildings built") have no name in the file, and their string ids point at chat taunts, so they come out as `yes`, `laugh`, `blame_your_isp`, `dadgum` and so on. They work (they are `automatic` and the "any of" counts carry over), but the names are noise and the chat taunts are real technologies in AoK too (none has a research building, so none is offered). Still to do: name a technology with no research building `tech_<id>` unless it is an age.
 
 ### Names the game looks for
 
-The game and the computer player look units up by name. AoK's data has `forage_bush` (found by the game), but not `tree` (it has `forest_tree`, `pine_forest_tree` and others), `boar` (it has `wild_boar`) or `berry_bush`. `crates/game/src/start.rs` stops without a `tree`. Planned: the lookups accept the AoK names (a list of alternatives, as `forage_bush` already has).
+The game looks units up by name in one place outside tests: the generated start (`crates/game/src/start.rs`), which wanted `tree`. AoK's data has `forest_tree` and others. Done: the start accepts the AoK tree names (a real-data test runs it). Animals are classified by unit class, not by name, so the AoK `wild_boar` needs nothing. The computer player's and the tests' names (`tree`, `boar`, `berry_bush`) are for DE or the sandbox.
 
 ### Graphics: timing against the picture
 
-The rules read animation timing from graphics: an attack's swing is the frames times the frame time, and the launch frame is `frame_delay` times it (`convert_attack`). AoK's and DE's graphics of the same id differ: only 2,621 of 5,017 have the same frame and angle count, and the Archer's attack frame is 5 in AoK and 15 in DE. So the rules must read AoK's graphics, while the sprite sheets cut and shown are DE's. Done: the adapter keeps AoK's frames and frame times for the rules. Planned: the sprite exporter reads a DE graphic table of its own, and the game plays DE's frames over the duration AoK gives (the animation time comes from the rules, not from the sheet).
+The rules read animation timing from graphics: an attack's swing is the frames times the frame time, and the launch frame is `frame_delay` times it (`convert_attack`). AoK's and DE's graphics of the same id differ: only 2,621 of 5,017 have the same frame and angle count, and the Archer's attack frame is 5 in AoK and 15 in DE. Done: the rules read AoK's graphics (the adapter keeps AoK's frames and frame times) and the sprite sheets cut and shown are DE's (the exporter reads DE's graphic table by unit id). Still open: the picture and the rules disagree on length, so a swing may look shorter or longer than the time the rules give it. The game should play DE's frames over the duration AoK gives; that is not done.
 
 ### Graphics: no DE counterpart
 
@@ -57,39 +63,37 @@ For 38 graphics of the British units' set, DE has no graphic with the same sprit
 
 ### Assets by unit id
 
-Icons agree for 223 of 301 shared units, train sounds for 37 of 145, dying graphics for 203 of 326, attack graphics for 132 of 167: the ids drift in DE, so the AoK unit's ids cannot be used as they are. Planned: for each AoK unit, take the sprites, sounds and icon from the DE unit with the same id, and the technology icons the same way by technology id; check by report that every converted unit found one.
+Icons agree for 223 of 301 shared units, train sounds for 37 of 145, dying graphics for 203 of 326, attack graphics for 132 of 167: the ids drift in DE, so the AoK unit's ids cannot be used as they are. Done: sprites, sounds, icons, hotkey targets and crests are taken from the DE unit, technology or civilisation with the same id or place in the list (`icon_sources_with`, `hotkey_targets_with`, `civ_art_names`; the Germans' art is found as DE's Teutons). The real conversion wrote 389 sprite sheets, 2,146 sounds and 237 icons for 132 unit types. Still open: the conversion report notes 94 missing sprite files and 4 that do not decode; which units they belong to is not listed yet.
 
 ### Terrains
 
-AoK has 32 terrains and DE 200. Four AoK terrains have another sprite file number in DE (Desert, Old Water, Old Grass and an unused one, `Unused 7`, which DE uses for the Snow Forest); others are renamed only (`Water` is DE's `Water, Shallow`, `Leaves` is `Underbrush`). The restriction tables (which unit class may enter which terrain) are 32 long in AoK. Planned: map by index and take the sprite from DE's terrain of the same index, check the four.
+AoK has 32 terrains and DE 200. Four AoK terrains have another sprite file number in DE (Desert, Old Water, Old Grass and an unused one, `Unused 7`, which DE uses for the Snow Forest); others are renamed only (`Water` is DE's `Water, Shallow`, `Leaves` is `Underbrush`). The restriction tables (which unit class may enter which terrain) are 32 long in AoK. Done: the terrains take their sprite files from DE's terrain at the same index (`take_terrain_art`). Not checked one by one: the four with another sprite file number.
 
 ### Effects and attributes the converter drops
 
-The converter handles set, add and multiply effects on hit points, line of sight, speed, range, capacity, bonus-damage resistance, attack, armour and the villager's work rates, and upgrades. AoK's technologies also use these, which are dropped today (for DE too, where there are more of them):
+The converter handles set, add and multiply effects on hit points, line of sight, speed, range, capacity, bonus-damage resistance, attack, armour, the villager's work rates, and now reload time, train time and cost (attributes 10, 101, 100 and 103 to 106; in AoK these are, for example, the infantry attack speed bonus, the cheaper houses of one civilisation, the Shipwright's cheaper ships and the 25 % cheaper units of another civilisation). What AoK's technologies and civilisation bonuses still use and the converter drops (DE has more of them):
 
-| Dropped | Uses in AoK | What it is |
-|---|---|---|
-| attribute 23 | 81 | search radius (how far a unit looks for a target) |
-| attribute 19 | 60 | smart projectiles (Ballistics) |
-| attribute 100 | 36 | unit cost |
-| attribute 10 | 9 | attack reload time |
-| attribute 101 | 8 | train time |
-| attributes 20, 21, 104, 107, 17 | 5, 4, 4, 1, 1 | minimum range, storage amount, wood cost, most projectiles, icon angle |
-| effect type 2 | 50 | enable or disable a unit |
-| effect type 1 | 33 | change a player resource |
-| effect type 101 | 26 | change a technology's cost |
-| effect type 103 | 8 | change a technology's time |
-| work rates of units other than the villager | 49 | |
+| Dropped | Uses in AoK | What it is | What it would need |
+|---|---|---|---|
+| attribute 23 | 81 | search radius (how far a unit looks for a target) | the sim has no such radius (`U-COMBAT-7`) |
+| attribute 19 | 60 | smart projectiles (Ballistics) | a flag on the projectile |
+| effect type 2 | 50 | enable or disable a unit | units are gated by their requirements today |
+| effect type 1 | 33 | change a player resource (starting resources, market and tribute rates, farm food) | the hidden numbers of `docs/de-unknowns.md` |
+| effect type 101 | 26 | change a technology's cost | an effect on technologies, not units |
+| effect type 103 | 8 | change a technology's time | the same |
+| attribute 20 | 5 | minimum range (Murder Holes) | the sim has no minimum range |
+| attributes 21, 2, 107, 17 | 4, 4, 1, 1 | storage, garrison capacity, most projectiles, icon angle | |
+| work rates of units other than the villager | 49 | | gatherer variants |
 
-Planned: map each of these before 1.0.0; they change what the technologies do (for example the Ballistics tech, cost discounts and the reload effects).
+Each of these changes what some technology or bonus does, so 1.0.0 is not complete until they are mapped or listed here as known differences.
 
 ### Player resource slots
 
-AoK's civilisations have 189 resource slots, DE's 601. The converter reads DE's slot numbers (farm food amount, tribute fee, market fee and so on, `RESOURCE_SLOTS`), which mean nothing in AoK. Planned: the slot export is switched off for the AoK ruleset; AoK holds those numbers in other places (a farm's food is on the farm unit) or in code (`docs/de-unknowns.md`).
+AoK's civilisations have 189 resource slots, DE's 601. The converter reads DE's slot numbers (farm food amount, tribute fee, market fee and so on, `RESOURCE_SLOTS`), which mean nothing in AoK. Still to do: switch the slot export off for the AoK ruleset (it now exports DE's slot numbers from AoK's list, which are the wrong values); AoK holds those numbers in other places (a farm's food is on the farm unit) or in code (`docs/de-unknowns.md`).
 
 ### DE-only inputs
 
-The pairs of units trained in two buildings (`sharedbuildings.json`), the drop-off rules (`dropsites.json`), the hotkey tables and the interface layout are DE files. AoK has one train location per unit and its drop sites in the unit record. Planned: the converter reads them only for the DE ruleset; for AoK the hotkeys and panels are DE's, matched by name, with a report of the names that did not match.
+The pairs of units trained in two buildings (`sharedbuildings.json`), the drop-off rules (`dropsites.json`), the hotkey tables and the interface layout are DE files. AoK has one train location per unit and its drop sites in the unit record. Done for the hotkeys and panels: DE's, matched through the DE unit with the same id (16 panels and 25 commands were written). Still to do: the pairs and drop-off files are read only for DE already; AoK's own drop sites are in its unit records and used through them.
 
 ### Unit kinds
 
@@ -97,8 +101,8 @@ DE's reader knows kinds 10, 20, 25, 30, 40, 60, 70, 80 and 90. AoK also has 15 (
 
 ### Maps
 
-The random map scripts are DE's (`.rms`). AoK makes its maps from the random-map block in its data file and from code. The scripts name DE objects. Planned: keep DE's scripts for 1.0.0 with AoK's units, list the script objects that AoK lacks, and treat AoK's own map generation as a later difference (`docs/de-unknowns.md`, maps).
+The random map scripts are DE's (`.rms`). AoK makes its maps from the random-map block in its data file and from code. The scripts name DE objects. Done: DE's scripts are copied and their ids resolved through AoK's units (the game started on a generated map). Still to do: list the script objects that AoK lacks; AoK's own map generation is a later difference (`docs/de-unknowns.md`, maps).
 
 ### Saves
 
-A save names unit types, technologies and civilisations. Converting to AoK removes the names DE has and AoK lacks. Planned: the ruleset goes into the save (a format change with a migration; a save without one is `de`), and each ruleset keeps its own data folder, so no DE save breaks.
+A save names unit types, technologies and civilisations. Converting to AoK removes the names DE has and AoK lacks. Done: the ruleset is in the save (format 5; a save without one is `de`), each ruleset keeps its own data folder, and a save is refused under the other ruleset with a message that names `--ruleset`. So no DE save breaks, and none runs on the other game's numbers. Not done: loading a save picks its ruleset by itself; today you start the game with `--ruleset de` to load a DE save.
