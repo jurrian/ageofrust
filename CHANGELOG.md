@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.26.2] - 2026-12-19
+
+### Fixed
+
+- **Fish stay in the water:** a random map put fish all over the land; fish and other sea creatures are now placed in water only (and land things on land).
+
+### Changed
+
+- **Multiplayer:** the protocol number is 35, so this version cannot play against older ones.
+
 ## [0.26.1] - 2026-12-19
 
 ### Fixed

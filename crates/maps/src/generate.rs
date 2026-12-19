@@ -592,6 +592,7 @@ impl Generator<'_> {
     /// Whether `unit_type` fits with its centre at `t`.
     fn fits(&self, unit_type: UnitTypeId, t: Tile, on: Option<u32>) -> bool {
         let size = i32::from(self.data.unit_type(unit_type).footprint.unwrap_or(1));
+        let naval = self.data.unit_type(unit_type).naval;
         let anchor = Tile::new(t.ne - size / 2, t.se - size / 2);
         (0..size).all(|dn| {
             (0..size).all(|ds| {
@@ -603,9 +604,15 @@ impl Generator<'_> {
                 // Placeholders that were not converted count as land.
                 let ground = match on {
                     Some(wanted) => terrain == wanted,
-                    None => self
-                        .converted(terrain)
-                        .is_none_or(|t| self.data.terrain(t).cost.is_some()),
+                    // Sea units (fish) go in water, the rest on land.
+                    None => self.converted(terrain).is_none_or(|t| {
+                        let terrain = self.data.terrain(t);
+                        if naval {
+                            terrain.sea.is_some()
+                        } else {
+                            terrain.cost.is_some()
+                        }
+                    }),
                 };
                 !self.occupied[i] && ground
             })
