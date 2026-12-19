@@ -158,7 +158,8 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Known:** AoK does this: builders of a farm farm it and the builders of a drop-off building start gathering near it.
 - **Unknown:** AoK's exact search (range, which resource a Mining Camp prefers, what a Mill's builders pick between berries and farms).
 - **Tracked:** group 1 in `docs/aok-rule-groups.md`; what is already read of the executable is there.
-- **Find it:** the code in AoK's executable that runs when a building's construction completes and gives the builders a new task.
+- **Read so far (0.29.9):** when a building is complete, the build action (`0053dac0`, state 1) sets the builder's idle graphic and tells the owner (player method `0x160`, `005a11b0`, event 6 with the building's place); the player passes that on only to a computer player's AI (`00550600`). So for a human player the build action itself gives the builders no new work: if they start working, it is the general idle search, which is not read yet (`aok-rule-groups.md`, group 1).
+- **Find it:** the idle unit's search over its tasks (tasks with `auto_search_targets`, every `search_wait_time`).
 
 ### U-ECO-3 Fractions of a load
 - **Ours:** a gatherer carries a fractional amount. Whole units leave the site as the carried amount passes them, and only the whole part is deposited, so the fraction is lost (`gather_from` and `deposit`, `crates/sim/src/gather.rs`).
