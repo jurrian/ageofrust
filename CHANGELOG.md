@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.25.7] - 2026-12-19
+
+### Fixed
+
+- **Playing AoK's data:** the game refused the converted Age of Kings data ("relic lists neither melee nor pierce armor") and started the small sandbox instead. The relic has no armour in AoK's data, and the check no longer asks for any.
+
 ## [0.25.6] - 2026-12-19
 
 ### Fixed

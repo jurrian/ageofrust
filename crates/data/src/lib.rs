@@ -906,7 +906,8 @@ impl GameData {
             let lists = |c: Option<ArmorClassId>| {
                 c.is_some_and(|c| u.armor.iter().any(|h| h.class_id == c))
             };
-            if u.default_armor > 0 && !lists(melee) && !lists(pierce) {
+            // A relic is carried, not fought: AoK gives it no armour list at all.
+            if u.default_armor > 0 && !u.relic && !lists(melee) && !lists(pierce) {
                 return Err(invalid(
                     &u.name,
                     "lists neither melee nor pierce armor".to_owned(),
@@ -1937,6 +1938,12 @@ mod tests {
             "barracks",
             "lists neither melee nor pierce armor"
         );
+        // A relic needs no listed armor, as in AoK's data (its default armor is 232).
+        let relic = replaced(
+            "(name: \"tree\", default_armor: 0, hp: 20",
+            "(name: \"tree\", default_armor: 232, relic: true, hp: 20",
+        );
+        assert!(GameData::from_ron(&relic).is_ok());
         // Ruling R1: a unit without default armor needs no listed armor.
         let none = replaced(
             "(name: \"tree\", default_armor: 0, hp: 20",
