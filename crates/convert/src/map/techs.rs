@@ -10,7 +10,7 @@ use crate::dat::world::Effect as DatEffect;
 use crate::map::Report;
 use crate::map::VILLAGER;
 use crate::map::armor;
-use crate::map::units::{GATHERERS, Units, fixed, resource};
+use crate::map::units::{GATHERERS, Units, family_of, fixed, resource};
 use crate::strings::Names;
 
 /// The age technologies: Feudal, Castle, Imperial and Dark Age.
@@ -48,6 +48,26 @@ pub fn convert_techs(
                 .iter()
                 .filter_map(|u| usize::try_from(u.required_research).ok()),
         )
+        // A technology researched somewhere that enables a unit or a building
+        // (Hand Cannon, Bombard Cannon) is a technology the player researches,
+        // not a step to look through: its own requirements may mean "any of".
+        .chain(
+            dat.tech_tree
+                .units
+                .iter()
+                .filter_map(|u| usize::try_from(u.enabling_research).ok())
+                .chain(
+                    dat.tech_tree
+                        .buildings
+                        .iter()
+                        .filter_map(|b| usize::try_from(b.enabling_research).ok()),
+                )
+                .filter(|&t| {
+                    dat.techs
+                        .get(t)
+                        .is_some_and(|tech| tech.location.research_location_id >= 0)
+                }),
+        )
         .chain(AGES)
         .filter(|&id| dat.techs.get(id).is_some())
         .collect();
@@ -72,6 +92,29 @@ pub fn convert_techs(
         .filter_map(|t| usize::try_from(t).ok())
         .collect();
     let mut steps = pseudo_techs(dat, &ids, &enabling);
+    // A step that needs a technology with a research building (the hidden
+    // "Bombard (make avail)" needs the Bombard Cannon technology) leads to a
+    // technology the player researches: that one is converted as well.
+    loop {
+        let more: Vec<usize> = steps
+            .iter()
+            .flat_map(|&step| dat.techs[step].head.required_techs.iter())
+            .filter_map(|&r| usize::try_from(r).ok())
+            .filter(|&r| {
+                r < dat.techs.len()
+                    && !ids.contains(&r)
+                    && !steps.contains(&r)
+                    && !places(dat, r, units).is_empty()
+            })
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        ids.extend(more);
+        ids.sort_unstable();
+        ids.dedup();
+        steps = pseudo_techs(dat, &ids, &enabling);
+    }
     prune_unreachable(dat, &ids, &mut steps, units);
     ids.extend(steps.iter().copied());
     ids.sort_unstable();
@@ -199,11 +242,19 @@ fn completions(dat: &Dat, tech_names: &BTreeMap<usize, String>, units: &mut Unit
 /// Where technology `id` is researched, by converted building name.
 fn places(dat: &Dat, id: usize, units: &Units) -> Vec<String> {
     let tech = &dat.techs[id];
-    std::iter::once(&tech.location)
+    let mut places: Vec<String> = Vec::new();
+    for place in std::iter::once(&tech.location)
         .chain(&tech.extra_locations)
         .filter_map(|l| usize::try_from(l.research_location_id).ok())
+        // A building's family researches what the building does.
+        .flat_map(|l| family_of(&units.families, l))
         .filter_map(|l| units.names.get(&l).cloned())
-        .collect()
+    {
+        if !places.contains(&place) {
+            places.push(place);
+        }
+    }
+    places
 }
 
 fn tech(
@@ -665,6 +716,44 @@ mod tests {
             report.count("cost effects that add or set every resource left out"),
             1
         );
+    }
+
+    #[test]
+    fn a_technology_that_only_enables_a_unit_is_still_a_technology() {
+        // DE and The Age of Kings enable the Hand Cannoneer by a technology
+        // researched at the Archery Range, which no research node lists.
+        let mut dat = sample::dat();
+        let enabler = dat.techs.len();
+        let mut tech = dat.techs[sample::LOOM as usize].clone();
+        tech.name = "Enabler".into();
+        tech.head.language_dll_name = 0;
+        tech.head.required_techs = [sample::FEUDAL, -1, -1, -1, -1, -1];
+        tech.head.required_tech_count = 1;
+        tech.location.research_location_id = sample::TOWN_CENTER as i16;
+        dat.techs.push(tech);
+        for node in &mut dat.tech_tree.units {
+            if node.id == sample::ARCHER as i32 {
+                node.enabling_research = i32::try_from(enabler).unwrap();
+            }
+        }
+        let strings = sample::strings();
+        let mut report = Report::default();
+        let mut names = Names::new(&strings);
+        let mut units = convert_units(&dat, &mut names, &mut report);
+        let converted = convert_techs(&dat, &mut names, &mut units, &mut report);
+        let name = converted
+            .names
+            .get(&enabler)
+            .expect("the enabling technology is converted")
+            .clone();
+        let archer = units.types.iter().find(|t| t.name == "archer").unwrap();
+        assert!(
+            archer.requires.contains(&name),
+            "the archer waits for it: {:?}",
+            archer.requires
+        );
+        let tech = converted.techs.iter().find(|t| t.name == name).unwrap();
+        assert_eq!(tech.researched_at, vec!["town_center".to_string()]);
     }
 
     #[test]

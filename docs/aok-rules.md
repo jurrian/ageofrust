@@ -47,6 +47,23 @@ A unit's data lists the tasks it can do. These are the kinds AoK's units use (th
 
 So the answer to "is everything important covered" is **no**. The economy and the fight are, the rest of the game is not: monks, healing, repair, trade, relics, siege unpacking and ships.
 
+## Coverage audit: what the player can build, train and research
+
+Measured with `cargo run -p oar-convert --example aok_parity -- <AoK folder>` against AoK's own data (the tech tree, the train and build locations, the hidden enabling techs).
+
+| Check | Result |
+|---|---|
+| Buildings a villager builds | AoK's tech tree lists 28 buildings. 26 are in our villager's list. The other two are not builder buildings: the starting Town Centre (109; the buildable one is 621, which is in the list) and the Fish Trap (built by the fishing ship). Nothing is in our list that AoK's data does not give the villager. |
+| Unique units | Each of the 13 civilisations has exactly its own unique unit and no one else's. |
+| Town Centre | **Was wrong, fixed in 0.21.1:** the Town Centre a villager builds trained and researched nothing, as only the starting one (109) did. The data makes them one family through the head unit (621); a family now shares what it trains and researches. The same holds for the gates and other variants that name a head unit. |
+| Enabling technologies | **Was wrong, fixed in 0.21.1:** Hand Cannon, Bombard Cannon, Scorpion and Cannon Galleon, technologies that only enable a unit, were not converted, so the units behind them could not be unlocked (the Hand Cannoneer needed the Turks' free Chemistry). Of the 107 technologies AoK lets a player research, all 107 are now in our data. |
+| Unit availability by age and technology | Each trainable unit requires the technology the tree names. Several of those technologies carry odd names (AoK's hidden steps are named by the chat taunts their string numbers point to); they work, the names are noise. |
+| Per-civilisation disabling | Applied from each civilisation's tech tree bundle. Only the unique units were checked against known facts; a full per-civilisation comparison of buildings, units and technologies is still to do. |
+
+## Coverage audit: the engine's classes
+
+The executable has 156 virtual tables (classes) with 1,911 distinct virtual methods; the gameplay classes are the objects by unit kind (scenery, trees, moving, working, fighting, projectiles, trainable, buildings), the action classes behind the task kinds above, and the player, technology and effect handling. They are listed by `~/oar-re/aok/scripts/vtables.py` (outside the repository). They are not yet sorted into gameplay, interface, network, sound and graphics, and each gameplay method has not been compared with the simulation. That comparison is the remaining work of the audit; until it is done, **"no function is missing" is not established**, and the task and effect tables in this file are the part that has been measured.
+
 ## Coverage audit: effects
 
 `docs/aok-compat.md` lists the technology effects the converter maps and the ones it still drops (smart projectiles, search radius, minimum range, enabling units, resource and technology cost changes).

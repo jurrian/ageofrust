@@ -7,6 +7,18 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-19
+
+### Fixed
+
+- **A second Town Centre works:** the Town Centre a villager builds could not train villagers or research Loom and the ages, because the game only gave that to the one a game starts with. Buildings that the data counts as one (a building and its age variants) now train and research the same things.
+- **Hand Cannoneers, Bombard Cannons, Scorpions and Cannon Galleons can be unlocked:** their unlocking technologies (Hand Cannon, Bombard Cannon, Scorpion, Cannon Galleon) were missing, so only the Turks could ever train some of them. They are researched at their buildings, as in the original game.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 18, so this version cannot play against older ones.
+- **Converted data:** the data format is 15, so the data is converted again on the first start.
+
 ## [0.21.0] - 2026-12-19
 
 ### Changed

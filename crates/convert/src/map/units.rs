@@ -69,6 +69,66 @@ pub struct Units {
     pub names: BTreeMap<usize, String>,
     /// The unit class of each converted unit id.
     pub classes: BTreeMap<usize, i16>,
+    /// For each converted building of a family (a building and its age and
+    /// rotation variants), the id that stands for the family: its head unit.
+    pub families: BTreeMap<usize, usize>,
+}
+
+/// The converted ids that belong with `id`: its whole family, `id` itself
+/// included. Buildings with the same head unit are one logical building in
+/// the data: the Town Centre you build (621) and the one a game starts with
+/// (109) name 621 as their head, and train and research the same things.
+pub fn family_of(families: &BTreeMap<usize, usize>, id: usize) -> Vec<usize> {
+    let root = families.get(&id).copied().unwrap_or(id);
+    let mut all: Vec<usize> = families
+        .iter()
+        .filter(|&(_, &head)| head == root)
+        .map(|(&member, _)| member)
+        .collect();
+    all.push(root);
+    all.sort_unstable();
+    all.dedup();
+    all
+}
+
+/// The head unit of each converted building that has one, which is itself converted.
+fn families(dat: &Dat, ids: &[usize]) -> BTreeMap<usize, usize> {
+    ids.iter()
+        .filter_map(|&id| {
+            let head = usize::try_from(source(dat, id)?.building.as_ref()?.head_unit_id).ok()?;
+            (head != id && ids.contains(&head)).then_some((id, head))
+        })
+        .collect()
+}
+
+/// Gives every building of a family the units the whole family trains.
+fn share_training(
+    families: &BTreeMap<usize, usize>,
+    index: &BTreeMap<usize, usize>,
+    types: &mut [UnitType],
+) {
+    for &id in families.keys() {
+        let members: Vec<usize> = family_of(families, id)
+            .into_iter()
+            .filter(|m| index.contains_key(m))
+            .collect();
+        let mut all: Vec<String> = Vec::new();
+        for m in &members {
+            for unit in &types[index[m]].trains {
+                if !all.contains(unit) {
+                    all.push(unit.clone());
+                }
+            }
+        }
+        for m in &members {
+            let trains = &mut types[index[m]].trains;
+            for unit in &all {
+                if !trains.contains(unit) {
+                    trains.push(unit.clone());
+                }
+            }
+        }
+    }
 }
 
 /// A `.dat` float as a fixed-point number, to 1/65536; NaN becomes zero.
@@ -301,6 +361,8 @@ pub fn convert_units_with(
             }
         }
     }
+    let families = families(dat, &ids);
+    share_training(&families, &index, &mut types);
     garrisons(dat, &ids, &name_of, &index, &mut types);
     let classes = ids
         .iter()
@@ -319,6 +381,7 @@ pub fn convert_units_with(
         types,
         names: name_of,
         classes,
+        families,
     }
 }
 
@@ -731,6 +794,59 @@ mod tests {
             militia.create_time_at("town_center"),
             Some(Fixed::from_int(30))
         );
+    }
+
+    /// The sample's town centre, and a second building that names it as its
+    /// head unit, as the Town Centre a villager builds (621) names the one a
+    /// game starts with.
+    fn town_centre_family() -> crate::dat::Dat {
+        let mut dat = sample::dat();
+        let mut head_of_family = sample::unit(80, 621, 5509, "RTWC1X");
+        head_of_family.building = Some(Default::default());
+        for civ in &mut dat.civs {
+            if let Some(Some(tc)) = civ.units.get_mut(sample::TOWN_CENTER) {
+                tc.building.get_or_insert_default().head_unit_id = 621;
+            }
+            if civ.units.len() <= 621 {
+                civ.units.resize(622, None);
+            }
+            civ.units[621] = Some(head_of_family.clone());
+        }
+        dat.tech_tree
+            .buildings
+            .push(crate::dat::techs::BuildingNode {
+                id: 621,
+                ..Default::default()
+            });
+        dat
+    }
+
+    #[test]
+    fn buildings_with_one_head_unit_train_the_same_units() {
+        let strings = sample::strings();
+        let units = convert_units(
+            &town_centre_family(),
+            &mut Names::new(&strings),
+            &mut Report::default(),
+        );
+        assert_eq!(units.families.get(&sample::TOWN_CENTER), Some(&621));
+        let trains = |name: &str| get(&units.types, name).trains.clone();
+        let built = units.names[&621].clone();
+        assert!(trains("town_center").contains(&"villager".to_string()));
+        assert_eq!(
+            trains(&built),
+            trains("town_center"),
+            "the building a villager builds trains what the starting one does"
+        );
+    }
+
+    #[test]
+    fn a_family_is_its_head_and_everything_naming_it() {
+        let families = std::collections::BTreeMap::from([(109, 621), (71, 621), (63, 487)]);
+        assert_eq!(super::family_of(&families, 109), vec![71, 109, 621]);
+        assert_eq!(super::family_of(&families, 621), vec![71, 109, 621]);
+        assert_eq!(super::family_of(&families, 63), vec![63, 487]);
+        assert_eq!(super::family_of(&families, 12), vec![12], "alone");
     }
 
     #[test]
