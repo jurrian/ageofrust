@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-19
+
+### Fixed
+
+- **Helping to build:** right-click a building under construction with villagers and they join in building it.
+- **After building:** the villagers who finish a farm start farming it, and those who finish a Mill, Lumber Camp or Mining Camp start gathering nearby, as in The Age of Kings.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 26, so this version cannot play against older ones.
+
 ## [0.24.0] - 2026-12-19
 
 ### Added

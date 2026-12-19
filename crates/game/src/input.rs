@@ -488,10 +488,11 @@ fn pick_damaged_building(sim: &Sim, player: PlayerId, at: Phys2) -> Option<UnitI
     let tile = at.tile();
     sim.units()
         .iter()
-        .filter(|u| u.owner == Some(player) && u.is_complete())
+        .filter(|u| u.owner == Some(player))
         .find(|u| {
             let t = sim.type_of(u);
-            u.hp < t.hp
+            // A foundation is helped to be built; a finished building is repaired.
+            (!u.is_complete() || u.hp < t.hp)
                 && t.footprint
                     .is_some_and(|size| footprint_tiles(u.pos.tile(), size).any(|f| f == tile))
         })

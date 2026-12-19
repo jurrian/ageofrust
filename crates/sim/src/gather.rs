@@ -212,7 +212,7 @@ impl Sim {
     }
 
     /// Sends unit `i` to the nearest reachable site of `kind` within range; idles it if there is none.
-    fn retarget(&mut self, i: usize, kind: ResourceKind) {
+    pub(crate) fn retarget(&mut self, i: usize, kind: ResourceKind) {
         let from = self.units[i].pos;
         let owner = self.units[i].owner;
         let range = Fixed::from_int(RETARGET_RANGE * RETARGET_RANGE);
