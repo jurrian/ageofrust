@@ -119,3 +119,20 @@ Before 1.0.0 (the user's permission is given once the gaps are closed):
 5. **The attack-against-armour routine and the two state multipliers,** read to the end.
 
 Items 4 and 5 are large. Whether 1.0.0 waits for all of item 4 or only for the part a first match needs is the user's call.
+
+## What 1.0.0 still differs in (0.25.6)
+
+Everything below is known, listed, and carries a stand-in or is left out. None of it is a guess hidden in the game.
+
+**Left out, not in the standard game or not played by the user's rules**
+- The king and Regicide (a game type), the guard command (task 13), looting (122), kidnapping (135), and the unnamed task kinds 109, 10 and 11, which are idle, flying and bookkeeping tasks the executable uses without a rule of their own.
+- The shepherd's rate (a few effects), and repair of ships and siege.
+- Elevation (our maps are flat) and the garrison multipliers of shooting buildings (`U-COMBAT-16`).
+
+**Stand-ins, each with an entry in `docs/de-unknowns.md`:** siege unpacking time (`U-SIEGE-1`), relic gold (`U-RELIC-1`), trade profit divisors and price limits (`U-TRADE-1` to `U-TRADE-4`), monk details (`U-MONK-3` to `U-MONK-5`), minimum range and smart shots (`U-COMBAT-14`, `U-COMBAT-15`), sheep search classes (`U-ECO-7`), and the player slots of `U-SLOT-1`.
+
+**Not AoK's own, by design**
+- The pathfinder is ours (`docs/roadmap.md`).
+- Random maps come from DE's scripts; AoK's own map generator is a later difference.
+- Sprites, sounds, icons and the interface are DE's; the hotkeys are DE's panels matched by unit id.
+- A save of the other ruleset must be loaded with `--ruleset`.
