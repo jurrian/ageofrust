@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-19
+
+### Added
+
+- **Zoom keys:** Ctrl and the plus key zoom in, Ctrl and the minus key zoom out, Ctrl+Backspace resets the zoom, as in DE.
+
 ## [0.15.0] - 2026-12-19
 
 ### Added

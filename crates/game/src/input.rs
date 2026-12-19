@@ -23,6 +23,7 @@ pub fn camera(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>,
     mut wheel: MessageReader<MouseWheel>,
+    content: Res<crate::content::Content>,
     camera: Single<(&mut Transform, &mut Projection), With<Camera2d>>,
 ) {
     let (mut transform, mut projection) = camera.into_inner();
@@ -50,6 +51,34 @@ pub fn camera(
             MouseScrollUnit::Pixel => event.y / 40.0,
         };
         ortho.scale = (ortho.scale * 0.9f32.powf(lines)).clamp(0.25, 4.0);
+    }
+
+    // DE's zoom keys: ZOOM_IN2, ZOOM_OUT2 and RESET_ZOOM.
+    if let Some(table) = content.hotkeys.as_deref() {
+        let held = Modifiers {
+            shift: keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight),
+            ctrl: keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight),
+            alt: keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight),
+        };
+        let pressed = |action: &str| {
+            table.shared(action).is_some_and(|h| {
+                let wanted = Modifiers {
+                    shift: h.shift,
+                    ctrl: h.ctrl,
+                    alt: h.alt,
+                };
+                key_code(&h.key).is_some_and(|(code, _)| keys.just_pressed(code)) && wanted == held
+            })
+        };
+        if pressed("ZOOM_IN2") {
+            ortho.scale = (ortho.scale * 0.9).clamp(0.25, 4.0);
+        }
+        if pressed("ZOOM_OUT2") {
+            ortho.scale = (ortho.scale / 0.9).clamp(0.25, 4.0);
+        }
+        if pressed("RESET_ZOOM") {
+            ortho.scale = 1.0;
+        }
     }
 }
 
@@ -697,6 +726,9 @@ pub fn key_code(name: &str) -> Option<(KeyCode, Modifiers)> {
         "VK_HOME" | "HOME" => KeyCode::Home,
         "VK_PERIOD" | "VK_OEM_PERIOD" | "." => KeyCode::Period,
         "VK_OEM_COMMA" | "," => KeyCode::Comma,
+        "VK_OEM_PLUS" => KeyCode::Equal,
+        "VK_OEM_MINUS" => KeyCode::Minus,
+        "VK_BACK" => KeyCode::Backspace,
         _ => return None,
     };
     Some((code, modifiers))
@@ -1007,6 +1039,9 @@ mod tests {
         );
         assert_eq!(key_code("5"), Some((KeyCode::Digit5, plain)));
         assert_eq!(key_code("F5"), Some((KeyCode::F5, plain)));
+        assert_eq!(key_code("VK_OEM_PLUS"), Some((KeyCode::Equal, plain)));
+        assert_eq!(key_code("VK_OEM_MINUS"), Some((KeyCode::Minus, plain)));
+        assert_eq!(key_code("VK_BACK"), Some((KeyCode::Backspace, plain)));
         assert_eq!(key_code("VK_SPACE"), Some((KeyCode::Space, plain)));
         assert_eq!(key_code("VK_DELETE"), Some((KeyCode::Delete, plain)));
         assert_eq!(
