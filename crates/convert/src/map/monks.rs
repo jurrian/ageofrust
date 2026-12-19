@@ -42,7 +42,8 @@ const RESISTANT_UNITS: [usize; 2] = [448, 546];
 const RESISTANT_CLASSES: [i16; 5] = [2, 20, 21, 22, 53];
 
 /// The player slots that conversion and healing read.
-pub const SLOTS: [u16; 14] = [
+pub const SLOTS: [u16; 15] = [
+    32,
     slot::CONVERT_PRIEST,
     slot::CONVERT_BUILDING,
     slot::FAITH_RECHARGE,

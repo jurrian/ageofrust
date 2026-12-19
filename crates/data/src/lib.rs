@@ -194,6 +194,14 @@ pub struct UnitType {
     /// a target that is harder to convert has the roll multiplied by it.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub conversion_resistance: Fixed,
+    /// How fast the unit works: a building trains and researches this many
+    /// times as fast, a builder constructs and repairs this many times as fast.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub work_rate: Fixed,
+}
+
+fn is_one(v: &Fixed) -> bool {
+    *v == Fixed::ONE
 }
 
 fn is_zero(v: &Fixed) -> bool {
@@ -1181,6 +1189,9 @@ impl GameData {
                 (u.convert_target as u8).hash_state(&mut h);
                 u.conversion_resistance.hash_state(&mut h);
             }
+            if u.work_rate != Fixed::ONE {
+                (0x30E0u16, u.work_rate).hash_state(&mut h);
+            }
             if u.leaves_id.is_some() || u.lifetime.is_some() {
                 (u.leaves_id.map(|t| t.0), u.lifetime).hash_state(&mut h);
             }
@@ -1276,6 +1287,9 @@ fn hash_effects(effects: &[Effect], h: &mut Hasher) {
             Attribute::Cost(Some(k)) => (12, k.index() as u8),
             Attribute::MinRange => (13, 0),
             Attribute::SmartProjectile => (14, 0),
+            Attribute::SupplyAmount => (15, 0),
+            Attribute::WorkRate => (16, 0),
+            Attribute::AllGatherRates => (17, 0),
         };
         (attribute, kind).hash_state(h);
         e.class_id.map(|c| c.0).hash_state(h);
@@ -1340,7 +1354,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 18;
+pub const DATA_FORMAT: u32 = 19;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

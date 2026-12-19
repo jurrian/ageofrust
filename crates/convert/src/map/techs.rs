@@ -345,7 +345,7 @@ pub fn effects(dat: &Dat, bundle: i16, units: &Units, report: &mut Report) -> Ve
         .effects
         .iter()
         .filter(|e| !crate::map::monks::is_known_slot_effect(dat, e.type_id, e.attr_a))
-        .filter_map(|e| effect(e, units, report))
+        .filter_map(|e| effect_in(dat, e, units, report))
         .collect()
 }
 
@@ -359,9 +359,118 @@ fn class_and_amount(value: f32) -> (u32, i32) {
     (magnitude / 256, if v < 0 { -amount } else { amount })
 }
 
+/// A work rate effect on a unit that is no villager: a building's production
+/// speed, a ship's gathering.
+fn other_work_rate(e: &DatEffect, op: Op, units: &Units, report: &mut Report) -> Option<Effect> {
+    let targets: Vec<&String> = match usize::try_from(e.attr_a) {
+        // A building's other variants stand for the head of their family.
+        Ok(unit) => units
+            .names
+            .get(&unit)
+            .or_else(|| units.families.get(&unit).and_then(|h| units.names.get(h)))
+            .into_iter()
+            .collect(),
+        Err(_) => units
+            .classes
+            .iter()
+            .filter(|(_, c)| **c == e.attr_b)
+            .map(|(id, _)| &units.names[id])
+            .collect(),
+    };
+    let gathers = |n: &&String| {
+        units
+            .types
+            .iter()
+            .find(|t| &t.name == *n)
+            .is_some_and(|t| t.gatherer.is_some())
+    };
+    let (gatherers, others): (Vec<&String>, Vec<&String>) = targets.into_iter().partition(gathers);
+    // One effect per attribute; ships that gather come first.
+    let (names, attribute) = if others.is_empty() {
+        (gatherers, Attribute::AllGatherRates)
+    } else {
+        (others, Attribute::WorkRate)
+    };
+    if names.is_empty() {
+        report.note("work rate effects on other units left out");
+        return None;
+    }
+    Some(Effect {
+        units: names.into_iter().cloned().collect(),
+        attribute,
+        op,
+        value: fixed(e.attr_d),
+        class: None,
+        class_id: Default::default(),
+        unit_ids: Vec::new(),
+    })
+}
+
+/// `effect`, with the work rate of a villager's builder and repairer variants
+/// (found by their internal names) turned into the villager's own.
+pub(crate) fn effect_in(
+    dat: &Dat,
+    e: &DatEffect,
+    units: &Units,
+    report: &mut Report,
+) -> Option<Effect> {
+    let builder = e.attr_c == 13
+        && matches!(e.type_id, SET | ADD | MULTIPLY)
+        && usize::try_from(e.attr_a)
+            .ok()
+            .and_then(|id| crate::map::units::source(dat, id))
+            .is_some_and(|u| {
+                ["VMBLD", "VFBLD", "VMREP", "VFREP"].contains(&u.object.tail.name.as_str())
+            });
+    if builder && let Some(villager) = units.names.get(&VILLAGER) {
+        return Some(Effect {
+            units: vec![villager.clone()],
+            attribute: Attribute::WorkRate,
+            op: match e.type_id {
+                SET => Op::Set,
+                ADD => Op::Add,
+                _ => Op::Multiply,
+            },
+            value: fixed(e.attr_d),
+            class: None,
+            class_id: Default::default(),
+            unit_ids: Vec::new(),
+        });
+    }
+    // The female villager's and the building variants' copies of an effect
+    // repeat what the male villager and the main building already get.
+    if e.attr_c == 13
+        && matches!(e.type_id, SET | ADD | MULTIPLY)
+        && let Ok(id) = usize::try_from(e.attr_a)
+        && !units.names.contains_key(&id)
+        && let Some(u) = crate::map::units::source(dat, id)
+    {
+        let name = u.object.tail.name.as_str();
+        let female = name.starts_with("VF") && !["VFFAR", "VFHUN", "VFSHE"].contains(&name);
+        let variant = u.object.head.unit_class == 3;
+        if female || variant {
+            return None;
+        }
+    }
+    effect(e, units, report)
+}
+
 pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Option<Effect> {
     if e.type_id == UPGRADE {
         return None;
+    }
+    if e.type_id == 1 && e.attr_a == 36 {
+        // The farm food slot: what a new farm holds.
+        let farms: Vec<String> = units.names.get(&50).cloned().into_iter().collect();
+        return (!farms.is_empty()).then(|| Effect {
+            units: farms,
+            attribute: Attribute::SupplyAmount,
+            op: if e.attr_b == 1 { Op::Add } else { Op::Set },
+            value: fixed(e.attr_d),
+            class: None,
+            class_id: Default::default(),
+            unit_ids: Vec::new(),
+        });
     }
     let op = match e.type_id {
         SET => Op::Set,
@@ -370,6 +479,9 @@ pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Optio
         // Technology prices are the civilisation's (`monks::tech_costs`); the
         // ones with no amount take a technology away, which the tech tree does.
         101 | 103 => return None,
+        // Enabling and disabling units follows the tech tree (`unit_requirements`,
+        // the civilisations' disabled lists), checked by `aok_parity`.
+        2 => return None,
         other => {
             report.note(format!("effect type {other} left out"));
             return None;
@@ -392,10 +504,7 @@ pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Optio
                 class_id: Default::default(),
                 unit_ids: Vec::new(),
             }),
-            _ => {
-                report.note("work rate effects on other units left out");
-                None
-            }
+            _ => other_work_rate(e, op, units, report),
         };
     }
     let mut effect_class = None;
@@ -455,6 +564,9 @@ pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Optio
             };
             (attribute, value)
         }
+        // Search radius: the simulation looks as far as a unit sees or shoots.
+        // Icon angle: only drawn.
+        23 | 17 => return None,
         other => {
             report.note(format!("effects on attribute {other} left out"));
             return None;

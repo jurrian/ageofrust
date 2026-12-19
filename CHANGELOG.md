@@ -7,6 +7,19 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.22.4] - 2026-12-19
+
+### Fixed
+
+- **Farm technologies work:** Horse Collar, Heavy Plow and Crop Rotation add food to the farms you build afterwards.
+- **Production and building bonuses work:** Conscription makes the Barracks, Archery Range and Stable train faster, the Chinese Town Centre and dock bonuses speed those buildings up, and the Masonry-type builder bonuses speed up construction and repair. Fishing ship bonuses count.
+- **Population bonus:** the civilisation bonus that adds room for population counts.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 23, so this version cannot play against older ones.
+- **Converted data:** the data format is 19, so the data is converted again on the first start.
+
 ## [0.22.3] - 2026-12-19
 
 ### Added

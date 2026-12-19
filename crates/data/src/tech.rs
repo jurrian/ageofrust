@@ -99,6 +99,12 @@ pub enum Attribute {
     Attack,
     /// Attack range.
     Range,
+    /// How fast a building produces and a builder works (see `UnitType::work_rate`).
+    WorkRate,
+    /// Every gather rate of the unit, such as a fishing ship's.
+    AllGatherRates,
+    /// What a new supplier holds (farm food: Horse Collar, Heavy Plow).
+    SupplyAmount,
     /// Minimum attack range (Murder Holes lowers it).
     MinRange,
     /// Whether shots are aimed ahead of moving targets; 1 turns it on (Ballistics).
@@ -177,6 +183,19 @@ impl Effect {
             Attribute::Range => {
                 if let Some(a) = &mut t.attack {
                     a.range = op.on(a.range, v);
+                }
+            }
+            Attribute::WorkRate => t.work_rate = op.on(t.work_rate, v),
+            Attribute::AllGatherRates => {
+                if let Some(g) = &mut t.gatherer {
+                    for r in &mut g.rates {
+                        r.rate = op.on(r.rate, v);
+                    }
+                }
+            }
+            Attribute::SupplyAmount => {
+                if let Some(s) = &mut t.supply {
+                    s.amount = op.on_i32(i32::try_from(s.amount).unwrap_or(0), v).max(0) as u32;
                 }
             }
             Attribute::MinRange => {

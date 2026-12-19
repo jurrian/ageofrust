@@ -8,7 +8,7 @@ use oar_data::{Civ, Effect};
 
 use crate::dat::Dat;
 use crate::map::Report;
-use crate::map::techs::{Techs, effect};
+use crate::map::techs::{Techs, effect_in};
 use crate::map::units::{Units, fixed};
 use crate::strings::snake_case;
 
@@ -90,7 +90,7 @@ pub fn convert_civs(dat: &Dat, units: &Units, techs: &Techs, report: &mut Report
                         .and_then(|a| units.names.get(&a)),
                     _ => {
                         if !crate::map::monks::is_known_slot_effect(dat, e.type_id, e.attr_a) {
-                            bonuses.extend(effect(e, units, report));
+                            bonuses.extend(effect_in(dat, e, units, report));
                         }
                         continue;
                     }
@@ -188,7 +188,7 @@ fn mapped(dat: &Dat, bundle: i16, units: &Units, report: &mut Report) -> Vec<Eff
         .effects
         .iter()
         .filter(|e| !crate::map::monks::is_known_slot_effect(dat, e.type_id, e.attr_a))
-        .filter_map(|e| effect(e, units, report))
+        .filter_map(|e| effect_in(dat, e, units, report))
         .collect()
 }
 

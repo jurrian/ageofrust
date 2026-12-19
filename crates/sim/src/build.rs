@@ -118,7 +118,8 @@ impl Sim {
             return;
         };
         let ticks = Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
-        let done = done + Fixed::from_int(1) / ticks;
+        let rate = self.type_of(&self.units[i]).work_rate;
+        let done = done + rate / ticks;
         let needed = self
             .type_of(&self.units[j])
             .create_time

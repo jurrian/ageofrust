@@ -39,7 +39,9 @@ impl Sim {
                 .map(|g| u32::from(self.type_of(g).pop_cost))
                 .sum::<u32>();
         }
-        (used, space.min(MAX_POPULATION))
+        // Technologies and bonuses can add room (slot 32).
+        let extra = u32::try_from(self.slot(player, 32).raw() >> 16).unwrap_or(0);
+        (used, (space + extra).min(MAX_POPULATION))
     }
 
     /// Applies a train command: pays and queues the unit type.
@@ -98,7 +100,8 @@ impl Sim {
         let pop_cost = t.pop_cost;
         if self.units[i].progress < needed {
             let ticks = Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
-            self.units[i].progress += Fixed::from_int(1) / ticks;
+            let rate = self.type_of(&self.units[i]).work_rate;
+            self.units[i].progress += rate / ticks;
         }
         if self.units[i].progress < needed {
             return;

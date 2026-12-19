@@ -215,6 +215,14 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** DE's side of the building, its order, and the gather point.
 - **Find it:** measure in DE.
 
+## Player slots (effect type 1)
+
+### U-SLOT-1 The slots that technologies and bonuses change
+- **Done (0.22.4):** slot 36 (farm food, Horse Collar, Heavy Plow, Crop Rotation: what a *new* farm holds) and slot 32 (population room, Chinese bonus). Monk slots are in `U-MONK-*`.
+- **Not done**, each with the AoK technology that sets it (the number's meaning is the one in DE's `Constants.xs`, a lead): 6 current age; 46 Banking and Coinage (trade or tribute fee); 47, 59, 60, 79, 91, 92 (set at start, no technology names them); 50 Cartography (shared vision); 66 Dark Age; 78 Guilds and a market bonus (trade fee); 84 a civilisation's extra starting villagers; 85 a civilisation's cheaper technologies (the percentage is elsewhere); 87 Convert Ships; 97 a civilisation's line of sight; 183 Spy Technology.
+- **Unknown:** whether Horse Collar and the others also change farms already standing; what each of the not-done slots does in code.
+- **Find it:** the executable's tech-effect switch for type 1, and the code that reads each slot.
+
 ## Monks
 
 ### U-MONK-1 Conversion

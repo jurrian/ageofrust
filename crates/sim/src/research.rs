@@ -100,7 +100,8 @@ impl Sim {
     /// One tick of researching `tech` at the front of building `i`'s queue.
     pub(crate) fn research(&mut self, i: usize, tech: TechId) {
         let ticks = Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
-        self.units[i].progress += Fixed::from_int(1) / ticks;
+        let rate = self.type_of(&self.units[i]).work_rate;
+        self.units[i].progress += rate / ticks;
         if self.units[i].progress < self.data.tech(tech).research_time {
             return;
         }
