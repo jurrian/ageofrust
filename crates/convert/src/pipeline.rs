@@ -49,8 +49,22 @@ pub fn convert(
     let palette = std::fs::read_to_string(&palette_path)
         .map_err(|e| format!("cannot read {}: {e}", palette_path.display()))?;
     let strings = crate::strings::Strings::parse(&text);
-    let (data, mut report) =
-        crate::map::convert(&dat, &strings, &crate::map::parse_palette(&palette));
+    // DE's pairs of units trained in two buildings; without the file every
+    // listed building trains the unit.
+    let shared_path = game_path.join(crate::shared::PATH);
+    let shared = match std::fs::read_to_string(&shared_path) {
+        Ok(json) => crate::shared::SharedBuildings::parse(&json)?,
+        Err(_) => crate::shared::SharedBuildings::default(),
+    };
+    let (data, mut report) = crate::map::convert_with(
+        &dat,
+        &strings,
+        &crate::map::parse_palette(&palette),
+        &shared,
+    );
+    if shared.0.is_empty() {
+        report.note("sharedbuildings.json missing: paired units train in both buildings");
+    }
     std::fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
     if data_too {
         // The format file is written last: one that is there means the

@@ -15,6 +15,7 @@ use crate::sim::Sim;
 use crate::unit::{Task, UnitId};
 
 /// How far, in tiles, a hit animal runs (a stand-in: see [`Sim::react`]).
+/// Stand-in, see U-ECO-6 in `docs/de-unknowns.md`.
 const FLEE_TILES: i32 = 8;
 
 /// Whole ticks in `seconds`, rounded up.
@@ -42,6 +43,7 @@ pub fn damage(data: &GameData, attack: &Attack, target: &UnitType) -> u32 {
             part * (Fixed::ONE - target.bonus_damage_resistance)
         };
     }
+    // Stand-in rounding, see U-COMBAT-1 in `docs/de-unknowns.md`.
     // Temporary until hp is fixed point (milestone 4c): round to nearest,
     // halves up, then at least 1.
     let rounded = (sum.raw() + (1 << (Fixed::FRAC_BITS - 1))) >> Fixed::FRAC_BITS;
@@ -50,6 +52,7 @@ pub fn damage(data: &GameData, attack: &Attack, target: &UnitType) -> u32 {
 
 /// Slack added to every range, in tiles, so attackers standing on a tile next
 /// to their target (diagonally too) are in reach.
+/// Stand-in, see U-COMBAT-5 in `docs/de-unknowns.md`.
 fn contact() -> Fixed {
     Fixed::from_ratio(3, 4)
 }
@@ -142,6 +145,7 @@ impl Sim {
 
     /// Points idle military unit `i` at the nearest enemy in its line of sight
     /// (ties to the lower ID). Villagers and other gatherers do not seek fights.
+    /// Stand-in, see U-COMBAT-7 in `docs/de-unknowns.md`.
     pub(crate) fn seek_enemy(&mut self, i: usize) {
         let a = &self.units[i];
         let t = self.type_of(a);

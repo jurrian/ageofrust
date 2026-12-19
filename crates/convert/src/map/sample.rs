@@ -8,7 +8,7 @@ use crate::dat::techs::{
 };
 use crate::dat::units::{
     ActionHead, ActionPart, Civ, CombatPart, CombatTail, CreatableHead, CreatablePart, HitType,
-    ObjectHead, ObjectTail, ResourceCost, ResourceStorage, Unit, UnitObject,
+    ObjectHead, ObjectTail, ResourceCost, ResourceStorage, TrainLocation, Unit, UnitObject,
 };
 use crate::dat::world::{Effect, EffectBundle};
 use crate::dat::world::{Terrain, TerrainBlock};
@@ -366,8 +366,7 @@ fn acting(mut unit: Unit, work_rate: f32, drop_sites: &[usize]) -> Unit {
 /// Makes a unit trainable at `location` in `time` seconds for `cost`.
 fn creatable(location: usize, time: i16, cost: &[(i16, i16)]) -> CreatablePart {
     let mut head = CreatableHead {
-        train_location_id: location as i16,
-        creation_time: time,
+        train_location_count: 1,
         ..Default::default()
     };
     for (slot, &(kind, amount)) in cost.iter().enumerate() {
@@ -379,6 +378,11 @@ fn creatable(location: usize, time: i16, cost: &[(i16, i16)]) -> CreatablePart {
     }
     CreatablePart {
         head,
+        train_locations: vec![TrainLocation {
+            train_time: time,
+            building_id: location as i16,
+            ..Default::default()
+        }],
         ..Default::default()
     }
 }

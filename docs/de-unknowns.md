@@ -1,0 +1,258 @@
+# What we don't know about DE yet
+
+This is the list of DE rules the game does not know yet. A rule that is guessed gives wrong results. So every rule that is not settled from DE's files, DE's executable or a measurement in DE is listed here, together with what the game does in its place.
+
+## How this list works
+
+- **One entry per rule.** Each entry has an id (`U-…`), and says:
+  - **Ours:** what the game does now, with the code that does it. A stand-in is a guess, even when it looks reasonable.
+  - **Known:** what DE's files say for sure, with the source.
+  - **Leads:** what wikis, openage, older games or memory say. A lead points to where to look; it is never the answer.
+  - **Find it:** where the answer may be: a `.dat` field, an XS or JSON file, a place to start in the executable (Ghidra), or a measurement in DE.
+- **Code that holds a stand-in names its entry,** for example `// Stand-in, see U-ECO-1 in docs/de-unknowns.md`, so that the guesses can be found with `grep -rn 'U-[A-Z]*-[0-9]'`.
+- **New mechanics start here.** Before building a mechanic, list here what DE's data leaves open. If the mechanic cannot wait, build it with a stand-in that is listed here, never with an unlisted guess.
+- **An entry leaves the list only with a source:** a file and field, a decompiled function (its address in `AoE2DE_s.exe`), or a measurement in DE (the setup and the result). Write the answer where the rule is used (in the code, `docs/de-hidden-sources.md` or a design doc), then delete the entry.
+- **Returning to Ghidra:** pick an entry whose *Find it* names the executable. How to work in Ghidra is in [Working in the executable](#working-in-the-executable) at the end.
+
+---
+
+## Time and speed
+
+### U-TIME-1 Game speed
+- **Ours:** one game second is one real second (`TICKS_PER_SECOND` 20); every rate in the data is applied per real second.
+- **Leads:** DE's Normal speed runs at 1.7 times real time (from memory). The scout feels slow (TODO).
+- **Find it:** measure in DE: time a scout across a known number of tiles, and time a villager trained at the town centre (the `.dat` gives 25 s). Executable: a 1.7 or 1.5 float near the game-speed setting.
+- **Affects:** every rate: movement, training, building, gathering, research, decay, reload.
+
+### U-TIME-2 Unit of the decay and lifetime rates
+- **Ours:** a stump disappears after 180 s and a carcass after its own time (a deer's is 300 s); the `.dat` value is read as seconds.
+- **Find it:** measure in DE after U-TIME-1 is settled.
+
+## Movement
+
+### U-MOVE-1 Units colliding and pushing
+- **Ours:** only building footprints block the way; units walk through each other and stand on top of each other (`Sim::grid`, `crates/sim/src/sim.rs`).
+- **Known:** DE units keep apart and push each other; the rules are not in the data.
+- **Find it:** the executable (the movement code), or measure in DE.
+
+### U-MOVE-2 Group movement and formations
+- **Ours:** each unit walks at its own speed, on its own path.
+- **Leads:** in DE a group in formation walks at the speed of its slowest unit. Slot 66, Allow Formations, is written by the game's code.
+- **Find it:** measure in DE.
+
+### U-MOVE-3 Turning
+- **Ours:** units turn at once.
+- **Known:** the `.dat` has turn speed and yaw fields; the converter parses them and drops them (`docs/de-hidden-sources.md`).
+- **Find it:** the executable, to see how the fields are used.
+
+## Combat
+
+### U-COMBAT-1 Damage rounding and the minimum of 1
+- **Ours:** the parts are summed in fixed point, rounded to the nearest whole number (halves up), and at least 1 (`damage`, `crates/sim/src/combat.rs`). Hit points are whole numbers.
+- **Unknown:** whether DE's hit points and damage keep fractions; whether the minimum of 1 applies before or after bonus damage resistance (`#[ignore]` test in `combat.rs`).
+- **Find it:** measure in DE (`docs/de-measurements-armour-classes.md`, A); the damage function in the executable.
+
+### U-COMBAT-2 Effect on an attack class the unit lacks
+- **Ours:** the effect is ignored (`Effect::apply`, `crates/data/src/tech.rs`; `#[ignore]` test).
+- **Find it:** measurement 7 in `docs/de-measurements-armour-classes.md`.
+
+### U-COMBAT-3 Repeated attack class
+- **Ours:** the largest entry is kept (`hits()`, `crates/convert/src/map/units.rs`; `#[ignore]` test).
+- **Find it:** measurement 8 in `docs/de-measurements-armour-classes.md`.
+
+### U-COMBAT-4 Bonus damage resistance
+- **Ours:** attribute 24, applied only to the classes other than melee and pierce (`damage`; `#[ignore]` test in `crates/convert/src/map/techs.rs`).
+- **Find it:** measurement 9 in `docs/de-measurements-armour-classes.md`.
+
+### U-COMBAT-5 Reach of melee attacks
+- **Ours:** 0.75 tiles of slack is added to every range, so a unit on a next tile, diagonals included, is in reach (`contact()`, `combat.rs`).
+- **Unknown:** how DE measures a range of 0 or 1, from unit edge to unit edge or otherwise.
+- **Find it:** the executable, or measure in DE.
+
+### U-COMBAT-6 When the damage lands, and the swing
+- **Ours:** the damage lands at the start of the attack. The attacker then stands still for the rest of its attack animation before it chases (the swing). A new order takes effect at once.
+- **Known:** the `.dat` has `frame_delay` (the frame where the hit lands) and `interrupt_frame`, both parsed.
+- **Find it:** measure in DE (the TODO "Attack swing" item says how).
+
+### U-COMBAT-7 Choosing targets
+- **Ours:** an idle military unit attacks the nearest enemy in its line of sight, with ties going to the lower id. Villagers never seek fights (`seek_enemy`, `combat.rs`). There are no stances.
+- **Known:** the `.dat` has `attack_priority`, a search radius and an attack reaction field, parsed and dropped. DE has stances (aggressive, defensive, stand ground, no attack).
+- **Find it:** the executable, to see how the fields are used, and the default stance; measure in DE.
+
+### U-COMBAT-8 Splash, rear and flank attacks, charge attacks
+- **Ours:** none of these.
+- **Known:** blast damage, range and levels, rear and flank modifiers, and charge fields are in the `.dat` (parsed, dropped).
+- **Unknown:** how DE applies them (the falloff of blast levels, the angles that count as rear and flank, charge timing).
+- **Find it:** the executable; task type 133 ChargeAttack.
+
+### U-COMBAT-9 Hit points gained from research
+- **Ours:** units already in play gain the added hit points, so a hurt unit stays hurt by the same amount (`complete_research`, `crates/sim/src/research.rs`).
+- **Unknown:** whether DE adds the amount, scales by the ratio, or does something else. The same question applies to multiplied hit points.
+- **Find it:** measure in DE (a hurt villager when Loom completes).
+
+### U-COMBAT-10 Defeat
+- **Ours:** a player with no units left, buildings counted as units, is defeated (`combat.rs`).
+- **Unknown:** what DE's Conquest counts: whether walls, gates, houses, farms, relics, livestock or units inside a transport count.
+- **Find it:** measure in DE; the scenario victory conditions in the executable.
+
+### U-COMBAT-11 Projectiles and accuracy
+- **Ours:** hits are instant, and the arrow is drawn for show only. The `projectiles` branch is building projectiles; its open questions get entries here when it merges.
+
+## Economy
+
+### U-ECO-1 Builders working together
+- **Ours:** each builder adds one second of construction per second, so n builders are n times as fast (`construct`, `crates/sim/src/build.rs`).
+- **Known:** the builder's Build task (101) has work value 1.0, so one builder adds one second per second, as ours does (the fishing ship's Build task, for fish traps, has 3.57). Slot 195, Construction Rate Modifier, is zero in the `.dat`, so the game's code sets it. How several builders add up is not in the data.
+- **Leads:** DE: n builders work as n to the power 0.7 (memory). AoK: the build time is the base time times 3 / (n + 2) (wikis). The executable has no literal 0.7 or power table.
+- **Find it:** executable: the code that reads slot 195 or the Build task's work value. Measure in DE: a house with 1, 2 and 4 builders.
+
+### U-ECO-2 What builders do when the building is complete
+- **Ours:** they go idle.
+- **Leads:** in DE, the builders of a farm start farming it, and the builders of a lumber camp, mining camp or mill start gathering nearby.
+- **Find it:** measure in DE; the task's `AutoSearch` and `BuildingPick` attributes (Constants.xs) suggest the rule is in the data plus the code.
+
+### U-ECO-3 Fractions of a load
+- **Ours:** a gatherer carries a fractional amount. Whole units leave the site as the carried amount passes them, and only the whole part is deposited, so the fraction is lost (`gather_from` and `deposit`, `crates/sim/src/gather.rs`).
+- **Known:** slot 64, Gather Accumulation, is written by the game's code.
+- **Find it:** the executable; measure in DE.
+
+### U-ECO-4 Finding the next site and the drop-off
+- **Ours:** when a site runs out, the gatherer looks for the nearest site of the same kind within 10 tiles (`RETARGET_RANGE`). It delivers to the nearest own drop-off that is reachable, by straight-line distance.
+- **Known:** every gather task in the `.dat` has search mode 1 and search time 3.0, and a work range of 0 (0.1 for hunting); the converter drops them. What they mean is not known (lead: seconds between searches for a new site).
+- **Find it:** the executable, where the task's search fields are read; measure in DE.
+
+### U-ECO-5 Farms
+- **Known:** Farm Food Amount 175 (slot 36). Farms take only villagers 214 and 259 (`dropsites.json`).
+- **Unknown:** how many farmers a farm takes (lead: one); what a reseed costs, when it is paid, and what the farmer does meanwhile; the reseed queue at the mill. Whether the game's farms hold 175 is not checked yet.
+- **Find it:** measure in DE.
+
+### U-ECO-6 Hunting
+- **Ours:** prey runs 8 tiles straight away from the hunter at its walking speed (`FLEE_TILES`, `react` and `flee` in `combat.rs`). A boar never gives up. A deer that is not hit never runs.
+- **Known:** the deer's and boar's Graze task (6) has work values 20 and 10; their meaning is not known (lead: how far and how long an animal wanders).
+- **Unknown:** the direction, distance, time and speed of fleeing; whether a boar or elk gives up the chase; the exact hits that kill a deer; whether a hunter shoots sheep or strikes them.
+- **Find it:** measure in DE. Task types 110 Hunt and 6 Graze in the executable.
+
+### U-ECO-7 Livestock
+- **Known:** the drop-offs for livestock (`dropsites.json`).
+- **Unknown:** the radius at which gaia livestock joins a player, and the rule when two players are near (slot 97, Dominant Sheep Control, is written by the game's code).
+- **Find it:** measure in DE; the executable via slot 97.
+
+### U-ECO-8 Market
+- **Known:** Trade Vig Rate 0.3 (slot 78) and Wood Trade Ratio 0.5, or 0.25 for six civilisations (slot 503).
+- **Unknown:** the starting prices, how much a trade moves the price, whether prices drift back, and whether the fee is taken from what is paid or from what is received.
+- **Find it:** measure in DE (buy and sell 100 and read the prices); the executable.
+
+### U-ECO-9 Tribute
+- **Known:** Tribute Inefficiency 0.3 (slot 46); a market is needed (help text).
+- **Unknown:** whether the 0.3 is taken from what is sent or added on top.
+- **Find it:** measure in DE.
+
+### U-ECO-10 Relics
+- **Known:** Relic Gold Production Rate 30 (slot 191).
+- **Unknown:** the unit (per minute?), and how more relics add up.
+- **Find it:** measure in DE.
+
+### U-ECO-11 Repair
+- **Known:** Unit and Building Repair Cost 0.5 (slots 270, 271).
+- **Unknown:** the repair rate, how the cost is paid over time, and the effect of several repairers.
+- **Known:** the repairer's Repair task (106) has work value 1.0, as the Build task has.
+- **Find it:** the executable; measure in DE.
+
+### U-ECO-12 Trade carts and cogs
+- **Ours:** no trade.
+- **Known:** the trade cart's Trade task (111) has no work values, so the gold formula is in the code.
+- **Unknown:** the gold formula by distance (leads on wikis).
+- **Find it:** the executable, task type 111; measure in DE.
+
+### U-ECO-13 Resource slots whose meaning is unknown
+- Raiding Productivity 50 (slot 213), Building Housing Rate 20 (slot 62), Tax Gather Rate 32000 (slot 63), Salvage Decay Rate 5 (slot 65). Research Cost and Time Modifiers (slots 85, 86) are written by the game's code.
+- **Find it:** the executable: the code that reads each slot.
+
+## Production
+
+### U-PROD-1 Queue length
+- **Ours:** 15 per building (`MAX_QUEUE`, `crates/sim/src/train.rs`).
+- **Leads:** 15 in DE (memory).
+- **Find it:** measure in DE.
+
+### U-PROD-2 Population limit
+- **Ours:** 200 (`MAX_POPULATION`).
+- **Leads:** 200 by default, set in the lobby in DE.
+- **Find it:** DE's lobby settings.
+
+### U-PROD-3 Training when the population is full
+- **Ours:** the unit trains to the end and then waits until there is room.
+- **Unknown:** whether DE stops before the training starts, or at the end.
+- **Find it:** measure in DE.
+
+### U-PROD-4 Where a trained unit appears
+- **Ours:** on the first free tile in up to 3 rings around the building (`free_tile_around`).
+- **Unknown:** DE's side of the building, its order, and the gather point.
+- **Find it:** measure in DE.
+
+## Monks
+
+### U-MONK-1 Conversion
+- **Known:** Convert Building Chance 25 (slot 182); Military Convert Chance 38, or 25 for three civilisations (slot 281); range 5 and recharge 6 for three civilisations (slots 280, 282). The `.dat` has the min and max conversion time and chance mods per unit (parsed, dropped). The monk's Convert task (104) has work values 4 and 10 (lead: the shortest and longest time of a conversion, in seconds).
+- **Unknown:** the formula. Slots 176 to 181 (min and max adjusts) and 77 (resistance) are written by the game's code.
+- **Find it:** the executable, task type 104 Convert; measure in DE.
+
+### U-MONK-2 Healing
+- **Known:** the monk's Heal task (105) has work value 2.0 (its unit is not known).
+- **Unknown:** the rate and range (slots 89, 90 are written by the game's code).
+- **Find it:** the executable, task type 105; measure in DE.
+
+## Garrisons
+
+### U-GARR-1 Who goes in where
+- **Ours:** every unit type with a garrison task goes in, except siege and monks (`crates/sim/src/garrison.rs`).
+- **Known:** DE's help text: ranged soldiers and villagers garrison in town centres and castles, infantry in castles.
+- **Unknown:** cavalry and monks in towers, town centres and castles; what each bit of the garrison type means.
+- **Find it:** the executable; measure in DE.
+
+### U-GARR-2 Inside a building
+- **Unknown:** the healing rate (the `.dat` has a rate; its unit is not checked), the extra arrows per unit, the town bell, and garrison repair (garrison repair rate and firepower are in the `.dat`, parsed, dropped).
+- **Find it:** measure in DE.
+
+## Vision
+
+### U-VIS-1 Line of sight
+- **Ours:** a circle of the line-of-sight radius; for a building it is measured from its centre, plus half its size (`crates/game/src/fog.rs`).
+- **Unknown:** DE's shape, and whether buildings measure from their centre or their edge.
+- **Find it:** measure in DE.
+
+## Maps
+
+The open questions about random maps (areas, elevation, cliffs, connections and map size) are listed under "Use a real map from DE" in `docs/TODO.md`. They move here as each is worked on.
+
+### U-MAP-1 Map size
+- **Ours:** 64 × 64 (`MAP_SIZE`, `crates/game/src/start.rs`).
+- **Leads:** DE's sizes depend on the size setting and the player count.
+- **Find it:** DE's map scripts and lobby.
+
+## The data itself
+
+### U-DATA-1 Task kind 109
+- **Known:** almost every unit in the `.dat` has a task of kind 109, with search mode 1 and search time 3.0. `xs/Constants.xs` gives no name for 109.
+- **Find it:** the executable, a switch on the task kind.
+
+## Interface
+
+### U-UI-1 Order of a building's buttons
+- **Ours:** the game's own order (`crates/game/src/hud.rs`), not checked against DE's pages.
+
+### U-UI-2 Panel style per civilisation
+- **Ours:** the numbers of the architecture sets mapped to folders are leads (m1k design).
+
+### U-UI-3 A building's attack graphic
+- **Ours:** the standing graphic only (`crates/game/src/sprites.rs`).
+
+---
+
+## Working in the executable
+
+- **Project:** Ghidra 12.2 (needs Java 25) with the project `~/oar-re-proj`. Analysis was run with the constant reference and switch analysers turned off; it stopped at its time limit, so the cross-references are incomplete.
+- **Decompiling:** the script `DecompileRefs.java` (in `~/.cache/oar-re/scripts`) decompiles an address range, the functions that refer to an address, or the function at an address.
+- **Found so far:** the code behind DE's XS functions is at `0x141815000` to `0x141820000` (138 functions, decompiled to `~/.cache/oar-re/out/xs_range.c`), found through their error messages such as "Unit ID %d is of the incorrect master type" (`0x143311b40`). Unit lookup: `FUN_141616cf0(FUN_140d6c9e0(_DAT_1443552b8), id)`. A unit's type record is `*(unit + 0x10) - 0x4ef290fb1bb31c56`, with the master type at `+8` (70 creatable, 80 building).
+- **What makes it slow:** no symbols and no game class names, encrypted fields (`field ^ K1 ^ K2`, `pointer + K`), virtual calls, and functions split into chunks. Count on hours per rule.
+- **A good way in:** start from an XS function that reads the value (the 190 XS signatures are in `~/.cache/oar-re/xs_signatures.txt`), or from a resource slot number or task type number used as a constant, then follow the field to the code that uses it.

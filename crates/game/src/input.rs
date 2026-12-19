@@ -250,19 +250,9 @@ pub fn order(
         walk = rest;
     } else if let Some(animal) = pick_animal(&game.sim, &game.fog, game.player, target) {
         // Hunters hunt it; other fighters attack it; the rest walk.
-        let (hunters, rest): (Vec<UnitId>, Vec<UnitId>) =
-            game.selected.iter().copied().partition(|&id| {
-                game.sim.unit(id).is_some_and(|u| {
-                    game.sim
-                        .type_of(u)
-                        .gatherer
-                        .as_ref()
-                        .is_some_and(|g| g.hunt.is_some())
-                })
-            });
-        let rest: BTreeSet<UnitId> = rest.into_iter().collect();
+        let hunters;
         let attack;
-        (attack, walk) = split_attackers(&game.sim, &rest);
+        (hunters, attack, walk) = animal_orders(&game.sim, &game.selected, animal);
         if !hunters.is_empty() {
             game.pending.push(CommandPayload::Gather {
                 units: hunters,
@@ -318,12 +308,37 @@ pub fn pick_target(sim: &Sim, fog: &Fog, player: PlayerId, at: Phys2) -> Option<
         .map(|u| u.id)
 }
 
-/// A live animal of gaia's the player sees under `at`.
+/// How a right-click on an animal sorts the selection: the hunters that
+/// hunt it, the units that attack it, and those that only walk to it.
+pub fn animal_orders(
+    sim: &Sim,
+    selected: &BTreeSet<UnitId>,
+    animal: UnitId,
+) -> (Vec<UnitId>, Vec<UnitId>, Vec<UnitId>) {
+    let (hunters, rest): (Vec<UnitId>, Vec<UnitId>) = selected.iter().copied().partition(|&id| {
+        sim.unit(id).is_some_and(|u| {
+            sim.type_of(u)
+                .gatherer
+                .as_ref()
+                .is_some_and(|g| g.hunt.is_some())
+        })
+    });
+    // Nobody attacks their own livestock: the others walk to it.
+    if sim.unit(animal).is_some_and(|a| a.owner.is_some()) {
+        return (hunters, Vec::new(), rest);
+    }
+    let rest: BTreeSet<UnitId> = rest.into_iter().collect();
+    let (attack, walk) = split_attackers(sim, &rest);
+    (hunters, attack, walk)
+}
+
+/// A live animal the player sees under `at`: gaia's, or the player's own
+/// livestock, which a villager can slaughter.
 pub fn pick_animal(sim: &Sim, fog: &Fog, player: PlayerId, at: Phys2) -> Option<UnitId> {
     sim.units()
         .iter()
         .filter(|u| {
-            u.owner.is_none()
+            u.owner.is_none_or(|o| o == player)
                 && u.hp > 0
                 && sim.type_of(u).animal.is_some()
                 && fog.shows(sim, player, u)
@@ -835,6 +850,84 @@ mod tests {
         let mut fog = Fog::new(sim.map().width(), sim.map().height());
         fog.reveal_all();
         fog
+    }
+
+    /// The sandbox with a sheep that a villager hunts, and three sheep: one
+    /// of gaia's, one of the player's and one of the enemy's.
+    fn sim_with_sheep() -> (Sim, UnitId, UnitId, UnitId) {
+        let text = include_str!("../../../assets/sandbox.ron")
+            .replacen(
+                "    ],\n    techs: [",
+                "        (name: \"sheep\", default_armor: 0, hp: 7, speed: 0.7, radius: 0.3,
+            armor: [(class: \"melee\", amount: 0), (class: \"pierce\", amount: 0)],
+            animal: Stands, carcass_food: 100, leaves: \"sheep_carcass\"),
+        (name: \"sheep_carcass\", default_armor: 0, hp: 1, radius: 0.3,
+            supply: (kind: Food, amount: 100), lifetime: 300),
+    ],\n    techs: [",
+                1,
+            )
+            .replacen(
+                "capacity: 10,",
+                "capacity: 100, hunt: (hits: [(class: \"melee\", amount: 3)], ranged: true, range: 3, reload: 2), hunt_rate: 0.41,",
+                1,
+            );
+        let data = Arc::new(GameData::from_ron(&text).unwrap());
+        let sheep = data.unit_type_id("sheep").unwrap();
+        let mut setup = sandbox::setup(&data);
+        let first = setup.units.len() as u32;
+        for (n, owner) in [
+            None,
+            Some(sandbox::LOCAL_PLAYER),
+            Some(oar_sim::PlayerId(1)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            setup.units.push(oar_sim::StartUnit {
+                owner,
+                unit_type: sheep,
+                pos: Tile::new(3 + 3 * n as i32, 3).center(),
+            });
+        }
+        let sim = Sim::new(data, &setup).unwrap();
+        (sim, UnitId(first), UnitId(first + 1), UnitId(first + 2))
+    }
+
+    #[test]
+    fn a_player_s_own_sheep_can_be_picked_like_a_wild_animal_but_not_an_enemy_s() {
+        use super::pick_animal;
+        let (sim, gaia, own, enemy) = sim_with_sheep();
+        let fog = revealed(&sim);
+        let at = |id| sim.unit(id).unwrap().pos;
+        let pick = |id| pick_animal(&sim, &fog, sandbox::LOCAL_PLAYER, at(id));
+        assert_eq!(pick(gaia), Some(gaia), "a wild one");
+        assert_eq!(pick(own), Some(own), "the player's own livestock");
+        assert_eq!(
+            pick(enemy),
+            None,
+            "an enemy's sheep is an enemy unit, for pick_enemy"
+        );
+    }
+
+    #[test]
+    fn a_villager_hunts_an_own_sheep_while_a_soldier_only_walks_to_it() {
+        use super::animal_orders;
+        let (sim, gaia, own, _) = sim_with_sheep();
+        let villager = named(&sim, "villager");
+        let militia = named(&sim, "militia");
+        let both: BTreeSet<UnitId> = [villager, militia].into();
+        // A wild sheep: the villager hunts it and the soldier attacks it.
+        let (hunt, attack, walk) = animal_orders(&sim, &both, gaia);
+        assert_eq!(
+            (hunt, attack, walk),
+            (vec![villager], vec![militia], vec![])
+        );
+        // An own one cannot be attacked, so the soldier walks.
+        let (hunt, attack, walk) = animal_orders(&sim, &both, own);
+        assert_eq!(
+            (hunt, attack, walk),
+            (vec![villager], vec![], vec![militia])
+        );
     }
 
     #[test]

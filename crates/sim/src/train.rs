@@ -12,9 +12,11 @@ use crate::sim::Sim;
 use crate::unit::{Production, UnitId};
 
 /// Most unit types queued in one building.
+/// Stand-in, see U-PROD-1 in `docs/de-unknowns.md`.
 pub const MAX_QUEUE: usize = 15;
 
 /// Highest population space a player can have.
+/// Stand-in, see U-PROD-2 in `docs/de-unknowns.md`.
 pub const MAX_POPULATION: u32 = 200;
 
 /// How many rings of tiles around a building are searched for a free tile.
@@ -90,8 +92,10 @@ impl Sim {
                 return;
             }
         };
+        let building = &self.type_of(&self.units[i]).name;
         let t = self.unit_type(self.units[i].owner, unit_type);
-        let (needed, pop_cost) = (t.create_time.expect("validated create_time"), t.pop_cost);
+        let needed = t.create_time_at(building).expect("validated create_time");
+        let pop_cost = t.pop_cost;
         if self.units[i].progress < needed {
             let ticks = Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
             self.units[i].progress += Fixed::from_int(1) / ticks;
@@ -116,6 +120,7 @@ impl Sim {
     }
 
     /// The first free, passable tile in the rings around unit `i`'s footprint.
+    /// Stand-in, see U-PROD-4 in `docs/de-unknowns.md`.
     pub(crate) fn free_tile_around(&self, i: usize) -> Option<Tile> {
         let anchor = self.units[i].pos.tile();
         let size = i32::from(self.type_of(&self.units[i]).footprint.unwrap_or(1));
@@ -234,6 +239,28 @@ mod tests {
         );
         assert!(sim.unit(TC).unwrap().queue().is_empty());
         assert_eq!(sim.population(P0), (1, 5));
+    }
+
+    #[test]
+    fn a_building_with_its_own_train_time_uses_it() {
+        // DE gives each train location its own time: here 10 s at the town centre.
+        let text = include_str!("../../../assets/sandbox.ron").replace(
+            "cost: (food: 50), create_time: 25, pop_cost: 1,",
+            "cost: (food: 50), create_time: 25, train_times: [(building: \"town_center\", time: 10.0)], pop_cost: 1,",
+        );
+        let data = std::sync::Arc::new(oar_data::GameData::from_ron(&text).unwrap());
+        let setup = GameSetup {
+            seed: 9,
+            players: 1,
+            resources: [500; 4],
+            civs: vec![CivId(0); 1],
+            map: grass(),
+            units: vec![unit(Some(P0), TOWN_CENTER, 4, 4)],
+        };
+        let mut sim = Sim::new(data, &setup).unwrap();
+        sim.step(&[train(&sim, TC, VILLAGER)]).unwrap();
+        let ticks = ticks_to_next_unit(&mut sim, 600);
+        assert!(ticks.abs_diff(200) <= 1, "{ticks}");
     }
 
     #[test]

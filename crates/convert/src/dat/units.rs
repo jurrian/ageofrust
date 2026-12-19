@@ -37,7 +37,7 @@ record! {
         pub resource_deposit_sound_id: i16,
         pub wwise_resource_gather_sound_id: u32,
         pub wwise_resource_deposit_sound_id: u32,
-        pub unknown_de2: i16,
+        pub enabled: i16,
     }
 }
 
@@ -255,11 +255,11 @@ record! {
         pub range_displayed: f32,
         pub reload_time_displayed: f32,
         pub blast_damage: f32,
-        pub unknown_de2_0: f32,
-        pub unknown_de2_1: f32,
-        pub unknown_de2_2: i16,
-        pub unknown_de2_3: f32,
-        pub unknown_de2_4: i16,
+        pub damage_reflection: f32,
+        pub friendly_fire_damage: f32,
+        pub interrupt_frame: i16,
+        pub garrison_firepower: f32,
+        pub attack_graphic2: i16,
     }
 }
 
@@ -294,33 +294,29 @@ record! {
 }
 
 record! {
-    /// The start of what trainable units add, up to their variants.
+    /// The start of what trainable units add, up to their train locations.
     pub struct CreatableHead {
         pub resource_cost: [ResourceCost; 3],
-        pub variant_count: i16,
-        pub creation_time: i16,
-        pub train_location_id: i16,
-        pub creation_button_id: i8,
+        pub train_location_count: i16,
     }
 }
 
 record! {
-    /// A DE2 unit variant; the meaning of its fields is unknown.
-    pub struct UnitVariant {
-        pub unknown_0: i16,
-        pub unknown_1: i16,
-        pub unknown_2: i16,
-        pub unknown_3: i16,
-        pub unknown_4: i8,
+    /// A building (or unit) that trains this unit, with its own time and button.
+    /// DE lists several for units trained in more than one building.
+    pub struct TrainLocation {
+        pub train_time: i16,
+        /// Unit id of the building; -1 for an unused slot.
+        pub building_id: i16,
+        pub button_id: i8,
+        pub hotkey_id: i32,
     }
 }
 
 record! {
     /// The rest of what trainable units add.
     pub struct CreatableTail {
-        pub unknown_de2_6: i16,
-        pub unknown_de2_7: i16,
-        pub heal_timer: f32,
+        pub rear_attack_modifier: f32,
         pub flank_attack_modifier: f32,
         pub creatable_type: u8,
         pub hero_mode: i8,
@@ -328,21 +324,22 @@ record! {
         pub spawn_graphic_id: i16,
         pub upgrade_graphic_id: i16,
         pub hero_glow_graphic_id: i16,
-        pub unknown_de2_8: i16,
+        pub idle_attack_graphic: i16,
         pub max_charge: f32,
         pub charge_regen_rate: f32,
-        pub charge_cost: i16,
+        pub charge_event: i16,
         pub charge_type: i16,
-        pub unknown_de2_9: i16,
-        pub unknown_de2_10: i32,
-        pub unknown_de2_11: i8,
-        pub unknown_de2_12: i32,
-        pub unknown_de2_13: i32,
-        pub unknown_de2_14: i32,
-        pub unknown_de2_15: i32,
-        pub min_convert_mod: f32,
-        pub max_convert_mod: f32,
-        pub convert_chance_mod: f32,
+        pub charge_target: i16,
+        pub charge_projectile_unit: i32,
+        pub attack_priority: u8,
+        pub invulnerability_level: f32,
+        pub button_icon_id: i16,
+        pub button_short_tooltip_id: i32,
+        pub button_extended_tooltip_id: i32,
+        pub button_hotkey_action: i16,
+        pub min_conversion_time_mod: f32,
+        pub max_conversion_time_mod: f32,
+        pub conversion_chance_mod: f32,
         pub projectile_min_count: f32,
         pub projectile_max_count: i8,
         pub projectile_spawning_area_width: f32,
@@ -359,8 +356,20 @@ record! {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CreatablePart {
     pub head: CreatableHead,
-    pub variants: Vec<UnitVariant>,
+    pub train_locations: Vec<TrainLocation>,
     pub tail: CreatableTail,
+}
+
+impl CreatablePart {
+    /// The train locations in use (a building id of -1 marks an unused slot).
+    pub fn locations(&self) -> impl Iterator<Item = &TrainLocation> {
+        self.train_locations.iter().filter(|l| l.building_id >= 0)
+    }
+
+    /// The first train location in use: its time is the unit's train time.
+    pub fn first_location(&self) -> Option<&TrainLocation> {
+        self.locations().next()
+    }
 }
 
 record! {
@@ -490,10 +499,10 @@ fn read_unit(r: &mut Reader<'_>) -> Result<Unit> {
     };
     let creatable = if at_least(70) {
         let head = CreatableHead::read(r, "CreatableHead")?;
-        let variants = usize::try_from(head.variant_count.saturating_sub(1)).unwrap_or(0);
+        let count = usize::try_from(head.train_location_count).unwrap_or(0);
         Some(CreatablePart {
             head,
-            variants: r.array(variants, |r| UnitVariant::read(r, "UnitVariant"))?,
+            train_locations: r.array(count, |r| TrainLocation::read(r, "TrainLocation"))?,
             tail: CreatableTail::read(r, "CreatableTail")?,
         })
     } else {
@@ -613,8 +622,11 @@ mod tests {
             .zeros(size::<UnitCommand>());
         b = b.i16(0).i16(1).i16(4).i16(3).i16(1).i16(0).i16(0); // armour, one attack, one armour
         b = b.zeros(size::<CombatTail>());
-        b = b.zeros(size::<CreatableHead>() - 7).i16(3).zeros(4).i8(0); // three variants
-        b.zeros(2 * 9).zeros(size::<CreatableTail>())
+        b = b.zeros(size::<CreatableHead>() - 2).i16(3); // three train locations
+        b = b.i16(25).i16(109).i8(1).i32(0); // town centre, 25 s
+        b = b.i16(30).i16(-1).i8(2).i32(0); // unused slot
+        b = b.i16(20).i16(1251).i8(3).i32(0); // a second building, 20 s
+        b.zeros(size::<CreatableTail>())
     }
 
     #[test]
@@ -652,7 +664,14 @@ mod tests {
         assert_eq!(villager.action.as_ref().unwrap().drop_sites, vec![109, 621]);
         let combat = villager.combat.as_ref().unwrap();
         assert_eq!((combat.attacks.len(), combat.armors.len()), (1, 1));
-        assert_eq!(villager.creatable.as_ref().unwrap().variants.len(), 2);
+        let creatable = villager.creatable.as_ref().unwrap();
+        assert_eq!(creatable.train_locations.len(), 3);
+        let used: Vec<(i16, i16)> = creatable
+            .locations()
+            .map(|l| (l.building_id, l.train_time))
+            .collect();
+        assert_eq!(used, vec![(109, 25), (1251, 20)]);
+        assert_eq!(creatable.first_location().map(|l| l.building_id), Some(109));
         assert!(villager.building.is_none());
     }
 

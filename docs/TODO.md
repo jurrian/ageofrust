@@ -2,6 +2,8 @@
 
 Things the user asked for that are not done yet. Remove an item when it is done.
 
+The DE rules the game does not know yet, and the stand-ins it uses meanwhile, are listed in `docs/de-unknowns.md`.
+
 - Hotfix while playing for fun: when I find a bug or problem, I want to fix it immediately, rebuild and hot load the new version. While that happens the game must pause with a message that the game is being fixed.
   - In multiplayer, the host pauses the game and propagates the new version. The clients fetch it from GitHub and build it themselves. The game continues when all clients are on the new version.
 - The scout seems slow. Finding so far: its speed in the converted data is 1.2 tiles per second, the same as DE's `.dat`, and the simulation applies it as tiles per real second. But the game has no game-speed factor. DE's Normal speed is (from memory, a lead, not verified) 1.7 times real time for everything: movement, training, gathering, building. If so, everything here is 1.7 times too slow. Must be measured on DE: time a scout across a known number of tiles, and a training or gather cycle, at Normal speed.
@@ -24,14 +26,29 @@ Things the user asked for that are not done yet. Remove an item when it is done.
 - Verify the civ to panel style mapping against DE (see the m1k design: `icon_set` 4, 7 and 11, and how the newer civs get their own folders).
 - The start screen could offer a civ too (`--civ NAME` exists for single player).
 - Check on DE how a building shows its attack: we draw only the standing graphic while it shoots (its attack graphic in the data is a single overlay layer), so the arrow and fire overlay is not shown yet.
-- Economy rules to measure on DE (the game has a simple version of each; the DE rule is only a lead from memory, so nothing is changed until it is measured):
-  - Builders: DE gives several builders diminishing returns (lead: n builders work as n to the power 0.7); the sim adds them up linearly.
-  - Farms: how many villagers work one farm (lead: one), and what a reseed costs and does to the farmer.
-  - Hunting and herding: see "Animals, in steps" above (a boar fights back and is lured by a scout in DE; gaia sheep become the first player's who comes near).
-  - Game speed: see the scout item above (the 1.7 times factor), which changes every rate.
-  - Market trading: the prices, the spread and how a trade moves them.
+- Economy rules to measure on DE: builders (U-ECO-1), farms (U-ECO-5), market (U-ECO-8) and game speed (U-TIME-1), in `docs/de-unknowns.md`.
 - Garrisons, to check on DE (the data decides what it can; the rest is unknown): which kinds each building takes. DE's help text confirms ranged soldiers and villagers garrison in town centres and castles, and infantry in castles; whether cavalry and monks enter towers, the town centre or the castle, and what a garrison type's bits mean, is not known, so every unit type with a garrison task enters except siege and monks. Not done yet: garrisoned units firing extra arrows, healing inside (the data has a rate, its unit is unchecked), and the dock and ship garrisons.
 - Hotkeys, what is not done (DE's data has them): the economic and military menu buttons show text, not DE's icons; the game-wide hotkeys (select all of a building type, control groups, jumping the camera, cycling idle villagers and military), unit commands such as stop, garrison and unload by key, and the other schemes (classic, high definition, left handed) with a choice in the settings.
+
+## DE's hidden numbers, to implement
+
+Read from the player resource slots of `empires2_x2_p1.dat` (slot `i` is named by string `15000 + i`; the table and how to dump it are in `docs/de-hidden-sources.md`). They are DE's own start values, so unlike the "measure on DE" items they can be used as they are. The sim has none of these mechanics yet. Each item needs the mechanic, the number from the data, and a check that the way the number is applied (for example whether 0.3 is a fee on what is sent or on what arrives) matches DE; where the data does not say that, measure it on DE.
+
+- The civ resource slots are exported (`oar_data::Civ::resources`, by DE's own name, and `Civ::starting_scout`); the starting scout is used (data format 9); nothing reads the resource slots yet.
+- Tribute: Tribute Inefficiency 0.3 (slot 46). Needs the tribute command and the market requirement (help text: "You need a Market to pay tribute").
+- Market: Trade Vig Rate 0.3 (slot 78), Wood Trade Ratio 0.5 and 0.25 for 6 civs (slot 503). Techs lower the fee through effects on the same slot (Guilds to 15 %, Grand Trunk Road to 10 %).
+- Relics: Relic Gold Production Rate 30 (slot 191; assumed per minute, to check): a relic garrisoned in a monastery gives gold.
+- Conversion: Convert Building Chance 25 (slot 182); Military Convert Chance 38, or 25 for Achaemenids, Athenians and Spartans (slot 281), with range 5 and recharge 6 for Macedonians, Thracians and Puru (slots 280, 282).
+- Repair: Unit and Building Repair Cost 0.5 (slots 270, 271): the share of the cost a repair uses.
+- Farms and fish traps: Farm Food Amount 175 (slot 36), Fish Trap Food Amount 700 (slot 88). Check that the game's farm and fish trap hold these amounts.
+- Pastures (new DE civs): Pasture Food Amount 345, Animal Count 3, Herder Count 2 (slots 288 to 290; 0 for Macedonians, Thracians and Puru).
+- Starting villagers: Starting Villagers 3 (slot 84); the map scripts place the start villagers now. Check whether DE's count comes from the script or from this slot (the starting scout is done).
+- Raiding Productivity 50 (slot 213), Building Housing Rate 20 (slot 62), Tax Gather Rate 32000 (slot 63) and Salvage Decay Rate 5 (slot 65): names only, meaning not known yet. Find what they do before using them (the executable, once decompiled, or DE).
+- Scripted civ effects: `xs/Effects.xs` gives the source of the `EffectFunctionN` bonuses (for example the Malian, Portuguese, Polish and Shu/Athenian second-resource gatherer bonuses at 0.01 per unit, and the Saracen and Celtic auras). Check that the converter's treatment of attribute 33 matches it.
+- Task types: `xs/Constants.xs` lists DE's task types (Housing, Pack, Stinger, HPTransform, Refund, Shear, MovementDamage, Aura and others; see `docs/de-hidden-sources.md`). Check which ones the converter and sim handle for the units in the data, and which are skipped.
+- Dropped `.dat` fields with rules in them (list in `docs/de-hidden-sources.md`): splash (blast) damage, bonus damage resistance, rear and flank attack modifiers, charge attacks, conversion time mods, garrison repair rate and firepower, and the task fields (`work_value1`, `work_value2`, `work_range`, `search_time`). Export each when its mechanic is built (the misnamed fields are renamed after genieutils).
+- Rules the data leaves to code (all zero in the `.dat`): conversion (U-MONK-1), healing (U-MONK-2), construction rate (U-ECO-1) and gather accumulation (U-ECO-3) in `docs/de-unknowns.md`.
+- Livestock drop-off: `dropsites.json` lists the Town Center, Mill, Settlement and Greek command tent as taking livestock (object group 58, state 5); use it for the Animals step 3 above. The takeover radius of gaia livestock is not in it.
 
 ## Low priority: left over from milestone 1j (performance)
 

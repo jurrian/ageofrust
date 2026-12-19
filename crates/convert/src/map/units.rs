@@ -5,13 +5,14 @@ use std::collections::BTreeMap;
 use oar_core::Fixed;
 use oar_data::{
     Animal, ArmorClassId, Attack, Cost, GatherRate, Gatherer, Hit, Projectile, ResourceKind,
-    Supply, UnitType,
+    Supply, TrainTime, UnitType,
 };
 
 use crate::dat::Dat;
 use crate::dat::units::{CombatPart, HitType, Unit};
 use crate::map::armor::class_name;
 use crate::map::{Report, VILLAGER};
+use crate::shared::SharedBuildings;
 use crate::strings::Names;
 
 /// The villager variants whose work rates and drop sites are the villager's
@@ -149,6 +150,16 @@ fn leftover_of(dat: &Dat, id: usize) -> Option<usize> {
 
 /// Converts the selected units.
 pub fn convert_units(dat: &Dat, names: &mut Names<'_>, report: &mut Report) -> Units {
+    convert_units_with(dat, &SharedBuildings::default(), names, report)
+}
+
+/// Like [`convert_units`], with DE's pairs of units that share two buildings.
+pub fn convert_units_with(
+    dat: &Dat,
+    shared: &SharedBuildings,
+    names: &mut Names<'_>,
+    report: &mut Report,
+) -> Units {
     let ids = selected(dat);
     let mut name_of = BTreeMap::new();
     for &id in &ids {
@@ -243,24 +254,51 @@ pub fn convert_units(dat: &Dat, names: &mut Names<'_>, report: &mut Report) -> U
         t.dropsite.sort();
     }
 
-    // Training and building, from train locations.
+    // Training and building, from train locations: DE lists every building
+    // that trains a unit, each with its own time.
     for &id in &ids {
-        let Some(location) = source(dat, id)
-            .and_then(|u| u.creatable.as_ref())
-            .map(|c| c.head.train_location_id)
-        else {
-            continue;
-        };
-        let Ok(location) = usize::try_from(location) else {
+        let Some(c) = source(dat, id).and_then(|u| u.creatable.as_ref()) else {
             continue;
         };
         let name = name_of[&id].clone();
-        if location == BUILDER || location == VILLAGER {
-            if let Some(&v) = index.get(&VILLAGER) {
-                types[v].builds.push(name);
+        let Some(&me) = index.get(&id) else {
+            continue;
+        };
+        // A building that DE's pairs give to the other unit of a pair is not
+        // this unit's; the first location kept gives its train time.
+        let kept: Vec<(usize, i16)> = c
+            .locations()
+            .filter_map(|l| Some((usize::try_from(l.building_id).ok()?, l.train_time)))
+            .filter(|&(b, _)| !shared.belongs_to_other(id, b))
+            .collect();
+        let Some(&(_, first_time)) = kept.first() else {
+            continue;
+        };
+        if Some(first_time) != c.first_location().map(|l| l.train_time) {
+            types[me].create_time = Some(at_least(
+                Fixed::from_int(i32::from(first_time)),
+                Fixed::ONE,
+                report,
+            ));
+        }
+        for (location, train_time) in kept {
+            if location == BUILDER || location == VILLAGER {
+                if let Some(&v) = index.get(&VILLAGER)
+                    && !types[v].builds.contains(&name)
+                {
+                    types[v].builds.push(name.clone());
+                }
+            } else if let Some(&b) = index.get(&location) {
+                if types[b].trains.contains(&name) {
+                    continue;
+                }
+                types[b].trains.push(name.clone());
+                if train_time != first_time {
+                    let time = at_least(Fixed::from_int(i32::from(train_time)), Fixed::ONE, report);
+                    let building = types[b].name.clone();
+                    types[me].train_times.push(TrainTime { building, time });
+                }
             }
-        } else if let Some(&b) = index.get(&location) {
-            types[b].trains.push(name);
         }
     }
     garrisons(dat, &ids, &name_of, &index, &mut types);
@@ -293,6 +331,7 @@ pub fn convert_units(dat: &Dat, names: &mut Names<'_>, report: &mut Report) -> U
 /// archers away from the town centre, where DE's help text says ranged
 /// soldiers and villagers garrison. So every kind that has a garrison task for
 /// the building gets in; whether DE lets cavalry into towers is unchecked.
+/// Stand-in, see U-GARR-1 in `docs/de-unknowns.md`.
 fn may_garrison(creatable_type: u8) -> bool {
     creatable_type <= 4
 }
@@ -444,8 +483,14 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
                 None => {}
             }
         }
+        // The first location in use gives the train time; others with their
+        // own time become `train_times` (see `training`).
+        let time = c
+            .first_location()
+            .or(c.train_locations.first())
+            .map_or(0, |l| l.train_time);
         create_time = Some(at_least(
-            Fixed::from_int(i32::from(c.head.creation_time)),
+            Fixed::from_int(i32::from(time)),
             Fixed::ONE,
             report,
         ));
@@ -522,6 +567,7 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         dropsite: Vec::new(),
         cost,
         create_time,
+        train_times: Vec::new(),
         pop_cost: storage(POP_COST).map_or(0, |n| u8::try_from(n).unwrap_or(u8::MAX)),
         pop_space: storage(POP_SPACE).map_or(0, |n| u8::try_from(n).unwrap_or(u8::MAX)),
         trains: Vec::new(),
@@ -635,6 +681,84 @@ mod tests {
                 types.iter().map(|t| &t.name).collect::<Vec<_>>()
             )
         })
+    }
+
+    /// The sample, with militia also trained at the town centre in 30 s.
+    fn militia_in_two_buildings() -> crate::dat::Dat {
+        let mut dat = sample::dat();
+        for civ in &mut dat.civs {
+            if let Some(Some(m)) = civ.units.get_mut(MILITIA) {
+                let c = m.creatable.as_mut().unwrap();
+                c.train_locations.push(crate::dat::units::TrainLocation {
+                    train_time: 30,
+                    building_id: sample::TOWN_CENTER as i16,
+                    ..Default::default()
+                });
+                c.head.train_location_count = 2;
+            }
+        }
+        dat
+    }
+
+    #[test]
+    fn every_train_location_trains_the_unit_with_its_own_time() {
+        let strings = sample::strings();
+        let types = convert_units(
+            &militia_in_two_buildings(),
+            &mut Names::new(&strings),
+            &mut Report::default(),
+        )
+        .types;
+        let militia = get(&types, "militia");
+        assert!(
+            get(&types, "barracks")
+                .trains
+                .contains(&"militia".to_string())
+        );
+        assert!(
+            get(&types, "town_center")
+                .trains
+                .contains(&"militia".to_string())
+        );
+        assert_eq!(militia.create_time, Some(Fixed::from_int(21)));
+        assert_eq!(
+            militia.create_time_at("barracks"),
+            Some(Fixed::from_int(21))
+        );
+        assert_eq!(
+            militia.create_time_at("town_center"),
+            Some(Fixed::from_int(30))
+        );
+    }
+
+    #[test]
+    fn a_shared_pair_keeps_each_unit_to_its_own_building() {
+        // DE's pairs: this militia is the barracks', another unit the town centre's.
+        let shared = crate::shared::SharedBuildings(vec![crate::shared::Pair {
+            first: MILITIA as i16,
+            first_building: sample::BARRACKS as i16,
+            second: 999,
+            second_building: sample::TOWN_CENTER as i16,
+        }]);
+        let strings = sample::strings();
+        let types = super::convert_units_with(
+            &militia_in_two_buildings(),
+            &shared,
+            &mut Names::new(&strings),
+            &mut Report::default(),
+        )
+        .types;
+        assert!(
+            get(&types, "barracks")
+                .trains
+                .contains(&"militia".to_string())
+        );
+        assert!(
+            !get(&types, "town_center")
+                .trains
+                .contains(&"militia".to_string())
+        );
+        assert!(get(&types, "militia").train_times.is_empty());
     }
 
     fn approx(v: Fixed, expected: f64) -> bool {

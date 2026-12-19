@@ -97,6 +97,7 @@ impl Sim {
                 .iter_mut()
                 .filter(|u| u.owner == Some(player) && u.unit_type == id)
             {
+                // Stand-in, see U-COMBAT-9 in `docs/de-unknowns.md`.
                 u.hp += gained;
             }
         }

@@ -14,6 +14,7 @@ use crate::sim::Sim;
 use crate::unit::{Task, UnitId};
 
 /// How far, in tiles, gatherers look for a new site when theirs is exhausted.
+/// Stand-in, see U-ECO-4 in `docs/de-unknowns.md`.
 const RETARGET_RANGE: i32 = 10;
 
 impl Sim {
@@ -186,6 +187,7 @@ impl Sim {
     }
 
     /// Unit `i` has arrived at a dropsite: deposits its load and returns to work.
+    /// The fraction of a load is lost: a stand-in, see U-ECO-3 in `docs/de-unknowns.md`.
     pub(crate) fn deposit(&mut self, i: usize, site: UnitId) {
         let unit = &mut self.units[i];
         let (kind, amount) = unit

@@ -183,6 +183,27 @@ mod tests {
     }
 
     #[test]
+    fn a_villager_slaughters_its_own_sheep_and_gathers_the_meat() {
+        // A player's start sheep belong to the player, not to gaia.
+        let data = data("300");
+        let sheep = id(&data, "sheep");
+        let mut sim = sim_of(
+            &data,
+            &[(Some(P0), VILLAGER, 5, 5), (Some(P0), sheep, 9, 5)],
+        );
+        sim.step(&gather(&[0], 1)).unwrap();
+        assert!(sim.rejections().is_empty(), "{:?}", sim.rejections());
+        run(&mut sim, 400);
+        assert!(sim.unit(UnitId(1)).is_none(), "the sheep is dead");
+        let carried = sim
+            .unit(UnitId(0))
+            .unwrap()
+            .carrying
+            .map_or(0, |c| c.1.raw());
+        assert!(carried > 0, "the villager gathered from the carcass");
+    }
+
+    #[test]
     fn a_boar_fights_back_against_its_hunter() {
         let data = data("300");
         let boar = id(&data, "boar");

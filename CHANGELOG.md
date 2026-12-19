@@ -7,6 +7,34 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.12.3] - 2026-12-18
+
+### Fixed
+
+- **Civilisation scouts:** each player starts with their civilisation's own scout, as in DE: an Eagle Scout for the Aztecs and Mayans, a Camel Scout for the Gurjaras, a Champi Scout for the four South American civilisations (from DE's data, where each civilisation names its scout).
+
+### Changed
+
+- **Multiplayer:** the protocol number is 9, so this version cannot play against older ones.
+- **Converted data:** the data format is now 9. The game converts it again by itself at the next start.
+
+## [0.12.2] - 2026-12-18
+
+### Fixed
+
+- **Units trained in two buildings:** DE lets some units train in more than one building, each with its own time. The game kept only the first one. Now the Bulgarian Krepost also trains the Petard, and the Monastery trains the Temple Guard in 25 seconds (28 at the Barracks). Units that DE pairs with a separate unit for the second building (the Goths' Barracks Huskarl, the Sicilians' Donjon Serjeant and spearmen, the Bulgarian Krepost Konnik) keep to their own building, as DE's `sharedbuildings.json` says.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 8, so this version cannot play against older ones.
+- **Converted data:** the data format is now 8. The game converts it again by itself at the next start.
+
+## [0.12.1] - 2026-12-18
+
+### Fixed
+
+- **Your own sheep:** right-clicking a sheep that belongs to you (the ones each player starts with) did nothing: the villager walked onto it and stood there. Villagers now slaughter it and gather the meat; soldiers walk to it.
+
 ## [0.12.0] - 2026-12-18
 
 ### Added

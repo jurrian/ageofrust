@@ -107,6 +107,10 @@ pub struct UnitType {
     /// Seconds to train or build one; required if any type trains or builds it.
     #[serde(default)]
     pub create_time: Option<Fixed>,
+    /// Buildings that train it in a time other than `create_time` (DE gives
+    /// each train location its own time).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub train_times: Vec<TrainTime>,
     /// Population taken.
     #[serde(default)]
     pub pop_cost: u8,
@@ -208,7 +212,26 @@ fn default_armor() -> i32 {
     10000
 }
 
+/// A train time that holds at one building only.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct TrainTime {
+    /// Name of the building.
+    pub building: String,
+    /// Seconds to train one there.
+    pub time: Fixed,
+}
+
 impl UnitType {
+    /// Seconds to train one at the building named `building`: its own time
+    /// there if it has one, else `create_time`.
+    pub fn create_time_at(&self, building: &str) -> Option<Fixed> {
+        self.train_times
+            .iter()
+            .find(|t| t.building == building)
+            .map(|t| t.time)
+            .or(self.create_time)
+    }
+
     /// The armor against a class: the listed amount, else [`UnitType::default_armor`].
     pub fn armor_against(&self, class: ArmorClassId) -> i32 {
         self.armor
@@ -491,6 +514,20 @@ impl GameData {
             if u.lifetime.is_some_and(|l| l <= Fixed::ZERO) {
                 return Err(invalid(&u.name, "lifetime must be positive".to_string()));
             }
+            for t in &u.train_times {
+                let trains_it = self
+                    .unit_type_id(&t.building)
+                    .is_some_and(|b| self.unit_type(b).trains.contains(&u.name));
+                if !trains_it {
+                    return Err(invalid(
+                        &u.name,
+                        format!("train time at {:?}, which does not train it", t.building),
+                    ));
+                }
+                if t.time <= Fixed::ZERO {
+                    return Err(invalid(&u.name, "train times must be positive".to_string()));
+                }
+            }
             resolved.push((trains, builds, accepts, leaves));
         }
         let techs = |names: &[String], owner: &str| -> Result<Vec<TechId>, DataError> {
@@ -524,6 +561,14 @@ impl GameData {
 
         let mut civ_ids = Vec::with_capacity(self.civs.len());
         for c in &self.civs {
+            if let Some(scout) = &c.starting_scout
+                && self.unit_type_id(scout).is_none()
+            {
+                return Err(invalid(
+                    &c.name,
+                    format!("unknown starting scout {scout:?}"),
+                ));
+            }
             let bonuses = c
                 .bonuses
                 .iter()
@@ -885,6 +930,12 @@ impl GameData {
             u.bonus_damage_resistance.hash_state(&mut h);
             u.line_of_sight.hash_state(&mut h);
             u.create_time.hash_state(&mut h);
+            for t in &u.train_times {
+                self.unit_type_id(&t.building)
+                    .map(|b| b.0)
+                    .hash_state(&mut h);
+                t.time.hash_state(&mut h);
+            }
             (u.pop_cost, u.pop_space).hash_state(&mut h);
             let ids = |v: &[UnitTypeId]| v.iter().map(|i| i.0).collect::<Vec<u16>>();
             ids(&u.train_ids).hash_state(&mut h);
@@ -921,6 +972,14 @@ impl GameData {
                 .map(|u| u.0)
                 .collect::<Vec<u16>>()
                 .hash_state(&mut h);
+            // Only when present, so data without them keeps its checksum.
+            for (name, value) in &c.resources {
+                hash_str(name, &mut h);
+                value.hash_state(&mut h);
+            }
+            if let Some(scout) = &c.starting_scout {
+                hash_str(scout, &mut h);
+            }
         }
         (self.techs.len() as u64).hash_state(&mut h);
         for t in &self.techs {
@@ -1033,7 +1092,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 8;
+pub const DATA_FORMAT: u32 = 10;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {
@@ -1240,6 +1299,64 @@ mod tests {
                 GameData::from_ron(&text)
             );
         }
+    }
+
+    #[test]
+    fn a_train_time_holds_at_its_own_building_only() {
+        let at = |building: &str, time: &str| {
+            let text = SANDBOX.replace(
+                "cost: (food: 60, gold: 20), create_time: 21,",
+                &format!(
+                    "cost: (food: 60, gold: 20), create_time: 21, train_times: [(building: {building:?}, time: {time})],"
+                ),
+            );
+            assert_ne!(text, SANDBOX, "the militia line is as expected");
+            GameData::from_ron(&text)
+        };
+        let data = at("barracks", "30.0").unwrap();
+        let militia = data.unit_type(data.unit_type_id("militia").unwrap());
+        assert_eq!(
+            militia.create_time_at("barracks"),
+            Some(Fixed::from_int(30))
+        );
+        assert_eq!(militia.create_time_at("castle"), Some(Fixed::from_int(21)));
+        assert!(
+            matches!(at("town_center", "30.0"), Err(DataError::Invalid { name, .. }) if name == "militia"),
+            "a building that does not train it"
+        );
+        assert!(
+            matches!(at("barracks", "0.0"), Err(DataError::Invalid { name, .. }) if name == "militia"),
+            "a time that is not positive"
+        );
+    }
+
+    #[test]
+    fn a_civ_carries_its_resource_slots_and_a_known_starting_scout() {
+        let with = |extra: &str| {
+            let text = SANDBOX.replace(
+                "(name: \"generic\"),",
+                &format!("(name: \"generic\", {extra}),"),
+            );
+            assert_ne!(text, SANDBOX, "the generic civ line is as expected");
+            GameData::from_ron(&text)
+        };
+        let data = with("resources: {\"trade_vig_rate\": 0.5}, starting_scout: \"scout\"").unwrap();
+        let generic = &data.civs[0];
+        assert_eq!(
+            generic.resource("trade_vig_rate"),
+            Some(Fixed::from_ratio(1, 2))
+        );
+        assert_eq!(generic.resource("tribute_inefficiency"), None);
+        assert_eq!(generic.starting_scout.as_deref(), Some("scout"));
+        assert_ne!(
+            data.checksum(),
+            sandbox().checksum(),
+            "the slots are part of the data"
+        );
+        assert!(
+            matches!(with("starting_scout: \"dragon\""), Err(DataError::Invalid { name, .. }) if name == "generic"),
+            "an unknown starting scout"
+        );
     }
 
     /// The sandbox with a garrison for its town centre, as DE's data would give.

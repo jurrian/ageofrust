@@ -7,6 +7,7 @@ The game must behave as close to Age of Empires II: Definitive Edition as possib
 - Other sources (openage's notes, which mostly describe *The Age of Kings*, *The Conquerors* or HD, as well as wikis and videos of older versions) are leads to check against DE, never the answer.
 - Don't choose a "fairer", "simpler" or "nicer" rule over what DE does. If DE's behaviour isn't known, say that it must be measured on DE, rather than picking one.
 - Features DE doesn't have stay out, unless the user asks for them.
+- Every DE rule that isn't settled from DE's files, its executable or a measurement is listed in `docs/de-unknowns.md`, with what the game does in its place. Before building a mechanic, add what DE's data leaves open there; a stand-in in the code names its entry (`U-…`). An entry is removed only with its source.
 
 ## Parallel work: one feature, one branch, one worktree
 
