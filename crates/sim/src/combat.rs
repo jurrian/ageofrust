@@ -188,7 +188,9 @@ impl Sim {
         let t = self.type_of(a);
         // A unit that cannot walk, such as a tower, only picks targets it can
         // already hit; the others pick from all they see.
+        // With AoK's data a unit looks as far as its search radius.
         let sight = match (&t.attack, t.speed) {
+            _ if t.search_radius > Fixed::ZERO => t.search_radius,
             (Some(attack), None) => (attack.range + contact()).min(t.line_of_sight),
             _ => t.line_of_sight,
         };

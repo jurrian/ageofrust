@@ -218,6 +218,10 @@ pub struct UnitType {
     /// The data's unit class, which tasks name to say what they act on; -1 if unknown.
     #[serde(default = "no_class", skip_serializing_if = "is_no_class")]
     pub class: i16,
+    /// Tiles around it in which the unit looks for new work or an enemy by
+    /// itself (the data's search radius); 0 where the data gives none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub search_radius: Fixed,
     /// The data's combat level: units that can be fought have one (trees and
     /// mines do not). A task with the combat flag only picks such targets.
     #[serde(default, skip_serializing_if = "is_zero_u8")]
@@ -1352,6 +1356,7 @@ impl GameData {
             if u.class != -1 || !u.tasks.is_empty() {
                 (0x7A5Cu16, u.class as u16).hash_state(&mut h);
                 u16::from(u.combat_level).hash_state(&mut h);
+                u.search_radius.hash_state(&mut h);
                 for t in &u.tasks {
                     (t.kind, t.class as u16).hash_state(&mut h);
                     t.unit
@@ -1488,6 +1493,7 @@ fn hash_effects(effects: &[Effect], h: &mut Hasher) {
             Attribute::SupplyAmount => (15, 0),
             Attribute::WorkRate => (16, 0),
             Attribute::FarmRate => (18, 0),
+            Attribute::SearchRadius => (20, 0),
             Attribute::HuntRate => (19, 0),
             Attribute::AllGatherRates => (17, 0),
         };
@@ -1554,7 +1560,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 33;
+pub const DATA_FORMAT: u32 = 34;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

@@ -589,9 +589,9 @@ pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Optio
             };
             (attribute, value)
         }
-        // Search radius: the simulation looks as far as a unit sees or shoots.
+        23 => (Attribute::SearchRadius, fixed(e.attr_d)),
         // Icon angle: only drawn.
-        23 | 17 => return None,
+        17 => return None,
         other => {
             report.note(format!("effects on attribute {other} left out"));
             return None;

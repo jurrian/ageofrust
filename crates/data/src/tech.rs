@@ -103,6 +103,8 @@ pub enum Attribute {
     WorkRate,
     /// Food a farmer gets from a farm.
     FarmRate,
+    /// How far the unit looks for work or an enemy by itself.
+    SearchRadius,
     /// Food a hunter gets from a carcass.
     HuntRate,
     /// Every gather rate of the unit, such as a fishing ship's.
@@ -190,6 +192,7 @@ impl Effect {
                 }
             }
             Attribute::WorkRate => t.work_rate = op.on(t.work_rate, v),
+            Attribute::SearchRadius => t.search_radius = op.on(t.search_radius, v).max(Fixed::ZERO),
             Attribute::FarmRate => {
                 if let Some(g) = &mut t.gatherer {
                     let base = g

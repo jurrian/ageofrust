@@ -7,6 +7,14 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.28.1] - 2026-12-19
+
+### Changed
+
+- **How far units look by themselves:** an idle soldier looks for enemies, and a villager whose tree or mine runs out looks for another, as far as the unit's search radius in The Age of Kings' data; Fletching and similar technologies raise it.
+- **Multiplayer:** the protocol number is 38, so this version cannot play against older ones.
+- **Converted data:** the data format is 34, so the data is converted again on the first start.
+
 ## [0.28.0] - 2026-12-19
 
 ### Changed

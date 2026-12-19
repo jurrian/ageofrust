@@ -735,6 +735,9 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         relic: false,
         class: head.unit_class,
         combat_level: u8::try_from(head.combat_level.max(0)).unwrap_or(0),
+        search_radius: unit.action.as_ref().map_or(Fixed::ZERO, |a| {
+            fixed(a.head.search_radius).max(Fixed::ZERO)
+        }),
         tasks: Vec::new(),
         gate: false,
         repair_rate: Fixed::ONE,

@@ -214,7 +214,13 @@ impl Sim {
     pub(crate) fn retarget(&mut self, i: usize, kind: ResourceKind) {
         let from = self.units[i].pos;
         let owner = self.units[i].owner;
-        let range = Fixed::from_int(RETARGET_RANGE * RETARGET_RANGE);
+        // As far as the gatherer's search radius reaches, where the data gives one.
+        let reach = self.type_of(&self.units[i]).search_radius;
+        let range = if reach > Fixed::ZERO {
+            reach * reach
+        } else {
+            Fixed::from_int(RETARGET_RANGE * RETARGET_RANGE)
+        };
         let mut sites: Vec<(Fixed, UnitId)> = self
             .units
             .iter()
