@@ -494,6 +494,9 @@ impl Sim {
                 shot.owner.map(|p| p.0).hash_state(&mut h);
                 shot.unit_type.0.hash_state(&mut h);
                 shot.hunting.hash_state(&mut h);
+                if shot.missed {
+                    0x3155u16.hash_state(&mut h);
+                }
                 match shot.phase {
                     crate::shots::ShotPhase::Waiting { launch_at } => {
                         (0u8, launch_at).hash_state(&mut h);

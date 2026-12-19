@@ -30,6 +30,8 @@ pub struct Shot {
     pub hunting: bool,
     /// Whether it is one of a volley's extra projectiles.
     pub extra: bool,
+    /// Whether it was aimed off (`004066b0`): it then hurts others on its way.
+    pub missed: bool,
     pub phase: ShotPhase,
 }
 
@@ -91,8 +93,9 @@ impl Sim {
         for mut shot in shots {
             match shot.phase {
                 ShotPhase::Waiting { launch_at } if launch_at <= now => {
-                    if let Some(phase) = self.launch(&shot, now) {
+                    if let Some((phase, missed)) = self.launch(&shot, now) {
                         shot.phase = phase;
+                        shot.missed = missed;
                         // A flight of one tick lands on the next.
                         kept.push(shot);
                     }
@@ -108,7 +111,7 @@ impl Sim {
 
     /// The flying phase of a shot that leaves now, or `None` if it is
     /// cancelled because the shooter or the target is gone.
-    fn launch(&mut self, shot: &Shot, now: Tick) -> Option<ShotPhase> {
+    fn launch(&mut self, shot: &Shot, now: Tick) -> Option<(ShotPhase, bool)> {
         let from = self.unit(shot.shooter)?.pos;
         let target = self.unit(shot.target).filter(|t| t.hp > 0)?.pos;
         let attack = self.shot_attack(shot)?;
@@ -132,12 +135,15 @@ impl Sim {
             ahead + self.miss(dispersion)
         };
         let flight = ticks((aim - from).length() / projectile.speed).max(1);
-        Some(ShotPhase::Flying {
-            from,
-            aim,
-            launched: now,
-            arrives: now + u64::from(flight),
-        })
+        Some((
+            ShotPhase::Flying {
+                from,
+                aim,
+                launched: now,
+                arrives: now + u64::from(flight),
+            },
+            !true_aim,
+        ))
     }
 
     /// Where unit `target` will be when an arrow of `speed` from `from` arrives,
@@ -221,10 +227,14 @@ impl Sim {
             .projectile
             .map_or((false, false), |p| (p.hits_any, p.pierces));
         let attack = attack.clone();
-        // A bolt that passes through hurts every other player's unit on its
-        // line (`vanish_mode` 1; stand-in, see U-COMBAT-19).
-        if pierces {
-            self.pierce(shot, from, aim, &attack);
+        // A shot that hurts others on its way: a projectile with `hit_mode`
+        // 1 (tower and castle arrows, scorpion bolts) or any shot aimed off
+        // (`00406b70`).
+        if hits_any || shot.missed {
+            self.stray(shot, from, aim, &attack, pierces);
+            if let Some(s) = shooter {
+                self.blast_around(s, aim, blast, None);
+            }
             return;
         }
         let Some(j) = self.index_of(shot.target).filter(|&j| self.units[j].hp > 0) else {
@@ -248,13 +258,6 @@ impl Sim {
             None => (aim - target.pos).length() <= t.radius,
         };
         if !hit {
-            // An arrow that misses hurts a unit where it lands (`hit_mode` 1;
-            // stand-in, see U-COMBAT-19).
-            if hits_any && let Some(k) = self.unit_at(aim, shot.owner) {
-                let damage =
-                    crate::combat::damage(self.data(), &attack, self.type_of(&self.units[k]));
-                self.strike(k, damage, shot.shooter, from);
-            }
             if let Some(s) = shooter {
                 self.blast_around(s, aim, blast, None);
             }
@@ -291,17 +294,30 @@ impl Sim {
         })
     }
 
-    /// A bolt from `from` to `aim` hurts every other player's living unit
-    /// whose body its line crosses.
-    fn pierce(&mut self, shot: &Shot, from: Phys2, aim: Phys2, attack: &oar_data::Attack) {
+    /// A shot on its way from `from` to `aim` that hurts others, as AoK's
+    /// missile does with hit mode 1 (`00406b70`): each other player's living
+    /// unit its line crosses, nearest first, takes a hit, its target in full
+    /// and anyone else at half, if their blast defense is at least the shot's
+    /// level. A shot that does not pass through (`vanish_mode` 0) stops at
+    /// the first it hurts, and one that does stops at its target if the
+    /// target's defense is below its level. A target the shot has not
+    /// reached it hurts where it lands, if it lies there.
+    fn stray(
+        &mut self,
+        shot: &Shot,
+        from: Phys2,
+        aim: Phys2,
+        attack: &oar_data::Attack,
+        pierces: bool,
+    ) {
         let line = aim - from;
         let length2 = line.ne * line.ne + line.se * line.se;
-        let hit: Vec<(usize, u32)> = self
+        let mut crossed: Vec<(Fixed, usize)> = self
             .units
             .iter()
             .enumerate()
             .filter(|(_, u)| u.hp > 0 && u.owner.is_some() && u.owner != shot.owner)
-            .filter(|(_, u)| {
+            .filter_map(|(k, u)| {
                 let r = self.type_of(u).radius;
                 let to = u.pos - from;
                 let t = if length2 > Fixed::ZERO {
@@ -310,17 +326,38 @@ impl Sim {
                     Fixed::ZERO
                 };
                 let near = Phys2::new(from.ne + line.ne * t, from.se + line.se * t);
-                (u.pos - near).length() <= r
-            })
-            .map(|(k, u)| {
-                (
-                    k,
-                    crate::combat::damage(self.data(), attack, self.type_of(u)),
-                )
+                ((u.pos - near).length() <= r).then_some((t, k))
             })
             .collect();
-        for (k, d) in hit {
-            self.strike(k, d, shot.shooter, from);
+        crossed.sort_by_key(|&(t, k)| (t, k));
+        let level = attack.blast_level;
+        let mut target_hit = false;
+        for (_, k) in crossed {
+            let u = &self.units[k];
+            let t = self.type_of(u);
+            let is_target = u.id == shot.target;
+            if !is_target && t.blast_defense < level {
+                continue;
+            }
+            let full = crate::combat::damage(self.data(), attack, t);
+            let damage = if is_target { full } else { (full / 2).max(1) };
+            let stops = !pierces || (is_target && t.blast_defense < level);
+            target_hit |= is_target;
+            self.strike(k, damage, shot.shooter, from);
+            if stops {
+                return;
+            }
+        }
+        if target_hit {
+            return;
+        }
+        // The target where the shot lands.
+        if let Some(j) = self.index_of(shot.target).filter(|&j| self.units[j].hp > 0)
+            && self.units[j].owner != shot.owner
+            && self.unit_at(aim, shot.owner) == Some(j)
+        {
+            let damage = crate::combat::damage(self.data(), attack, self.type_of(&self.units[j]));
+            self.strike(j, damage, shot.shooter, from);
         }
     }
 }

@@ -129,12 +129,6 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Also known (0.29.8, from the data):** the extra projectiles are the secondary projectile unit, with its own attack: the Castle's and the Longboat's are the same as the first, the Chu Ko Nu's bolts do 3 pierce against its own 8, a tower's garrison arrows are the Keep's (5 pierce); the siege counts' secondary projectiles have no attack, so they are debris and hurt nothing. Ours uses each one's attack.
 - **Also built (0.29.9):** a volley leaves 1 or 2 projectiles at a time, a batch every 0.05 s, as `00534940` does.
 
-### U-COMBAT-19 Arrows that miss, bolts that pass through, flank attacks
-- **Known:** the projectile units' `hit_mode` is 1 for tower and castle arrows and `vanish_mode` 1 for scorpion bolts; the genie tools read them as "hits any unit" and "passes through".
-- **Ours:** a missed arrow with `hit_mode` 1 hurts another player's unit it lands on; a bolt with `vanish_mode` 1 hurts every other player's unit its line crosses.
-- **Unknown:** the executable's own use of both (not found yet); whether own units are hurt; (a branch of the target's hit, `00533ff0`, reads the creatable's `special_ability` at `+0x1b0`: 1 takes 0.66 of a hit from the front and shows the special graphic, 2 strikes a melee attacker back four times as hard; no unit in AoK's data has either, nor rear or flank modifiers, so neither happens in The Age of Kings).
-- **Find it:** the projectile's update and `00533ff0`.
-
 ### U-COMBAT-14 Minimum range
 - **Known:** the data holds a minimum range (mangonels, trebuchets); Murder Holes adds -1 to it (attribute 20, named `cMinimumRange` in DE's `Constants.xs`).
 - **Ours:** a unit inside its minimum range does not shoot and does not back off.

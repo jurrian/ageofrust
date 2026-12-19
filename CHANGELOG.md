@@ -7,6 +7,14 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.31.2] - 2026-12-20
+
+### Changed
+
+- **Missed shots:** an arrow that is aimed off now hurts the first enemy unit in its way, at half strength, as in The Age of Kings. Tower and castle arrows do this always. Scorpion bolts pass through and hurt every enemy on their line, their target in full and the others at half. Read from the original game's projectile code.
+- **Saves:** the save format is 15; a save holds which arrows in the air were aimed off. Older saves load as before.
+- **Multiplayer:** the protocol number is 53, so this version cannot play against older ones.
+
 ## [0.31.1] - 2026-12-20
 
 ### Changed

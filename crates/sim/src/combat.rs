@@ -408,6 +408,7 @@ impl Sim {
                     unit_type: self.units[i].unit_type,
                     hunting,
                     extra: k > 0,
+                    missed: false,
                     phase: crate::shots::ShotPhase::Waiting { launch_at },
                 };
                 self.shots.push(shot);

@@ -27,6 +27,9 @@ pub struct ShotSave {
     /// Whether it is one of a volley's extra projectiles.
     #[serde(default)]
     pub extra: bool,
+    /// Whether it was aimed off: AoK's shot then hurts others on its way.
+    #[serde(default)]
+    pub missed: bool,
     pub phase: ShotPhaseSave,
 }
 
