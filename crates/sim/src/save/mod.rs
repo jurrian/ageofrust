@@ -21,6 +21,7 @@ mod sim;
 mod v1;
 mod v2;
 mod v3;
+mod v4;
 
 use std::fmt;
 
@@ -31,7 +32,7 @@ pub use compat::{Compat, check};
 pub use schema::*;
 
 /// The save file format written by this game.
-pub const SAVE_FORMAT: u32 = 4;
+pub const SAVE_FORMAT: u32 = 5;
 /// The game version, written into every save.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -43,6 +44,15 @@ pub struct Header {
     pub name: String,
     pub saved_at: u64,
     pub tick: u64,
+    /// The rules the game is played by: `aok` or `de`. A save from before
+    /// rulesets existed has none, and is a Definitive Edition game.
+    #[serde(default = "de_ruleset")]
+    pub ruleset: String,
+}
+
+/// What a save without a ruleset is: the only data there was, DE's.
+fn de_ruleset() -> String {
+    oar_data::Ruleset::BEFORE_RULESETS.id().to_string()
 }
 
 /// A whole save file. The header fields come first and are flat so `peek`
@@ -54,6 +64,8 @@ pub struct SaveFile {
     pub name: String,
     pub saved_at: u64,
     pub tick: u64,
+    /// The rules the game is played by: `aok` or `de`.
+    pub ruleset: String,
     pub data: Checksum,
     pub state: Checksum,
     pub sim: SimSave,
@@ -68,6 +80,7 @@ impl SaveFile {
             name: self.name.clone(),
             saved_at: self.saved_at,
             tick: self.tick,
+            ruleset: self.ruleset.clone(),
         }
     }
 }
@@ -76,9 +89,21 @@ impl SaveFile {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveError {
     Parse(String),
-    Unsupported { format: u32 },
-    TooNew { format: u32 },
-    UnknownName { kind: &'static str, name: String },
+    Unsupported {
+        format: u32,
+    },
+    TooNew {
+        format: u32,
+    },
+    UnknownName {
+        kind: &'static str,
+        name: String,
+    },
+    /// Made under the rules of one game and loaded under another's.
+    WrongRuleset {
+        saved: String,
+        running: String,
+    },
     Invalid(String),
 }
 
@@ -99,6 +124,10 @@ impl fmt::Display for SaveError {
                     "The save refers to a {kind} called \"{name}\" that this game does not have."
                 )
             }
+            SaveError::WrongRuleset { saved, running } => write!(
+                f,
+                "This save was made under the rules of \"{saved}\", and this game is playing the rules of \"{running}\"."
+            ),
             SaveError::Invalid(e) => write!(f, "The save is not valid: {e}"),
         }
     }
@@ -124,12 +153,15 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
         ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))
     } else if format == 1 {
         let old: v1::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
-        Ok(old.migrate().migrate().migrate())
+        Ok(old.migrate().migrate().migrate().migrate())
     } else if format == 2 {
         let old: v2::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
-        Ok(old.migrate().migrate())
+        Ok(old.migrate().migrate().migrate())
     } else if format == 3 {
         let old: v3::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
+        Ok(old.migrate().migrate())
+    } else if format == 4 {
+        let old: v4::SaveFile = ron::from_str(text).map_err(|e| SaveError::Parse(e.to_string()))?;
         Ok(old.migrate())
     } else if format > SAVE_FORMAT {
         Err(SaveError::TooNew { format })
@@ -226,6 +258,7 @@ mod tests {
             name: "slot one".into(),
             saved_at: 1_700_000_000,
             tick: 42,
+            ruleset: "de".into(),
             data: Checksum(u64::MAX),
             state: Checksum(7),
             sim: SimSave {

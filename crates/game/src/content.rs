@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bevy::prelude::Resource;
-use oar_data::{DataError, GameData, SoundManifest, SpriteManifest};
+use oar_data::{DataError, GameData, Ruleset, SoundManifest, SpriteManifest};
 use oar_sim::GameSetup;
 
 use crate::net;
@@ -170,10 +170,11 @@ pub fn sandbox(reason: Option<String>) -> Content {
     }
 }
 
-/// Where `oar-convert convert` writes by default: the folder for the data
-/// format of this build, so builds of other formats keep their own.
-pub fn default_dir() -> Option<PathBuf> {
-    oar_convert::paths::data_dir(std::env::consts::OS, |k| std::env::var(k).ok())
+/// Where `oar-convert convert` writes by default: the folder for the ruleset
+/// and the data format of this build, so builds of other formats, and the
+/// other ruleset, keep their own.
+pub fn default_dir(ruleset: Ruleset) -> Option<PathBuf> {
+    oar_convert::paths::data_dir(std::env::consts::OS, |k| std::env::var(k).ok(), ruleset)
 }
 
 /// The message for a civilisation name the data does not have, with some
@@ -280,11 +281,12 @@ pub fn prepare(
 /// the installed game again if it is out of date; progress goes to the
 /// console, since the window is not open yet. `None` when the folder is
 /// current or was just converted; else the warning to show with the sandbox.
-pub fn prepare_default() -> Option<String> {
-    let dir = default_dir()?;
-    // Data made before the folders were numbered, of the right format, moves
-    // into this build's folder rather than being converted again.
-    if let Some(root) = dir.parent()
+pub fn prepare_default(ruleset: Ruleset) -> Option<String> {
+    let dir = default_dir(ruleset)?;
+    // DE data made before the folders were numbered, of the right format,
+    // moves into this build's folder rather than being converted again.
+    if ruleset == Ruleset::De
+        && let Some(root) = dir.parent()
         && oar_convert::paths::adopt_legacy(root, oar_data::DATA_FORMAT)
     {
         eprintln!(
@@ -297,20 +299,46 @@ pub fn prepare_default() -> Option<String> {
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from);
     let source = home.and_then(|h| oar_convert::game::find(&h));
+    // The Age of Kings' rules need its own install too; DE's art is still used.
+    let aok = (ruleset == Ruleset::Aok)
+        .then(|| {
+            let root = dir.parent()?;
+            oar_convert::paths::find_aok(root, std::env::var_os("OAR_AOK_PATH").map(PathBuf::from))
+        })
+        .flatten();
+    if ruleset == Ruleset::Aok
+        && aok.is_none()
+        && oar_convert::pipeline::freshness(&dir) != oar_convert::pipeline::Freshness::Current
+    {
+        let warning = format!(
+            "The Age of Kings was not found to convert its rules from, so the sandbox is played instead. Convert it once with `oar-convert convert --aok FOLDER` (the folder with GAME/DATA/EMPIRES2.DAT in it; the game remembers it), or set OAR_AOK_PATH. `--ruleset de` plays the Definitive Edition rules instead. There is no converted data in {} either.",
+            dir.display()
+        );
+        eprintln!("{warning}");
+        return Some(warning);
+    }
     let result = prepare(&dir, source, &mut |game, out| {
         eprintln!(
-            "The game data in {} is missing or out of date. Converting {}: this takes a few minutes.",
+            "The game data in {} is missing or out of date. Converting {} ({}): this takes a few minutes.",
             out.display(),
-            game.display()
+            game.display(),
+            ruleset.title()
         );
-        oar_convert::pipeline::convert(game, out, true, true, &mut |line| eprintln!("{line}"))
-            .map(|_| ())
+        let install = oar_convert::pipeline::Install {
+            ruleset,
+            de: game,
+            aok: aok.as_deref(),
+        };
+        oar_convert::pipeline::convert_install(&install, out, true, true, &mut |line| {
+            eprintln!("{line}");
+        })
+        .map(|_| ())
     });
     let tidy = |dir: &Path| {
         // Old formats' folders hold several GB each: only this build's and
         // the newest other one are kept.
         if let Some(root) = dir.parent() {
-            for gone in oar_convert::paths::tidy(root, oar_data::DATA_FORMAT) {
+            for gone in oar_convert::paths::tidy(root, oar_data::DATA_FORMAT, ruleset) {
                 eprintln!("Removed the old game data in {}.", gone.display());
             }
         }
@@ -333,11 +361,11 @@ pub fn prepare_default() -> Option<String> {
 }
 
 /// The content the options ask for.
-pub fn load(choice: &net::Content) -> Content {
+pub fn load(choice: &net::Content, ruleset: Ruleset) -> Content {
     match choice {
         net::Content::Sandbox => sandbox(None),
         net::Content::Dir(dir) => load_from(Some(dir.clone())),
-        net::Content::Default => load_from(default_dir()),
+        net::Content::Default => load_from(default_dir(ruleset)),
     }
 }
 

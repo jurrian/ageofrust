@@ -39,6 +39,7 @@ pub fn capture(
         name: name.to_string(),
         saved_at,
         tick: game.sim.tick(),
+        ruleset: game.data.ruleset.id().to_string(),
         data: game.data.checksum(),
         state: game.sim.checksum(),
         sim: game.sim.to_save(),
@@ -59,6 +60,17 @@ pub fn describe_load_error(error: &SaveError, saved_version: &str) -> String {
         SaveError::UnknownName { kind, name } => format!(
             "this save uses the {kind} `{name}`, which this version does not have (saved in version {saved_version})"
         ),
+        SaveError::WrongRuleset { saved, running } => {
+            let title = |id: &str| {
+                oar_data::Ruleset::parse(id)
+                    .map_or_else(|| id.to_string(), |r| r.title().to_string())
+            };
+            format!(
+                "this save was made under the rules of {}, and this game is playing {}; start the game with `--ruleset {saved}` to load it (saved in version {saved_version})",
+                title(saved),
+                title(running)
+            )
+        }
         other => format!("{other} (saved in version {saved_version})"),
     }
 }
@@ -80,6 +92,14 @@ pub fn loaded_game(
     stop_at: Option<u64>,
     feedback: Option<String>,
 ) -> Result<Game, SaveError> {
+    // A save is played by the rules it was made under, never by another's:
+    // it would load by names and then run on other numbers.
+    if file.ruleset != data.ruleset.id() {
+        return Err(SaveError::WrongRuleset {
+            saved: file.ruleset.clone(),
+            running: data.ruleset.id().to_string(),
+        });
+    }
     let sim = Sim::from_save(data.clone(), &file.sim)?;
     let client = &file.client;
     if client.start_units > MAX_START_UNITS {
@@ -604,6 +624,7 @@ mod tests {
             name: name.to_string(),
             saved_at,
             tick: 7,
+            ruleset: "de".to_string(),
             data: Checksum(1),
             state: Checksum(2),
             sim: SimSave {
@@ -794,6 +815,32 @@ mod tests {
         );
         let other = describe_load_error(&SaveError::Invalid("bad".into()), "0.2.1");
         assert!(other.contains("bad") && other.ends_with("(saved in version 0.2.1)"));
+    }
+
+    #[test]
+    fn a_save_is_not_loaded_under_the_rules_of_another_game() {
+        let g = game();
+        let mut file = capture(&g, [0.0; 3], "x", 1).unwrap();
+        assert_eq!(file.ruleset, "de", "the sandbox is a DE game");
+        assert!(loaded_game(g.data.clone(), &file, None, None).is_ok());
+        file.ruleset = "aok".into();
+        let e = loaded_game(g.data.clone(), &file, None, None)
+            .err()
+            .unwrap();
+        assert_eq!(
+            e,
+            SaveError::WrongRuleset {
+                saved: "aok".into(),
+                running: "de".into()
+            }
+        );
+        let said = describe_load_error(&e, "0.20.0");
+        assert!(
+            said.contains("The Age of Kings")
+                && said.contains("Definitive Edition")
+                && said.contains("--ruleset aok"),
+            "{said}"
+        );
     }
 
     #[test]

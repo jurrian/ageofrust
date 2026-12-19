@@ -106,11 +106,13 @@ pub fn crest_stem(civ: &str, stems: &BTreeSet<String>) -> Option<String> {
 
 /// Copies each civ's tech tree button, in its three states, to
 /// `<out>/crests/<civ>.png`, `_hover.png` and `_pressed.png`; returns how
-/// many civs have one.
+/// many civs have one. Each civ is its name in the data and the name the
+/// game's art knows it by (they differ for the Germans of The Age of Kings,
+/// DE's Teutons).
 pub fn export_crests(
     game: &Path,
     out: &Path,
-    civs: &[String],
+    civs: &[(String, String)],
     report: &mut Report,
 ) -> Result<usize, String> {
     let from = game.join(TEXTURES).join(CRESTS);
@@ -126,8 +128,8 @@ pub fn export_crests(
         .collect();
     let to = out.join("crests");
     let mut found = 0;
-    for civ in civs {
-        let Some(stem) = crest_stem(civ, &stems) else {
+    for (civ, lookup) in civs {
+        let Some(stem) = crest_stem(lookup, &stems) else {
             report.note("civilisations without a tech tree button");
             continue;
         };
@@ -324,12 +326,33 @@ mod tests {
         }
         let out = game.join("out");
         let mut report = Report::default();
-        let civs = ["british".to_string(), "martians".to_string()];
+        let same = |c: &str| (c.to_string(), c.to_string());
+        let civs = [same("british"), same("martians")];
         assert_eq!(export_crests(&game, &out, &civs, &mut report).unwrap(), 1);
         for name in ["british.png", "british_hover.png", "british_pressed.png"] {
             assert!(out.join("crests").join(name).is_file(), "{name}");
         }
         assert_eq!(report.count("civilisations without a tech tree button"), 1);
+        std::fs::remove_dir_all(&game).ok();
+    }
+
+    #[test]
+    fn a_civ_is_found_by_the_name_the_art_knows_it_by() {
+        let game = game("crest-names");
+        let path = game
+            .join(TEXTURES)
+            .join(CRESTS)
+            .join("menu_techtree_teutons.png");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"png").unwrap();
+        let out = game.join("out");
+        let mut report = Report::default();
+        let civs = [("germans".to_string(), "teutons".to_string())];
+        assert_eq!(export_crests(&game, &out, &civs, &mut report).unwrap(), 1);
+        assert!(
+            out.join("crests/germans.png").is_file(),
+            "written under the data's name"
+        );
         std::fs::remove_dir_all(&game).ok();
     }
 

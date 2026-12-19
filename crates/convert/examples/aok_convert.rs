@@ -89,6 +89,69 @@ fn main() {
     for m in &missing {
         println!("  {m}");
     }
+    // All civilisations: a converted unit counts as matched if any civ has the DE unit under the same id and name.
+    fn any(d: &oar_convert::dat::Dat, id: usize) -> Option<&oar_convert::dat::units::Unit> {
+        d.civs.iter().find_map(|c| c.units.get(id)?.as_ref())
+    }
+    let unmatched: Vec<String> = names
+        .iter()
+        .filter(|&(&id, _)| match (any(&dat, id), any(&de, id)) {
+            (Some(a), Some(d)) => a.object.tail.name != d.object.tail.name,
+            _ => true,
+        })
+        .map(|(id, n)| {
+            format!(
+                "{id} {n} (AoK {:?}, DE {:?})",
+                any(&dat, *id).map(|u| u.object.tail.name.clone()),
+                any(&de, *id).map(|u| u.object.tail.name.clone())
+            )
+        })
+        .collect();
+    println!(
+        "converted units without a DE unit of the same id and name, in any civ: {} of {}",
+        unmatched.len(),
+        names.len()
+    );
+    for u in &unmatched {
+        println!("  {u}");
+    }
+    // Technologies: the same id in DE with the same cost and research time?
+    let tech_names = map::tech_names(&dat, &strings);
+    let (mut same, mut diff_cost, mut none) = (0, Vec::new(), 0);
+    for (&id, name) in &tech_names {
+        let (Some(a), Some(d)) = (dat.techs.get(id), de.techs.get(id)) else {
+            none += 1;
+            continue;
+        };
+        let cost = |t: &oar_convert::dat::techs::Tech| -> Vec<(i16, i16)> {
+            t.head
+                .research_costs
+                .iter()
+                .filter(|c| c.enabled != 0)
+                .map(|c| (c.kind, c.amount))
+                .collect()
+        };
+        if cost(a) == cost(d) && a.location.research_time == d.location.research_time {
+            same += 1;
+        } else {
+            diff_cost.push(format!(
+                "{id} {name}: AoK {:?} {}s / DE {:?} {}s ({})",
+                cost(a),
+                a.location.research_time,
+                cost(d),
+                d.location.research_time,
+                d.name
+            ));
+        }
+    }
+    println!(
+        "converted techs: {}; same id has the same cost and time in DE: {same}; differ: {}; no DE tech at the id: {none}",
+        tech_names.len(),
+        diff_cost.len()
+    );
+    for t in diff_cost.iter().take(12) {
+        println!("  {t}");
+    }
     let wanted = [
         "villager",
         "militia",

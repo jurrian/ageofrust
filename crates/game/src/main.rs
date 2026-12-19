@@ -139,11 +139,11 @@ fn main() -> AppExit {
     // the game install when it is old, or the sandbox with a warning when
     // there is no install to convert.
     let outdated = (options.content == net::Content::Default)
-        .then(content::prepare_default)
+        .then(|| content::prepare_default(options.ruleset))
         .flatten();
     let content = match outdated {
         Some(warning) => content::sandbox(Some(warning)),
-        None => content::load(&options.content),
+        None => content::load(&options.content, options.ruleset),
     };
     match content.notice() {
         Some(notice) => {

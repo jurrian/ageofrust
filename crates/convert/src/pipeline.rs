@@ -7,6 +7,7 @@ use crate::dat::{self, Dat};
 use crate::game;
 use crate::incremental::{self, Fingerprint, Outcome, Stages};
 use crate::map::Report;
+use oar_data::Ruleset;
 
 /// The palette of minimap colours, relative to the game folder.
 const PALETTE_PATH: &str = "resources/_common/palettes/original.pal";
@@ -27,6 +28,29 @@ macro_rules! say {
 const SPRITES_VERSION: u32 = 1;
 const SOUNDS_VERSION: u32 = 1;
 const UI_VERSION: u32 = 1;
+
+/// What a conversion reads: the rules of one game, and the art of DE.
+#[derive(Clone, Copy, Debug)]
+pub struct Install<'a> {
+    /// Whose rules are written.
+    pub ruleset: Ruleset,
+    /// The DE install: the art, the sounds and the interface, and for the DE
+    /// ruleset the rules too.
+    pub de: &'a Path,
+    /// The Age of Kings install, which its ruleset needs.
+    pub aok: Option<&'a Path>,
+}
+
+impl<'a> Install<'a> {
+    /// DE's rules and art, from the DE install alone.
+    pub fn de(game: &'a Path) -> Self {
+        Install {
+            ruleset: Ruleset::De,
+            de: game,
+            aok: None,
+        }
+    }
+}
 
 /// A number for the game install, which changes when the game is updated: its
 /// data file, the strings, and the size of the executable.
@@ -50,10 +74,35 @@ pub fn read_dat(game_path: &Path) -> Result<(Dat, usize), String> {
     Ok((dat, bytes.len()))
 }
 
+/// Reads The Age of Kings' data file, and the number of bytes it inflates to.
+pub fn read_aok(aok_path: &Path) -> Result<(crate::aok::AokDat, usize), String> {
+    let dat_path = aok_path.join(crate::aok::DAT_PATH);
+    let packed =
+        std::fs::read(&dat_path).map_err(|e| format!("cannot read {}: {e}", dat_path.display()))?;
+    let bytes = dat::inflate(&packed)?;
+    let dat = crate::aok::AokDat::read(&bytes).map_err(|e| e.to_string())?;
+    Ok((dat, bytes.len()))
+}
+
+/// The rules of a conversion, in the shape of DE's records, with the text
+/// they are named by.
+struct Rules {
+    /// The rules.
+    dat: Dat,
+    /// The names and the text.
+    strings: crate::strings::Strings,
+    /// DE's pairs of units trained in two buildings (only DE has them).
+    shared: crate::shared::SharedBuildings,
+    /// A number that changes when the rules' source does.
+    fingerprint: u64,
+    /// The names the art knows each civilisation by.
+    civ_art: Vec<(String, String)>,
+}
+
 /// Converts the game in `game_path` into `out`: its data, and unless
 /// `sprites` is false its sprites and sounds, unless `data_too` is false
 /// only those. Progress lines go to `say`; the result is the report of what
-/// was left out or changed.
+/// was left out or changed. DE's rules; see [`convert_install`].
 pub fn convert(
     game_path: &Path,
     out: &Path,
@@ -61,30 +110,44 @@ pub fn convert(
     data_too: bool,
     say: &mut dyn FnMut(String),
 ) -> Result<Report, String> {
-    let (dat, _) = read_dat(game_path)?;
+    convert_install(&Install::de(game_path), out, sprites, data_too, say)
+}
+
+/// Converts `install` into `out`; see [`convert`].
+pub fn convert_install(
+    install: &Install<'_>,
+    out: &Path,
+    sprites: bool,
+    data_too: bool,
+    say: &mut dyn FnMut(String),
+) -> Result<Report, String> {
+    let game_path = install.de;
+    let (de_dat, _) = read_dat(game_path)?;
     let strings_path = game_path.join(STRINGS_PATH);
-    let text = std::fs::read_to_string(&strings_path)
+    let de_text = std::fs::read_to_string(&strings_path)
         .map_err(|e| format!("cannot read {}: {e}", strings_path.display()))?;
     let palette_path = game_path.join(PALETTE_PATH);
     let palette = std::fs::read_to_string(&palette_path)
         .map_err(|e| format!("cannot read {}: {e}", palette_path.display()))?;
-    let strings = crate::strings::Strings::parse(&text);
-    // DE's pairs of units trained in two buildings; without the file every
-    // listed building trains the unit.
-    let shared_path = game_path.join(crate::shared::PATH);
-    let shared = match std::fs::read_to_string(&shared_path) {
-        Ok(json) => crate::shared::SharedBuildings::parse(&json)?,
-        Err(_) => crate::shared::SharedBuildings::default(),
-    };
-    let (data, mut report) = crate::map::convert_with(
-        &dat,
-        &strings,
-        &crate::map::parse_palette(&palette),
-        &shared,
-    );
-    if shared.0.is_empty() {
+    let palette = crate::map::parse_palette(&palette);
+    let rules = match install.ruleset {
+        Ruleset::De => de_rules(&de_dat, game_path, &de_text),
+        Ruleset::Aok => {
+            let aok_path = install.aok.ok_or(
+                "The Age of Kings is not installed where it was looked for: give its folder with --aok PATH or OAR_AOK_PATH",
+            )?;
+            aok_rules(&de_dat, aok_path)
+        }
+    }?;
+    let (mut data, mut report) =
+        crate::map::convert_with(&rules.dat, &rules.strings, &palette, &rules.shared);
+    data.ruleset = install.ruleset;
+    if install.ruleset == Ruleset::De && rules.shared.0.is_empty() {
         report.note("sharedbuildings.json missing: paired units train in both buildings");
     }
+    // The art: DE's. Each unit of the rules gets what the DE unit with the
+    // same id has.
+    let assets = &de_dat;
     std::fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
     if data_too {
         // The format file is written last: one that is there means the
@@ -95,26 +158,31 @@ pub fn convert(
         std::fs::write(out.join("data.ron"), ron).map_err(|e| e.to_string())?;
         let maps = out.join("maps");
         let scripts = crate::maps::copy_scripts(game_path, &maps)?;
-        let ids =
-            ron::ser::to_string(&crate::map::map_ids(&dat, &strings)).map_err(|e| e.to_string())?;
+        let ids = ron::ser::to_string(&crate::map::map_ids(&rules.dat, &rules.strings))
+            .map_err(|e| e.to_string())?;
         std::fs::write(maps.join("ids.ron"), ids).map_err(|e| e.to_string())?;
         say!(say, "copied {scripts} random map scripts");
         say!(
             say,
-            "wrote {} terrains, {} unit types, {} technologies and {} civilisations to {}",
+            "wrote {} terrains, {} unit types, {} technologies and {} civilisations of {} to {}",
             data.terrains.len(),
             data.unit_types.len(),
             data.techs.len(),
             data.civs.len(),
+            install.ruleset.title(),
             out.display()
         );
     }
     // The slow parts are kept when nothing they depend on has changed, or
     // taken from the converted folder of another data format.
-    let game_fp = game_fingerprint(game_path, &text);
+    let game_fp = Fingerprint::default()
+        .with(&game_fingerprint(game_path, &de_text).to_le_bytes())
+        .with(&rules.fingerprint.to_le_bytes())
+        .with(install.ruleset.id().as_bytes())
+        .finish();
     let mut stages = Stages::new(out, incremental::donors(out));
-    let unit_names = crate::map::unit_names(&dat, &strings);
-    let terrain_names = crate::map::terrain_names(&dat, &strings);
+    let unit_names = crate::map::unit_names(&rules.dat, &rules.strings);
+    let terrain_names = crate::map::terrain_names(&rules.dat, &rules.strings);
     let tell = |name: &str, outcome: Outcome, say: &mut dyn FnMut(String)| match outcome {
         Outcome::Ran => {}
         Outcome::Kept => say!(say, "kept the {name}: nothing changed"),
@@ -138,7 +206,7 @@ pub fn convert(
                     .min(6);
                 let started = std::time::Instant::now();
                 let (manifest, bytes) = crate::sprites::export(
-                    &dat,
+                    assets,
                     &unit_names,
                     game_path,
                     &out.join("sprites"),
@@ -147,7 +215,13 @@ pub fn convert(
                 )?;
                 let ron = ron::ser::to_string(&manifest).map_err(|e| e.to_string())?;
                 std::fs::write(out.join("sprites.ron"), ron).map_err(|e| e.to_string())?;
-                crate::sprites::export_terrains(&dat, game_path, &out.join("terrain"), report)?;
+                // The terrains the rules have, with the textures of the art's.
+                crate::sprites::export_terrains(
+                    &rules.dat,
+                    game_path,
+                    &out.join("terrain"),
+                    report,
+                )?;
                 say!(
                     say,
                     "wrote {} sprite sheets ({} MB) in {:.0?}",
@@ -164,6 +238,7 @@ pub fn convert(
             .with(&SOUNDS_VERSION.to_le_bytes())
             .with_debug(&unit_names)
             .with_debug(&terrain_names)
+            .with_debug(&rules.civ_art)
             .finish();
         let outcome = stages.stage(
             "sounds",
@@ -173,7 +248,8 @@ pub fn convert(
             |report| {
                 let started = std::time::Instant::now();
                 let (sounds, files) = crate::sounds::export(
-                    &dat,
+                    assets,
+                    &rules.civ_art,
                     &unit_names,
                     &terrain_names,
                     game_path,
@@ -194,14 +270,13 @@ pub fn convert(
         tell("sounds", outcome, say);
     }
     // The interface: its textures, fonts, crests, civilisation styles and icons.
-    let wanted = crate::map::icon_sources(&dat, &strings);
-    let styles = crate::map::civ_styles(&dat);
-    let civ_names = crate::map::civ_name_list(&dat);
+    let wanted = crate::map::icon_sources_with(&rules.dat, assets, &rules.strings);
+    let styles = crate::map::civ_styles_with(&rules.dat, assets);
     let fp = Fingerprint::default()
         .with(&game_fp.to_le_bytes())
         .with(&UI_VERSION.to_le_bytes())
         .with_debug(&styles)
-        .with_debug(&civ_names)
+        .with_debug(&rules.civ_art)
         .with_debug(&wanted)
         .finish();
     let outcome = stages.stage("interface", fp, &["ui"], &mut report, |report| {
@@ -211,7 +286,7 @@ pub fn convert(
         std::fs::write(out.join("ui/civ_styles.ron"), styles).map_err(|e| e.to_string())?;
         let fonts = crate::ui::export_fonts(game_path, &out.join("ui"), report)?;
         say!(say, "copied {fonts} interface fonts");
-        let crests = crate::ui::export_crests(game_path, &out.join("ui"), &civ_names, report)?;
+        let crests = crate::ui::export_crests(game_path, &out.join("ui"), &rules.civ_art, report)?;
         say!(
             say,
             "copied the tech tree buttons of {crests} civilisations"
@@ -224,10 +299,11 @@ pub fn convert(
     // DE's own hotkeys, where the game has them.
     match std::fs::read_to_string(game_path.join(crate::hotkeys::PATH)) {
         Ok(json) => {
-            let panels: std::collections::BTreeSet<String> = crate::map::unit_names(&dat, &strings)
-                .into_values()
-                .collect();
-            let targets = crate::map::hotkey_targets(&dat, &strings);
+            let panels: std::collections::BTreeSet<String> =
+                crate::map::unit_names(&rules.dat, &rules.strings)
+                    .into_values()
+                    .collect();
+            let targets = crate::map::hotkey_targets_with(&rules.dat, assets, &rules.strings);
             let hotkeys = crate::hotkeys::parse(&json, &targets, &panels)?;
             let text = ron::ser::to_string(&hotkeys).map_err(|e| e.to_string())?;
             std::fs::write(out.join("hotkeys.ron"), text).map_err(|e| e.to_string())?;
@@ -246,6 +322,47 @@ pub fn convert(
             .map_err(|e| e.to_string())?;
     }
     Ok(report)
+}
+
+/// DE's rules: its file, its text and its pairs of units.
+fn de_rules(de: &Dat, game_path: &Path, text: &str) -> Result<Rules, String> {
+    let shared_path = game_path.join(crate::shared::PATH);
+    let shared = match std::fs::read_to_string(&shared_path) {
+        Ok(json) => crate::shared::SharedBuildings::parse(&json)?,
+        Err(_) => crate::shared::SharedBuildings::default(),
+    };
+    let names = crate::map::civ_name_list(de);
+    Ok(Rules {
+        dat: de.clone(),
+        strings: crate::strings::Strings::parse(text),
+        shared,
+        fingerprint: 0,
+        civ_art: names.iter().map(|n| (n.clone(), n.clone())).collect(),
+    })
+}
+
+/// The Age of Kings' rules, in DE's record shapes, with its own text and the
+/// terrains showing DE's art.
+fn aok_rules(de: &Dat, aok_path: &Path) -> Result<Rules, String> {
+    let (aok, _) = read_aok(aok_path)?;
+    let mut dat = crate::aok::adapt::to_dat(&aok);
+    crate::aok::adapt::take_terrain_art(&mut dat, de);
+    let language_path = aok_path.join(crate::aok::LANGUAGE_PATH);
+    let language = std::fs::read(&language_path)
+        .map_err(|e| format!("cannot read {}: {e}", language_path.display()))?;
+    let strings = crate::aok::language::strings(&language)?;
+    let packed = std::fs::read(aok_path.join(crate::aok::DAT_PATH)).unwrap_or_default();
+    let fingerprint = Fingerprint::default()
+        .with(&packed)
+        .with(&language)
+        .finish();
+    Ok(Rules {
+        civ_art: crate::map::civ_art_names(&dat, de),
+        dat,
+        strings,
+        shared: crate::shared::SharedBuildings::default(),
+        fingerprint,
+    })
 }
 
 /// Whether a converted data folder is usable as it is.

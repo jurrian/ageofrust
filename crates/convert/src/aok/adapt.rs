@@ -468,6 +468,21 @@ fn tech(t: &techs::Tech) -> dtechs::Tech {
     }
 }
 
+/// Gives the terrains the sprite files of the terrains DE has at the same
+/// places in its list (the 32 of The Age of Kings are the first of DE's), as
+/// the art is DE's. A terrain DE has no counterpart for keeps its own.
+pub fn take_terrain_art(dat: &mut Dat, de: &Dat) {
+    for (terrain, de_terrain) in dat
+        .terrain_block
+        .terrains
+        .iter_mut()
+        .zip(&de.terrain_block.terrains)
+    {
+        terrain.filename = de_terrain.filename.clone();
+        terrain.slp_id = de_terrain.slp_id;
+    }
+}
+
 /// The AoK data as DE records. Graphics keep AoK's own frame counts and
 /// frame times, which is what the rules need (attack animation lengths); the
 /// sprites themselves are DE's and come from another table.

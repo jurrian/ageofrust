@@ -6,6 +6,12 @@
 //! Conquerors*. It is read like the DE file (`crate::dat`), field by field,
 //! and every byte must belong to a record.
 
+/// The data file, relative to the install folder.
+pub const DAT_PATH: &str = "GAME/DATA/EMPIRES2.DAT";
+
+/// The language file, which holds the game's text, relative to the install folder.
+pub const LANGUAGE_PATH: &str = "GAME/LANGUAGE.DLL";
+
 pub mod adapt;
 pub mod language;
 pub mod techs;

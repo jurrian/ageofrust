@@ -57,16 +57,24 @@ pub fn sound_list(json: &str) -> Vec<(String, String)> {
 
 /// The Wwise switch states that stand for each civilisation, by state id.
 pub fn civ_states(civs: &[String]) -> BTreeMap<u32, String> {
+    let pairs: Vec<(String, String)> = civs.iter().map(|c| (c.clone(), c.clone())).collect();
+    civ_states_for(&pairs)
+}
+
+/// Like [`civ_states`], for civilisations that go by one name in the data and
+/// another in the sound banks: each pair is the name in the data and the name
+/// the banks know it by.
+pub fn civ_states_for(civs: &[(String, String)]) -> BTreeMap<u32, String> {
     let mut out = BTreeMap::new();
-    for civ in civs {
+    for (civ, lookup) in civs {
         let alias = STATE_ALIASES
             .iter()
-            .find(|(c, _)| c == civ)
+            .find(|(c, _)| c == lookup)
             .map(|(_, s)| *s);
         for state in alias
             .into_iter()
             .map(String::from)
-            .chain([civ.clone(), format!("{civ}s")])
+            .chain([lookup.clone(), format!("{lookup}s")])
         {
             out.entry(fnv1(&state)).or_insert_with(|| civ.clone());
         }
@@ -211,14 +219,14 @@ fn graphic_events(graphic: &crate::dat::graphics::Graphic) -> Vec<(u16, u32)> {
 /// files were written.
 pub fn export(
     dat: &Dat,
+    civs: &[(String, String)],
     units: &BTreeMap<usize, String>,
     terrains: &BTreeMap<usize, String>,
     game: &Path,
     out: &Path,
     report: &mut Report,
 ) -> Result<(SoundManifest, usize), String> {
-    let civs = crate::map::civ_names(dat);
-    let states = civ_states(&civs);
+    let states = civ_states_for(civs);
     let state_ids: BTreeSet<u32> = states.keys().copied().collect();
     let packages = packages(game)?;
 

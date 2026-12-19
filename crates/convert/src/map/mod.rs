@@ -99,6 +99,8 @@ pub fn convert_with(
         unit_types: units.types,
         techs: techs.techs,
         civs,
+        // This converter reads DE's file; the Age of Kings' data is marked by its caller.
+        ruleset: oar_data::Ruleset::De,
     };
     (data, report)
 }
@@ -154,10 +156,27 @@ pub fn civ_name_list(dat: &Dat) -> Vec<String> {
 
 /// The panel style of each civilisation but Gaia, by converted civ name.
 pub fn civ_styles(dat: &Dat) -> BTreeMap<String, String> {
-    civs::civ_names(dat)
+    civ_styles_with(dat, dat)
+}
+
+/// Like [`civ_styles`], with the styles taken from the civilisation of
+/// `assets` at the same place in the list (the rules and the art can come
+/// from two games, whose civilisations share their order).
+pub fn civ_styles_with(rules: &Dat, assets: &Dat) -> BTreeMap<String, String> {
+    civs::civ_names(rules)
         .into_iter()
-        .zip(dat.civs.iter().skip(1))
+        .zip(assets.civs.iter().skip(1))
         .map(|(name, civ)| (name, crate::ui::style_for(civ.icon_set).to_string()))
+        .collect()
+}
+
+/// For each civilisation but Gaia, its converted name and the name `assets`
+/// gives the civilisation at the same place in the list, which is what the
+/// art and the sounds are found by.
+pub fn civ_art_names(rules: &Dat, assets: &Dat) -> Vec<(String, String)> {
+    civs::civ_names(rules)
+        .into_iter()
+        .zip(civs::civ_names(assets))
         .collect()
 }
 
@@ -174,6 +193,17 @@ fn string_number(raw: u32) -> Option<u32> {
 /// The converted names that DE's hotkey entries stand for, by string number:
 /// a unit's creation string plus 10000, a technology's name string plus 11000.
 pub fn hotkey_targets(dat: &Dat, strings: &Strings) -> BTreeMap<u32, Vec<String>> {
+    hotkey_targets_with(dat, dat, strings)
+}
+
+/// Like [`hotkey_targets`], with the names of `rules` and the string numbers
+/// of the unit or technology of `assets` at the same id: DE's hotkey entries
+/// are found by DE's string numbers.
+pub fn hotkey_targets_with(
+    dat: &Dat,
+    assets: &Dat,
+    strings: &Strings,
+) -> BTreeMap<u32, Vec<String>> {
     let mut report = Report::default();
     // The same naming order as `convert`: units, then technologies.
     let mut names = Names::new(strings);
@@ -181,14 +211,14 @@ pub fn hotkey_targets(dat: &Dat, strings: &Strings) -> BTreeMap<u32, Vec<String>
     let techs = techs::convert_techs(dat, &mut names, &mut units, &mut report);
     let mut out: BTreeMap<u32, Vec<String>> = BTreeMap::new();
     for (&id, name) in &units.names {
-        if let Some(unit) = dat.civs.iter().find_map(|c| c.units.get(id)?.as_ref())
+        if let Some(unit) = assets.civs.iter().find_map(|c| c.units.get(id)?.as_ref())
             && let Some(creation) = string_number(unit.object.head.language_dll_creation)
         {
             out.entry(creation + 10_000).or_default().push(name.clone());
         }
     }
     for (&id, name) in &techs.names {
-        if let Some(tech) = dat.techs.get(id)
+        if let Some(tech) = assets.techs.get(id)
             && let Some(dll) = string_number(tech.head.language_dll_name)
         {
             out.entry(dll + 11_000).or_default().push(name.clone());
@@ -200,6 +230,13 @@ pub fn hotkey_targets(dat: &Dat, strings: &Strings) -> BTreeMap<u32, Vec<String>
 /// The icons the interface needs: one for each converted unit type and
 /// technology that has one, under the name [`convert`] gives it.
 pub fn icon_sources(dat: &Dat, strings: &Strings) -> Vec<crate::icons::Wanted> {
+    icon_sources_with(dat, dat, strings)
+}
+
+/// Like [`icon_sources`], with the names of `rules` and the icon of the unit
+/// or technology of `assets` at the same id: the icon numbers of two games do
+/// not agree, the ids of the things they name mostly do.
+pub fn icon_sources_with(dat: &Dat, assets: &Dat, strings: &Strings) -> Vec<crate::icons::Wanted> {
     use crate::icons::{Kind, Wanted};
     let mut report = Report::default();
     // The same naming order as `convert`: units, then technologies.
@@ -208,7 +245,7 @@ pub fn icon_sources(dat: &Dat, strings: &Strings) -> Vec<crate::icons::Wanted> {
     let techs = techs::convert_techs(dat, &mut names, &mut units, &mut report);
     let mut wanted = Vec::new();
     for (&id, name) in &units.names {
-        let Some(unit) = dat.civs.iter().find_map(|c| c.units.get(id)?.as_ref()) else {
+        let Some(unit) = assets.civs.iter().find_map(|c| c.units.get(id)?.as_ref()) else {
             continue;
         };
         let kind = if unit.unit_type == 80 {
@@ -223,7 +260,7 @@ pub fn icon_sources(dat: &Dat, strings: &Strings) -> Vec<crate::icons::Wanted> {
         });
     }
     for (&id, name) in &techs.names {
-        if let Some(tech) = dat.techs.get(id) {
+        if let Some(tech) = assets.techs.get(id) {
             wanted.push(Wanted {
                 name: name.clone(),
                 icon: tech.head.icon_id,
@@ -238,6 +275,14 @@ pub fn icon_sources(dat: &Dat, strings: &Strings) -> Vec<crate::icons::Wanted> {
 /// The names [`convert`] gives the converted unit types, by source unit id.
 pub fn unit_names(dat: &Dat, strings: &Strings) -> BTreeMap<usize, String> {
     units::convert_units(dat, &mut Names::new(strings), &mut Report::default()).names
+}
+
+/// The names [`convert`] gives the converted technologies, by source tech id.
+pub fn tech_names(dat: &Dat, strings: &Strings) -> BTreeMap<usize, String> {
+    let mut report = Report::default();
+    let mut names = Names::new(strings);
+    let mut units = units::convert_units(dat, &mut names, &mut report);
+    techs::convert_techs(dat, &mut names, &mut units, &mut report).names
 }
 
 /// The names the enabled terrains get, by terrain id.

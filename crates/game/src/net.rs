@@ -47,6 +47,9 @@ pub struct Options {
     /// The converted name of the civilisation the local player plays, in a
     /// single player game; the data's first civ when not given.
     pub civ: Option<String>,
+    /// Whose rules are played when the data is the default: The Age of Kings
+    /// unless `--ruleset de` says otherwise.
+    pub ruleset: oar_data::Ruleset,
     /// Enemy units to place next to the local player's town centre at the
     /// start of a single player game: the unit type name and how many.
     pub enemy: Option<(String, usize)>,
@@ -64,7 +67,7 @@ pub enum Content {
 }
 
 /// How to use the options.
-pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--map NAME] [--seed N] [--no-ai] [--mute] [--civ NAME] [--enemy NAME[:COUNT]] [--name NAME] [--load SLOT] [--save SLOT] [--exit-at TICK] [--screenshot PATH.png] [--bench FILE] | --version";
+pub const USAGE: &str = "usage: oar-game [--play | --host PORT | --join ADDRESS:PORT] [--sandbox | --data DIR] [--ruleset aok|de] [--map NAME] [--seed N] [--no-ai] [--mute] [--civ NAME] [--enemy NAME[:COUNT]] [--name NAME] [--load SLOT] [--save SLOT] [--exit-at TICK] [--screenshot PATH.png] [--bench FILE] | --version";
 
 /// Parses the command-line arguments, without the program name.
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -82,6 +85,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
         load: None,
         save: None,
         civ: None,
+        ruleset: oar_data::Ruleset::DEFAULT,
         enemy: None,
     };
     let mut map_given = false;
@@ -103,6 +107,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
             "--no-ai" => options.ai = false,
             "--mute" => options.mute = true,
             "--civ" => options.civ = Some(value()?.to_lowercase()),
+            "--ruleset" => {
+                let name = value()?;
+                options.ruleset = oar_data::Ruleset::parse(&name)
+                    .ok_or_else(|| format!("unknown ruleset {name:?}, expected aok or de"))?;
+            }
             "--enemy" => options.enemy = Some(crate::enemies::parse_enemy(&value()?)?),
             "--seed" => {
                 let seed = value()?;
@@ -238,10 +247,26 @@ mod tests {
                 load: None,
                 save: None,
                 civ: None,
+                ruleset: oar_data::Ruleset::Aok,
                 enemy: None,
             })
         );
         assert_eq!(args("--play").unwrap().mode, Some(Mode::Offline));
+    }
+
+    #[test]
+    fn the_age_of_kings_is_played_unless_the_ruleset_says_otherwise() {
+        assert_eq!(args("--play").unwrap().ruleset, oar_data::Ruleset::Aok);
+        assert_eq!(
+            args("--play --ruleset de").unwrap().ruleset,
+            oar_data::Ruleset::De
+        );
+        assert_eq!(
+            args("--ruleset AoK").unwrap().ruleset,
+            oar_data::Ruleset::Aok
+        );
+        assert!(args("--ruleset tc").is_err(), "no guessing");
+        assert!(args("--ruleset").is_err(), "needs a name");
     }
 
     #[test]

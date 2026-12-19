@@ -575,8 +575,13 @@ fn unit_sounds_export_per_civilisation() {
     let mut report = oar_convert::map::Report::default();
     let started = std::time::Instant::now();
     let terrains = oar_convert::map::terrain_names(&dat, &strings);
+    let civs: Vec<(String, String)> = oar_convert::map::civ_name_list(&dat)
+        .into_iter()
+        .map(|c| (c.clone(), c))
+        .collect();
     let (manifest, files) =
-        oar_convert::sounds::export(&dat, &units, &terrains, &game, &out, &mut report).unwrap();
+        oar_convert::sounds::export(&dat, &civs, &units, &terrains, &game, &out, &mut report)
+            .unwrap();
     println!(
         "{files} files for {} units in {:.0?}",
         manifest.units.len(),

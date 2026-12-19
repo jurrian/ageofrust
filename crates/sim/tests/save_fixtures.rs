@@ -52,6 +52,7 @@ fn facts(n: u32) -> Facts {
         2 => FACTS_2,
         3 => FACTS_3,
         4 => FACTS_4,
+        5 => FACTS_5,
         _ => panic!("no facts for fixture format-{n}; add a row to facts()"),
     }
 }
@@ -110,6 +111,9 @@ const FACTS_4: Facts = Facts {
     shots: 2,
     ..FACTS_2
 };
+
+/// Format 5: the same game, and the rules it is played by are written down.
+const FACTS_5: Facts = FACTS_4;
 
 /// Parses `format-N.save.ron` with N a plain number without leading zeros.
 fn parse_fixture_name(name: &str) -> Result<u32, String> {
@@ -223,6 +227,15 @@ fn every_fixture_loads_and_plays() {
             .collect();
         assert_eq!(inside, f.inside, "format-{n} garrisons");
         assert_eq!(file.sim.shots.len(), f.shots, "format-{n} shots");
+        assert_eq!(
+            file.ruleset, "de",
+            "format-{n}: every save is a Definitive Edition game, the sandbox's or made before there were rulesets"
+        );
+        assert_eq!(
+            peek(&text).unwrap().ruleset,
+            file.ruleset,
+            "format-{n} header"
+        );
 
         let mut sim = Sim::from_save(data.clone(), &file.sim).unwrap();
         for _ in 0..100 {
@@ -270,6 +283,22 @@ fn a_format_3_save_is_migrated_to_the_current_format() {
     assert_eq!(file.format, SAVE_FORMAT);
     assert!(file.sim.shots.is_empty(), "no arrow was ever in the air");
     assert_eq!(file.sim.units.len(), FACTS_3.units, "no unit was lost");
+}
+
+#[test]
+fn a_format_4_save_is_migrated_and_is_a_definitive_edition_game() {
+    let text = std::fs::read_to_string(fixture_path(4)).unwrap();
+    assert!(!text.contains("ruleset"), "format 4 knew no rulesets");
+    assert_eq!(
+        peek(&text).unwrap().ruleset,
+        "de",
+        "the header of an old save says it is DE's"
+    );
+    let file = from_text(&text).unwrap();
+    assert_eq!(file.format, SAVE_FORMAT);
+    assert_eq!(file.ruleset, "de");
+    assert_eq!(file.sim.shots.len(), FACTS_4.shots, "the arrows survive");
+    assert_eq!(file.sim.units.len(), FACTS_4.units, "no unit was lost");
 }
 
 #[test]
@@ -378,6 +407,7 @@ fn write_fixture_for_the_current_format() {
                     name: "fixture".into(),
                     saved_at: 0,
                     tick: sim.tick(),
+                    ruleset: data.ruleset.id().into(),
                     data: data.checksum(),
                     state,
                     sim: save,

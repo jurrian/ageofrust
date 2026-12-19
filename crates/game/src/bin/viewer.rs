@@ -58,7 +58,11 @@ pub fn tint(rgba: &[u8], mask: &[u8], color: [u8; 3]) -> Vec<u8> {
 
 /// Where `oar-convert convert` writes by default.
 fn default_dir() -> Option<PathBuf> {
-    oar_convert::paths::data_dir(std::env::consts::OS, |k| std::env::var(k).ok())
+    oar_convert::paths::data_dir(
+        std::env::consts::OS,
+        |k| std::env::var(k).ok(),
+        oar_data::Ruleset::DEFAULT,
+    )
 }
 
 struct Options {

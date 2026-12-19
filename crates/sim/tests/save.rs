@@ -43,6 +43,7 @@ fn golden_replays_continue_after_a_save() {
                 name: "golden".into(),
                 saved_at: 0,
                 tick: sim.tick(),
+                ruleset: data.ruleset.id().into(),
                 data: data.checksum(),
                 state: sim.checksum(),
                 sim: sim.to_save(),

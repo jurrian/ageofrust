@@ -5,7 +5,7 @@
 use oar_core::Checksum;
 use serde::{Deserialize, Serialize};
 
-use super::schema as current;
+use super::v4 as current;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SimSave {
@@ -112,9 +112,9 @@ pub struct SaveFile {
 
 impl SaveFile {
     /// The same game as a current save: no shot was in the air.
-    pub fn migrate(self) -> super::SaveFile {
-        super::SaveFile {
-            format: super::SAVE_FORMAT,
+    pub fn migrate(self) -> super::v4::SaveFile {
+        super::v4::SaveFile {
+            format: 4,
             version: self.version,
             name: self.name,
             saved_at: self.saved_at,

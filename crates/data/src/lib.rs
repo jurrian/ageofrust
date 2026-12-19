@@ -10,11 +10,13 @@ pub mod hotkeys;
 use std::fmt;
 
 mod civ;
+pub mod ruleset;
 mod sounds;
 mod sprites;
 mod tech;
 
 pub use civ::{Civ, CivId};
+pub use ruleset::Ruleset;
 pub use sounds::{GraphicSound, SoundManifest, SoundSet, UnitSounds};
 pub use sprites::{
     JobGraphics, SpriteDelta, SpriteFrame, SpriteGraphic, SpriteManifest, UnitGraphics,
@@ -424,6 +426,9 @@ pub struct GameData {
     pub techs: Vec<Tech>,
     /// Civilizations, indexed by [`CivId`]; at least one.
     pub civs: Vec<Civ>,
+    /// The rules the data holds. Data from before there were rulesets is DE's.
+    #[serde(default = "ruleset::before_rulesets")]
+    pub ruleset: Ruleset,
 }
 
 /// Why game data failed to load.
@@ -909,6 +914,11 @@ impl GameData {
     /// Checksum of everything that affects the simulation (not presentation colours).
     pub fn checksum(&self) -> Checksum {
         let mut h = Hasher::new();
+        // Only the other rulesets are hashed, so DE data keeps the checksum it
+        // had before rulesets existed (replays record it).
+        if self.ruleset != Ruleset::De {
+            hash_str(self.ruleset.id(), &mut h);
+        }
         (self.armor_classes.len() as u64).hash_state(&mut h);
         for c in &self.armor_classes {
             hash_str(&c.name, &mut h);
@@ -1155,7 +1165,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 12;
+pub const DATA_FORMAT: u32 = 13;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {
@@ -1169,7 +1179,7 @@ pub fn parse_format(text: &str) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DATA_FORMAT, format_text, parse_format};
+    use super::{DATA_FORMAT, Ruleset, format_text, parse_format};
 
     #[test]
     fn the_format_number_survives_its_file() {
@@ -1304,6 +1314,17 @@ mod tests {
                 GameData::from_ron(&text)
             );
         }
+    }
+
+    #[test]
+    fn data_without_a_ruleset_is_de_and_the_ruleset_is_in_the_checksum() {
+        let base = sandbox();
+        assert_eq!(base.ruleset, Ruleset::De, "data from before rulesets");
+        let mut aok = base.clone();
+        aok.ruleset = Ruleset::Aok;
+        assert_ne!(aok.checksum(), base.checksum());
+        let text = ron::ser::to_string(&aok).unwrap();
+        assert_eq!(GameData::from_ron(&text).unwrap().ruleset, Ruleset::Aok);
     }
 
     #[test]
