@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.29.2] - 2026-12-19
+
+### Added
+
+- **Garrisoned units add arrows:** a Castle shoots 5 arrows, a Town Centre and a tower 1, and each villager, archer, cavalry archer or hand cannoneer inside adds more, as many as its strength gives, up to 21, 11 and 5. The rules are read from The Age of Kings' code.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 43, so this version cannot play against older ones.
+- **Converted data:** the data format is 37, so the data is converted again on the first start.
+
 ## [0.29.1] - 2026-12-19
 
 ### Changed

@@ -525,6 +525,10 @@ pub struct Attack {
     /// Projectiles shot at once (Chu Ko Nu: 3); each is aimed on its own.
     #[serde(default = "one_shot")]
     pub volley: u8,
+    /// For a building, the most projectiles it shoots at once with the units
+    /// it holds adding theirs (Castle 21); 0 when units inside add none.
+    #[serde(default)]
+    pub max_volley: u8,
 }
 
 fn one_shot() -> u8 {
@@ -561,8 +565,9 @@ impl Attack {
             p.arc.hash_state(h);
         }
         // Only where set, so that data without them hashes as before.
-        if self.volley != 1 {
+        if self.volley != 1 || self.max_volley != 0 {
             (0xB1A4u16, self.volley).hash_state(h);
+            u16::from(self.max_volley).hash_state(h);
         }
         if self.blast != Fixed::ZERO {
             (0xB1A5u16, self.blast).hash_state(h);
@@ -1566,7 +1571,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 36;
+pub const DATA_FORMAT: u32 = 37;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

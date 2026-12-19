@@ -814,6 +814,7 @@ fn convert_attack(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option
             blast: fixed(combat.tail.blast_range).max(Fixed::ZERO),
             blast_level: combat.tail.blast_level_offence,
             volley: 1,
+            max_volley: 0,
             launch: if projectile.is_some() {
                 launch
             } else {

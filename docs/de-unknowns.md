@@ -124,10 +124,9 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** the halving for two unit ids (239 and 558) and the full blast for two others (527, 528) in that routine: which units they are.
 
 ### U-COMBAT-18 Volleys and arrows for what a building holds
-- **Known:** the data gives units a number of projectiles (Chu Ko Nu 3, Elite 5, Longboat 4) and buildings a base and most (Castle 5 to 21, Town Centre 1 to 11, Watch Tower 1 to 5) with a secondary projectile unit; siege has counts (Mangonel 6, Onager 8, Siege Onager 10) that are not several boulders.
-- **Ours:** archers and war ships shoot their count at once, each aimed on its own with the same attack. Buildings shoot one arrow; garrisoned units add none.
-- **Unknown:** whether the extra arrows (secondary projectile unit 510, 512) have the attack of the main one; what the siege counts mean; how a building's arrows follow its garrison (probably the counters at `U-COMBAT-16`).
-- **Find it:** the shooting code of `00533ff0` and the projectile creation it calls.
+- **Known (0.29.2, from the executable):** a building shoots its base number of arrows (Castle 5, Town Centre and towers 1) up to its most (21, 11, 5). Each unit that goes in adds its strength divided by the building's (`00537510`, `005371a0`, `00537290`), if it is an archer, villager, cavalry archer or hand cannoneer: a villager's strength is 2.5, a shooter's is its melee and pierce attack per second of reload. The shooting (`00534940`) fires the count, capped at the most. Archers and war ships with several projectiles (Chu Ko Nu 3, Longboat 4) shoot them at once.
+- **Ours:** the same, counted when the building shoots; a shooter's strength uses its own attack, where AoK takes its projectile's pierce attack.
+- **Unknown:** whether the extra arrows (secondary projectile units 510, 512) hit as hard as the first; the siege counts (6, 8, 10), and the 1 or 2 arrows per 0.05 s in which a building lets its volley go.
 
 ### U-COMBAT-14 Minimum range
 - **Known:** the data holds a minimum range (mangonels, trebuchets); Murder Holes adds -1 to it (attribute 20, named `cMinimumRange` in DE's `Constants.xs`).

@@ -145,6 +145,15 @@ pub fn apply(
         // Units that always shoot several projectiles at once (the Chu Ko Nu
         // shoots 3). Buildings with more arrows for what they hold wait for
         // `U-COMBAT-18`.
+        // A building that shoots more arrows for the units inside it: its
+        // base count and its most (Castle 5 and 21, Town Centre 1 and 11).
+        if let (Some(a), Some(c)) = (&mut t.attack, unit.creatable.as_ref())
+            && unit.building.is_some()
+            && c.tail.projectile_max_count > 1
+        {
+            a.volley = (c.tail.projectile_min_count.max(1.0) as u8).max(1);
+            a.max_volley = u8::try_from(c.tail.projectile_max_count).unwrap_or(1);
+        }
         if let (Some(a), Some(c)) = (&mut t.attack, unit.creatable.as_ref())
             && unit.building.is_none()
             // Archers and war ships; the siege weapons' counts (6, 8, 10) are

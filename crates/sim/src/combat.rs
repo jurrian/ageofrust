@@ -50,6 +50,27 @@ pub fn damage(data: &GameData, attack: &Attack, target: &UnitType) -> u32 {
     u32::try_from(rounded).unwrap_or(0).max(1)
 }
 
+/// A unit's strength in a building's arrows (`005371a0`): 2.5 for a
+/// villager; for a unit that shoots, its melee and pierce attack per second.
+fn strength(data: &GameData, t: &oar_data::UnitType) -> Fixed {
+    if t.class == 4 {
+        return Fixed::from_ratio(5, 2);
+    }
+    let Some(a) = &t.attack else {
+        return Fixed::ZERO;
+    };
+    if a.reload <= Fixed::ZERO || a.range <= Fixed::ONE {
+        return Fixed::ZERO;
+    }
+    let sum: i32 = a
+        .hits
+        .iter()
+        .filter(|h| matches!(data.armor_class(h.class_id).number, MELEE | PIERCE))
+        .map(|h| h.amount)
+        .sum();
+    Fixed::from_int(sum) / a.reload
+}
+
 /// Slack added to every range, in tiles, so attackers standing on a tile next
 /// to their target (diagonally too) are in reach.
 /// Stand-in, see U-COMBAT-5 in `docs/de-unknowns.md`.
@@ -239,7 +260,7 @@ impl Sim {
         let reload = ticks(attack.reload);
         if attack.projectile.is_some() {
             let launch_at = self.tick + u64::from(ticks(attack.launch));
-            let volley = attack.volley.max(1);
+            let volley = self.volley_of(i, attack);
             for _ in 0..volley {
                 let shot = crate::shots::Shot {
                     shooter: self.units[i].id,
@@ -260,6 +281,31 @@ impl Sim {
             self.blast_around(i, at, blast, Some(target));
         }
         self.units[i].cooldown = reload;
+    }
+
+    /// How many projectiles unit `i` shoots with `attack`: its volley, and for
+    /// a building the arrows the units inside add, as AoK counts them
+    /// (`00537510`, `005371a0`, `00537290`): each archer, villager, cavalry
+    /// archer or hand cannoneer adds its strength over the building's, up to
+    /// the building's most.
+    fn volley_of(&self, i: usize, attack: &oar_data::Attack) -> u8 {
+        let base = attack.volley.max(1);
+        if attack.max_volley <= base {
+            return base;
+        }
+        let own = strength(self.data(), self.type_of(&self.units[i]));
+        if own <= Fixed::ZERO {
+            return base;
+        }
+        let mut added = Fixed::ZERO;
+        for g in &self.units[i].garrisoned {
+            let t = self.type_of(g);
+            if matches!(t.class, 0 | 4 | 36 | 44) {
+                added += strength(self.data(), t) / own;
+            }
+        }
+        let more = u8::try_from(added.raw() >> Fixed::FRAC_BITS).unwrap_or(u8::MAX);
+        base.saturating_add(more).min(attack.max_volley)
     }
 
     /// The blast of unit `shooter`'s attack where it lands, at `at`, as AoK's

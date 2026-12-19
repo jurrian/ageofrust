@@ -1081,6 +1081,7 @@ mod tests {
             blast: oar_core::Fixed::ZERO,
             blast_level: 3,
             volley: 1,
+            max_volley: 0,
         }
     }
 
