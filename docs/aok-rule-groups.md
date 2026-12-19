@@ -6,7 +6,7 @@ The rule fields in `docs/aok-unread-fields.md` fall into groups. Each group is o
 - **stand-in:** the game does something near it; the entry in `docs/de-unknowns.md` says what, and the code names it (`U-…`).
 - **done:** built from AoK's data and the algorithm read in its executable.
 
-Update a row in the same change that moves it. Re-run the audit (`aok_unread_fields`) when the converter changes, so the fields in the second column keep matching the list.
+**All groups must be done before 1.0.0** (`docs/roadmap.md`, *The rule groups are a requirement for 1.0.0*). Update a row in the same change that moves it. Re-run the audit (`aok_unread_fields`) when the converter changes, so the fields in the second column keep matching the list.
 
 | # | Group | Fields (see the audit) | Status | Where |
 |---|---|---|---|---|

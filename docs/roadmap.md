@@ -56,6 +56,16 @@ Version 1 is The Age of Kings, in every function and interaction: the buildings 
 
 The user said on 2026-12-19: **1.0.0 may be released once the gaps are closed.** The gaps are the ones in `docs/aok-compat.md` (effects, animation length, resource slots) and the missing mechanics in `docs/aok-rules.md` (conversion and healing, repair, relics, trade, siege unpacking, ships), as far as the user then says they are needed. This is a MAJOR VERSION, so the session that makes the bump still says so in capitals and checks that the gaps are closed, but does not need to ask again.
 
+## The rule groups are a requirement for 1.0.0 (the user, 2026-12-19)
+
+Every rule field of AoK's data that our converter does not carry yet must be investigated and built before 1.0.0. The audit (`aok_unread_fields`, `docs/aok-unread-fields.md`) lists them, and `docs/aok-rule-groups.md` tracks them in groups, each with a status. 1.0.0 needs:
+
+- every group in `docs/aok-rule-groups.md` at **done**: built from AoK's data and the algorithm read in its executable, with the entry in `docs/de-unknowns.md` removed with its source. A group at *stand-in* or *not started* blocks 1.0.0. A group that turns out not to be a rule (only a look) is moved out with its reason written down.
+- the fields in the audit's *cosmetic* pile that decide a rule (such as `fog_visibility`, `obstruction_class`, `obstruction_type`, `clearance_size`, `can_burn`) looked at and put in a group or ruled out with a reason.
+- the audit re-run before the release, with every remaining unread field explained, so that nothing the data switches on is missing without a reason.
+
+This is on top of the gaps above; it does not replace them. Behaviour that lives only in the executable (not in a data field) is listed in `docs/de-unknowns.md` and is also needed.
+
 ## Decisions
 
 Decided by the user on 2026-12-19:
