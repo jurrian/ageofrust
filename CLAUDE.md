@@ -2,7 +2,7 @@
 
 ## The rules come from The Age of Kings, the look from DE
 
-The roadmap is in `docs/roadmap.md`. **1.0.0 plays by the rules of the original *Age of Empires II: The Age of Kings*, with Definitive Edition's assets** (sprites, terrain, sounds, interface). **2.0.0 maps DE's rules.** Until 1.0.0 the `0.x` releases move the game from DE's numbers to AoK's.
+The roadmap is in `docs/roadmap.md`. **1.0.0 plays by the rules of the original *Age of Empires II: The Age of Kings*, with Definitive Edition's assets** (sprites, terrain, sounds, interface). **2.0.0 maps DE's rules.** Until 1.0.0 the `0.x` releases move the game from DE's numbers to AoK's, and the AoK numbers come in as soon as possible, with no period of mixed rules.
 
 The game must behave as close to The Age of Kings as possible. AoK's own data (`GAME/DATA/EMPIRES2.DAT`) and its executable (`GAME/EMPIRES2.EXE`, not encrypted) decide every gameplay number, rule and quirk. The install the user supplied is in `~/Downloads/AOE2`, and nothing from it goes into the repository.
 
@@ -35,7 +35,7 @@ Several Claude Code sessions may work on this repo at the same time. To keep the
 - **Version:** `major.minor.patch` in `[workspace.package] version` of the root `Cargo.toml`, the one place; every crate inherits it. The game shows it in its window title and with `oar-game --version`.
 - **Build number:** the commits behind the build and the short hash, added as SemVer build metadata, such as `0.1.0+142.8525149`. `crates/game/build.rs` makes it at build time from git; `OAR_BUILD` in the environment overrides it. Never write it into a file.
 - **When to bump:**
-  - **major:** the only kind of change that may break savegames (see Savegames). Until the first major bump, `1.0.0`, no save ever breaks either: the whole `0.x` series keeps old saves loading. `1.0.0` is the first release that plays by The Age of Kings' rules with DE's assets, and where such matches can be played online across Windows, macOS and Ubuntu. `2.0.0` is planned for mapping DE's own rules. **Never bump major on your own:** stop, tell the user in capitals that it is a MAJOR VERSION and why, and wait for a yes.
+  - **major:** the only kind of change that may break savegames (see Savegames). Until the first major bump, `1.0.0`, no save ever breaks either: the whole `0.x` series keeps old saves loading. `1.0.0` is the first release that plays by The Age of Kings' rules with DE's assets, and where such matches can be played over a direct or local connection across Windows, macOS and Ubuntu (local cross-play). `2.0.0` is planned for mapping DE's own rules. **Never bump major on your own:** stop, tell the user in capitals that it is a MAJOR VERSION and why, and wait for a yes.
   - **minor:** a change that matters a lot to the player: a feature they will notice and use, or the next real part of a milestone, such as garrisons, DE's interface or hunting. Ask: would the player want to read about it first in the release notes?
   - **patch:** everything else the player can see: bugs fixed, and very small features such as one more button, key or label, a placeholder with a tooltip, or a tweak of a number. When in doubt between the two, it is a patch.
   - **A change that invalidates saves is major, whatever its size.** This includes a bug fix: if fixing a bug means saves can no longer be loaded and no migration can be written for them, the fix is a MAJOR VERSION and follows the stop-and-ask rule above and in Savegames. The size rule (minor or patch) only applies to changes that keep every save loading.

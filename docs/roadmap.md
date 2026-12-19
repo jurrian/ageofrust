@@ -14,7 +14,8 @@ Decided by the user on 2026-12-19. The reference for the rules changes from Defi
   - AoK's own executable and data decide every gameplay number, rule and quirk.
   - The look and sound stay DE's: sprites, terrain, sounds, the interface. The work already done on them is kept.
   - What DE has and AoK lacks (civilisations, units, technologies, mechanics) is left out of the game.
-  - The `0.x` series is the way there. Minor releases deliver the change, as the player sees a lot of it.
+  - Matches are played over a direct or local connection, across Windows, macOS and Ubuntu (local cross-play).
+  - The `0.x` series is the way there. The AoK numbers come in as soon as possible, with no period of mixed rules.
 - **2.0.0: DE's rules.** Map all of DE: its data, its mechanics and every difference from AoK, as the next major release. The differences found on the way are collected in `docs/aok-vs-de.md` (to be started), so that 2.0.0 begins from a list.
 
 ## What is known about AoK against DE
@@ -25,6 +26,8 @@ Decided by the user on 2026-12-19. The reference for the rules changes from Defi
 - Known to differ: DE replaced the short pathfinder, and conversion timing differs between AoK, HD and DE. DE rebalances numbers on every update.
 
 ## Phases
+
+The order matters: the AoK numbers come first (phases 1 and 2), because the user wants no period in which the game runs DE's numbers for some units and AoK's for others.
 
 1. **Read AoK.**
    - A reader for the version 5.7 `.dat` in the `convert` crate (the DE reader parses version 9 only), with the AoK units, civilisations, technologies, terrains and graphics.
@@ -38,10 +41,28 @@ Decided by the user on 2026-12-19. The reference for the rules changes from Defi
 5. **1.0.0.** Released when the criteria in `CLAUDE.md` (Versioning) are met and the user says yes. The version bump to a major is never made without the user.
 6. **2.0.0: map DE.** Start from `docs/aok-vs-de.md`.
 
-## Open decisions (for the user)
+## Decisions
 
-1. **Which AoK build is the reference?** The disc as installed (v1.0), or the final *Age of Kings* patch (1.0c), whose balance differs? Record the build of the install in use.
-2. **Saves in `0.x` and DE-only names.** The current data has DE names (civilisations, units, technologies) that AoK lacks, and saves refer to them by name. Dropping them breaks saves, and only a major may do that. Either keep them in the data but not offered (preferred, so saves keep loading), or accept a break and say so.
-3. **AoK's quirks and its pathfinder.** CLAUDE.md says to follow the reference, even where it is odd. AoK's original pathfinding is a known weak spot. Decide whether 1.0.0 reproduces it, or keeps the current pathfinder as a listed difference.
-4. **The 1.0.0 criteria.** `CLAUDE.md` names online play across Windows, macOS and Ubuntu as the extra condition for 1.0.0. It now reads AoK-rules matches; confirm that is meant.
-5. **Mixed rules in the meantime.** Until phase 2 is done, the game still runs DE's numbers for the units that are already converted. Say whether that is acceptable for the `0.x` releases in between.
+Decided by the user on 2026-12-19:
+
+1. **The AoK build is the install as it is** (`~/Downloads/AOE2`, the 1999 disc version, `.dat` `VER 5.7`).
+2. **DE content stays in the converted data** (civilisations, units, technologies and names that AoK lacks) so that saves keep loading, but it is not offered in the 1.0.0 game. It is the start of 2.0.0.
+3. **AoK's quirks and its pathfinder:** see "Pathfinding" below (the user asked for an investigation).
+4. **1.0.0 is AoK rules with local cross-play** (direct connection between Windows, macOS and Ubuntu).
+5. **No mixed rules in between:** use the AoK numbers as soon as possible.
+
+## Pathfinding
+
+Question: should 1.0.0 reproduce AoK's own pathfinder, or keep ours (a deterministic flow field over the tile grid) and match AoK's movement *rules*?
+
+What was found (2026-12-19):
+
+- **AoK's algorithm is not documented online.** Searches found no technical description of the original pathfinder. What exists is forum reports (units that turn away from a briefly blocked choke point, trouble with gates and walls) and DE patch notes: DE "replaced the legacy short path finder" ([Update 95810](https://www.ageofempires.com/news/preview-age-of-empires-ii-definitive-edition-update-95810/)), which says the original has a short-range and a longer-range layer. A forum reply says that units moving out of the way of a blocked unit is a *new* feature of DE (not confirmed as an official statement), and DE's scenario editor has a "Collide & Correcting" option for it. So in AoK units most likely block each other and do not make room.
+- **AoK's pathfinder has not been found in its executable yet.** It has no path strings and was not reachable by name. The one 8-direction offset table I found (`0x65e4cc`) belongs to the terrain-border blending (`FUN_005d8b30`), not to paths. It needs a search by structure (heap or open-list code, terrain-restriction lookups) and may take hours.
+- **Ours** (`crates/sim/src/pathfinding.rs`): a flow field with Dijkstra over the whole map per request, 8 directions, no unit-against-unit collision (`U-MOVE-1`; the repository's issue #2 reports units walking through each other).
+
+Decision, to be revisited after reading AoK's code:
+
+- **Keep our route finder for 1.0.0, and match AoK's movement rules instead.** What decides where a unit can stand and how long it takes is data and rules, not the shape of the search: terrain restrictions, building footprints, unit sizes, units blocking each other (and not shuffling aside), gates and walls, speeds. Those are entries in `docs/de-unknowns.md` and are read from AoK. Cross-play only needs both sides to run our simulation identically, so exact AoK routes are not needed for sync.
+- **Why not reproduce the pathfinder now:** it is not located, is probably tied to AoK's unit obstruction and re-pathing, and only differs from a good route finder in crowded or odd cases. The biggest fidelity gap today is unit collision, not the algorithm.
+- **This is a deliberate exception** to "follow the reference, even where odd" in `CLAUDE.md`, and is listed as a known difference. A bounded attempt (a few hours) to locate and read AoK's pathing code comes in phase 1. If it turns out small and clear, port it; if not, the exception stands.
