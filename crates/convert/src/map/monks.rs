@@ -184,16 +184,27 @@ pub fn apply(
                 .get(id)
                 .and_then(|t| t.as_ref())
                 .is_some_and(|tasks| tasks.iter().any(|k| k.kind == 107));
-        // Siege weapons with the unpack task (125) must unpack before they shoot.
-        // Stand-in time, see U-SIEGE-1 in `docs/de-unknowns.md`.
+        // Siege weapons with the unpack task (125) must unpack before they
+        // shoot. The executable's unpack action (`0054c3d0`) counts the game's
+        // time step times the unit's work rate up to its train time: the
+        // trebuchet's 50 / 4.5, 11.1 seconds.
+        let unpack_time = unit
+            .creatable
+            .as_ref()
+            .zip(unit.action.as_ref())
+            .and_then(|(c, a)| {
+                let work = a.head.work_rate;
+                let train = c.train_locations.first().map(|l| l.train_time)?;
+                (work > 0.0 && train > 0).then(|| fixed(f32::from(train) / work))
+            });
         if dat
             .unit_tasks
             .get(id)
             .and_then(|t| t.as_ref())
             .is_some_and(|tasks| tasks.iter().any(|k| k.kind == 125))
-            && let Some(a) = &mut t.attack
+            && let (Some(a), Some(time)) = (&mut t.attack, unpack_time)
         {
-            a.unpack = Fixed::from_int(3);
+            a.unpack = time;
         }
         let name = unit.object.tail.name.as_str();
         t.shore = name.starts_with("DOCK");

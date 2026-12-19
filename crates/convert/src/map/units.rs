@@ -427,6 +427,30 @@ pub fn convert_units_with(
     let families = families(dat, &ids);
     share_training(&families, &index, &mut types);
     garrisons(dat, &ids, &name_of, &index, &mut types);
+    // A packed siege weapon (the task to unpack, 125) shoots with the attack
+    // of the unit it unpacks into (the trebuchet's): it waits its unpack time
+    // after it stops, set below.
+    for &id in &ids {
+        let (Some(unit), Some(&at)) = (source(dat, id), index.get(&id)) else {
+            continue;
+        };
+        let unpacks = dat
+            .unit_tasks
+            .get(id)
+            .and_then(|t| t.as_ref())
+            .is_some_and(|tasks| tasks.iter().any(|k| k.kind == 125));
+        let into = unit
+            .building
+            .as_ref()
+            .and_then(|b| usize::try_from(b.transform_unit_id).ok())
+            .and_then(|t| source(dat, t));
+        if unpacks
+            && types[at].attack.is_none()
+            && let Some(combat) = into.and_then(|u| u.combat.as_ref())
+        {
+            types[at].attack = convert_attack(combat, dat, report);
+        }
+    }
     crate::map::monks::apply(dat, &ids, &index, &mut types, source);
     let classes = ids
         .iter()

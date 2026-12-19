@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.28.3] - 2026-12-19
+
+### Fixed
+
+- **Trebuchets shoot:** the trebuchet you train had no attack at all. It now has the attack and the range (16) of the unpacked trebuchet, and after it stops it unpacks for 11 seconds before its first shot, the time the original game's code gives it.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 40, so this version cannot play against older ones.
+- **Converted data:** the data format is 36, so the data is converted again on the first start.
+
 ## [0.28.2] - 2026-12-19
 
 ### Fixed
