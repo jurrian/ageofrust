@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.15.3] - 2026-12-19
+
+### Fixed
+
+- **The first start converts the game's data again:** the conversion stopped with a crash ("attempt to add with overflow") when it read the hotkey texts, because the game's data marks a missing text with -1 and the converter added to it. Missing texts are now skipped.
+
 ## [0.15.2] - 2026-12-19
 
 ### Fixed

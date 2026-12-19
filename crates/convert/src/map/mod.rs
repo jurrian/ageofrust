@@ -149,6 +149,16 @@ pub fn civ_styles(dat: &Dat) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// A string number from the `.dat`, or `None` where there is no string. DE
+/// stores "none" as 0 or -1, and the fields are read as `u32`, so -1 is
+/// 4294967295: no real string number comes near it.
+fn string_number(raw: u32) -> Option<u32> {
+    i32::try_from(raw)
+        .ok()
+        .filter(|&n| n > 0)
+        .and_then(|n| u32::try_from(n).ok())
+}
+
 /// The converted names that DE's hotkey entries stand for, by string number:
 /// a unit's creation string plus 10000, a technology's name string plus 11000.
 pub fn hotkey_targets(dat: &Dat, strings: &Strings) -> BTreeMap<u32, Vec<String>> {
@@ -159,19 +169,17 @@ pub fn hotkey_targets(dat: &Dat, strings: &Strings) -> BTreeMap<u32, Vec<String>
     let techs = techs::convert_techs(dat, &mut names, &mut units, &mut report);
     let mut out: BTreeMap<u32, Vec<String>> = BTreeMap::new();
     for (&id, name) in &units.names {
-        if let Some(unit) = dat.civs.iter().find_map(|c| c.units.get(id)?.as_ref()) {
-            let creation = unit.object.head.language_dll_creation;
-            if creation > 0 {
-                out.entry(creation + 10_000).or_default().push(name.clone());
-            }
+        if let Some(unit) = dat.civs.iter().find_map(|c| c.units.get(id)?.as_ref())
+            && let Some(creation) = string_number(unit.object.head.language_dll_creation)
+        {
+            out.entry(creation + 10_000).or_default().push(name.clone());
         }
     }
     for (&id, name) in &techs.names {
-        if let Some(tech) = dat.techs.get(id) {
-            let dll = tech.head.language_dll_name;
-            if dll > 0 {
-                out.entry(dll + 11_000).or_default().push(name.clone());
-            }
+        if let Some(tech) = dat.techs.get(id)
+            && let Some(dll) = string_number(tech.head.language_dll_name)
+        {
+            out.entry(dll + 11_000).or_default().push(name.clone());
         }
     }
     out
@@ -332,6 +340,22 @@ mod tests {
             "name string + 11000"
         );
         assert!(!targets.contains_key(&10_000), "no string, no entry");
+    }
+
+    #[test]
+    fn a_minus_one_string_number_means_no_string() {
+        // DE stores "no string" as -1, which the u32 fields read as 4294967295.
+        let mut dat = sample::dat();
+        for civ in &mut dat.civs {
+            for u in civ.units.iter_mut().flatten() {
+                u.object.head.language_dll_creation = u32::MAX;
+            }
+        }
+        for tech in &mut dat.techs {
+            tech.head.language_dll_name = u32::MAX;
+        }
+        let targets = hotkey_targets(&dat, &sample::strings());
+        assert!(targets.is_empty(), "{targets:?}");
     }
 
     #[test]
