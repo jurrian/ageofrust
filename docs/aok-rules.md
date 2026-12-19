@@ -62,7 +62,25 @@ Measured with `cargo run -p oar-convert --example aok_parity -- <AoK folder>` ag
 
 ## Coverage audit: the engine's classes
 
-The executable has 156 virtual tables (classes) with 1,911 distinct virtual methods; the gameplay classes are the objects by unit kind (scenery, trees, moving, working, fighting, projectiles, trainable, buildings), the action classes behind the task kinds above, and the player, technology and effect handling. They are listed by `~/oar-re/aok/scripts/vtables.py` (outside the repository). They are not yet sorted into gameplay, interface, network, sound and graphics, and each gameplay method has not been compared with the simulation. That comparison is the remaining work of the audit; until it is done, **"no function is missing" is not established**, and the task and effect tables in this file are the part that has been measured.
+The executable has 156 classes (virtual tables) with 1,911 distinct virtual methods. Every one now has a decompiled body (about half were never defined as functions, among them the damage helper; `~/oar-re/aok/scripts/vtables.py` finds the tables and `DecompileList.java` decompiles the methods, outside the repository). Sorting them automatically did not work: the graphics, sound and network calls are not named in the decompiled code, so 45 classes came out as interface by their strings and 111 stayed unclassified. So the guarantee "no function is missing" cannot be had by counting functions; it has to come from the lists the data and the engine name outright, which are complete by construction. Those are in the tables of this file: task kinds, unit classes, effects, commands, availability.
+
+### Unit classes
+
+The classes AoK's units have (`cargo run -p oar-convert --example aok_classes -- <AoK folder>`). Our simulation reads a class only for farms (49), trees (15), prey (9), boars (10), livestock (58), buildings (3) and towers (52); everything else it does through tasks. The classes that carry a mechanic we do not have:
+
+| Class | Units | Mechanic | Our game |
+|---|---|---|---|
+| 18 | monks | convert, heal, pick up relics | **no** |
+| 43 | monks carrying a relic | the relic walks to a monastery (task 136) | **no** |
+| 19, 2 | trade cart, trade cog | trade (tasks 111, 131) | **no** |
+| 20 | transport ship | carries units (task 12) | **no** |
+| 21, 22, 53, 55 | fishing ship, warships, other ships | ships, fishing | no ships at all |
+| 51, 54 | packed and unpacked trebuchet | unpack and attack (task 125) | **no** |
+| 36 | cavalry archers and other mounted ranged units | firing on the move | partly |
+| 59 | king | regicide victory | **no** |
+| 37, 30, 14 | doppelganger, flags, rubble | scenery | not needed |
+
+The other classes (infantry, archers, cavalry, siege, buildings, walls, gates) are covered by the data and the combat rules.
 
 ## Coverage audit: effects
 
