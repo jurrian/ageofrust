@@ -35,23 +35,33 @@ impl Sim {
             }
             diplomacy_fits(rule.diplomacy, a.owner, t.owner)
         };
-        // A fighting task acts on anything that can be fought.
-        tasks
-            .iter()
-            .filter(|r| r.combat && target_type.combat_level > 0)
-            .find(fits)
-            .or_else(|| {
-                tasks
-                    .iter()
-                    .filter(|r| r.unit.as_deref() == Some(target_type.name.as_str()))
-                    .find(fits)
-            })
-            .or_else(|| {
-                tasks
-                    .iter()
-                    .filter(|r| r.class >= 0 && r.class == target_type.class)
-                    .find(fits)
-            })
+        let pick = |own: bool| {
+            let list = || tasks.iter().filter(move |r| r.group != own);
+            // A fighting task acts on anything that can be fought.
+            list()
+                .filter(|r| r.combat && target_type.combat_level > 0)
+                .find(fits)
+                .or_else(|| {
+                    list()
+                        .filter(|r| r.unit.as_deref() == Some(target_type.name.as_str()))
+                        .find(fits)
+                })
+                .or_else(|| {
+                    list()
+                        .filter(|r| r.class >= 0 && r.class == target_type.class)
+                        .find(fits)
+                })
+        };
+        // The unit's own tasks first; if they give nothing or only a fight,
+        // the swap group's other work wins (`00408370`): a villager hunts a
+        // deer rather than fighting it.
+        let own = pick(true);
+        if own.is_none_or(|r| r.kind == 7)
+            && let Some(other) = pick(false).filter(|r| own.is_none_or(|o| o.kind != r.kind))
+        {
+            return Some(other);
+        }
+        own
     }
 }
 

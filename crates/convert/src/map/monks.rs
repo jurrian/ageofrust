@@ -244,6 +244,7 @@ pub fn apply(
                 diplomacy: u8::try_from(t.owner_type.max(0)).unwrap_or(0),
                 carry_check: t.carry_check != 0,
                 combat: t.combat_level_flag != 0,
+                group: false,
             })
             .collect()
     };
@@ -263,7 +264,8 @@ pub fn apply(
                 .copied()
                 .filter(|&o| o != id && group_of(o) == Some(group))
             {
-                for rule in rules(other) {
+                for mut rule in rules(other) {
+                    rule.group = true;
                     if !tasks.contains(&rule) {
                         tasks.push(rule);
                     }

@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.29.7] - 2026-12-19
+
+### Fixed
+
+- **Villagers work before they fight:** when a villager could either fight what you click or work on it, it works, as in The Age of Kings: it hunts a deer rather than attacking it.
+
+### Changed
+
+- **Converted data:** the data format is 39, so the data is converted again on the first start.
+
 ## [0.29.6] - 2026-12-19
 
 ### Fixed

@@ -283,6 +283,10 @@ pub struct TaskRule {
     /// target that can be fought, whatever its type or class.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub combat: bool,
+    /// Whether the task is one of the unit's swap group (the villager's
+    /// lumberjack, hunter...) and not the unit's own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub group: bool,
 }
 
 fn is_zero_u8(v: &u8) -> bool {
@@ -1388,7 +1392,7 @@ impl GameData {
                         .to_vec()
                         .hash_state(&mut h);
                     (
-                        u16::from(t.default) | u16::from(t.combat) << 1,
+                        u16::from(t.default) | u16::from(t.combat) << 1 | u16::from(t.group) << 2,
                         u16::from(t.diplomacy) << 1 | u16::from(t.carry_check),
                     )
                         .hash_state(&mut h);
@@ -1582,7 +1586,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 38;
+pub const DATA_FORMAT: u32 = 39;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {
