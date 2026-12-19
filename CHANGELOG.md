@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-19
+
+### Fixed
+
+- **Towers and other buildings that shoot:** a building that is still being built no longer shoots, and a finished one only picks targets within its range, instead of trying to chase an enemy it can see but not reach.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 11, so this version cannot play against older ones.
+
 ## [0.13.0] - 2026-12-19
 
 ### Added

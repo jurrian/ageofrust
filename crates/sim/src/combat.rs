@@ -105,9 +105,14 @@ impl Sim {
         let (range, reload, swing) = (attack.range, ticks(attack.reload), ticks(attack.swing));
         if self.gap(i, j) <= range + contact() {
             self.units[i].path.clear();
-            if self.units[i].cooldown == 0 {
+            if self.units[i].cooldown == 0 && self.units[i].is_complete() {
                 self.hit(i, j);
             }
+            return;
+        }
+        // A unit that cannot walk lets go of a target out of its range.
+        if self.type_of(&self.units[i]).speed.is_none() {
+            self.idle(i);
             return;
         }
 
@@ -149,7 +154,12 @@ impl Sim {
     pub(crate) fn seek_enemy(&mut self, i: usize) {
         let a = &self.units[i];
         let t = self.type_of(a);
-        if a.owner.is_none() || a.task != Task::Idle || t.attack.is_none() || t.gatherer.is_some() {
+        if a.owner.is_none()
+            || a.task != Task::Idle
+            || t.attack.is_none()
+            || t.gatherer.is_some()
+            || !a.is_complete()
+        {
             return;
         }
         if let Some(target) = self.nearest_enemy(i) {
@@ -165,7 +175,12 @@ impl Sim {
         let a = &self.units[i];
         let owner = a.owner?;
         let t = self.type_of(a);
-        let sight = t.line_of_sight;
+        // A unit that cannot walk, such as a tower, only picks targets it can
+        // already hit; the others pick from all they see.
+        let sight = match (&t.attack, t.speed) {
+            (Some(attack), None) => (attack.range + contact()).min(t.line_of_sight),
+            _ => t.line_of_sight,
+        };
         let enemy =
             |j: usize| self.units[j].owner.is_some_and(|o| o != owner) && self.units[j].hp > 0;
         let in_sight = |j: usize| (self.gap(i, j), self.units[j].id);
@@ -898,4 +913,86 @@ mod tests {
     #[test]
     #[ignore = "unconfirmed in DE: measure whether the minimum of 1 applies before or after resistance"]
     fn resistance_and_minimum_match_de() {}
+
+    /// The sandbox with a town centre that shoots 4 tiles far (the archer's
+    /// attack) and sees 8.
+    fn tower_data() -> Arc<GameData> {
+        let mut data = GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap();
+        let mut attack = data.unit_types[usize::from(ARCHER.0)]
+            .attack
+            .clone()
+            .unwrap();
+        attack.range = oar_core::Fixed::from_int(4);
+        attack.projectile = None;
+        let tower = &mut data.unit_types[usize::from(TOWN_CENTER.0)];
+        tower.attack = Some(attack);
+        tower.line_of_sight = oar_core::Fixed::from_int(8);
+        Arc::new(data)
+    }
+
+    #[test]
+    fn a_building_shoots_an_enemy_in_range_and_stays_where_it_is() {
+        let mut sim = sim_of(
+            tower_data(),
+            vec![
+                unit(Some(P0), TOWN_CENTER, 5, 5),
+                unit(Some(P1), VILLAGER, 9, 6),
+            ],
+        );
+        let before = sim.unit(UnitId(0)).unwrap().pos;
+        for _ in 0..100 {
+            sim.step(&[]).unwrap();
+        }
+        assert!(hp(&sim, 1).is_none_or(|h| h < 25), "the tower shot it");
+        assert_eq!(sim.unit(UnitId(0)).unwrap().pos, before);
+    }
+
+    #[test]
+    fn a_building_ignores_an_enemy_that_is_in_sight_but_out_of_range() {
+        let mut sim = sim_of(
+            tower_data(),
+            vec![
+                unit(Some(P0), TOWN_CENTER, 5, 5),
+                unit(Some(P1), VILLAGER, 13, 6),
+            ],
+        );
+        for _ in 0..100 {
+            sim.step(&[]).unwrap();
+        }
+        assert_eq!(task(&sim, 0), Task::Idle, "it does not chase");
+        assert_eq!(hp(&sim, 1), Some(25));
+        assert!(sim.unit(UnitId(0)).unwrap().path.is_empty());
+    }
+
+    #[test]
+    fn a_building_that_is_not_finished_does_not_shoot() {
+        let mut sim = sim_of(
+            tower_data(),
+            vec![
+                unit(Some(P0), TOWN_CENTER, 5, 5),
+                unit(Some(P1), VILLAGER, 9, 6),
+            ],
+        );
+        sim.units[0].construction = Some(oar_core::Fixed::ZERO);
+        for _ in 0..100 {
+            sim.step(&[]).unwrap();
+        }
+        assert_eq!(hp(&sim, 1), Some(25));
+    }
+
+    #[test]
+    fn a_building_drops_a_target_that_walks_out_of_range() {
+        let mut sim = sim_of(
+            tower_data(),
+            vec![
+                unit(Some(P0), TOWN_CENTER, 5, 5),
+                unit(Some(P1), VILLAGER, 9, 6),
+            ],
+        );
+        // Ordered to attack a target it cannot reach.
+        sim.units[0].task = Task::Attack { target: UnitId(1) };
+        sim.units[1].pos = Tile::new(16, 6).center();
+        sim.step(&[]).unwrap();
+        assert_eq!(task(&sim, 0), Task::Idle);
+    }
 }

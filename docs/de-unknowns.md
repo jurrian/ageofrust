@@ -101,6 +101,12 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** whether a miss is a uniform disc or another shape; whether accuracy is rolled per arrow or also depends on range, elevation or target size; the hit test (radius or something else); whether DE's arrows can hit other units on the way (stray hits) or friends; whether the target is led; the meaning of the projectile's arc; the minimum range; what happens to an arrow whose shooter is killed before it leaves; what blast width and blast levels do to a landed arrow.
 - **Find it:** the executable (the projectile code, task type 7 Attack); measure in DE (shoot at a standing, a walking and a distant target and count).
 
+### U-COMBAT-12 Buildings that shoot
+- **Ours:** a finished building with an attack picks the nearest enemy within its range (not its whole line of sight) and shoots it as a unit does; it never chases a target that leaves its range, and a building under construction does not shoot (`seek_enemy`, `nearest_enemy` and `fight`, `crates/sim/src/combat.rs`).
+- **Known:** the `.dat` gives towers, castles and town centres an attack with range, reload and a projectile (watch tower: range 8, reload 2, pierce 5). It also has a minimum range and, for garrisons, extra arrows per unit inside (both parsed, dropped).
+- **Unknown:** the minimum range; the extra arrows from garrisoned units (U-GARR-2); how many arrows a town centre or castle fires at once; whether buildings prefer some targets (U-COMBAT-7); whether they shoot at units they only just see.
+- **Find it:** the executable; measure in DE.
+
 ## Economy
 
 ### U-ECO-1 Builders working together
