@@ -181,6 +181,7 @@ impl Sim {
             faith: u.faith.raw(),
             heal_progress: u.heal_progress.raw(),
             trade_home: u.trade_home.map(|h| h.0),
+            gather_point: u.gather_point.map(raw2),
             garrisoned: u.garrisoned.iter().map(|g| self.unit_save(g)).collect(),
         }
     }
@@ -388,6 +389,7 @@ impl Sim {
                     .clamp(Fixed::ZERO, Fixed::from_int(crate::monk::FAITH_FULL)),
                 heal_progress: Fixed::from_raw(u.heal_progress).clamp(Fixed::ZERO, Fixed::ONE),
                 trade_home: u.trade_home.filter(|&h| known(h)).map(UnitId),
+                gather_point: u.gather_point.filter(|&p| on_map(p)).map(from_raw2),
             })
         };
         let mut seen = std::collections::BTreeSet::new();

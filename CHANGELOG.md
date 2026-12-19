@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-19
+
+### Added
+
+- **Gather points:** right-click the ground with a building that trains units selected, and the units it trains walk there when they are done.
+
+### Changed
+
+- **Saves:** the save format is 10; a save holds each building's gather point. Older saves load as before.
+- **Multiplayer:** the protocol number is 41, so this version cannot play against older ones.
+
 ## [0.28.3] - 2026-12-19
 
 ### Fixed

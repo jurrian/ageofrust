@@ -57,6 +57,7 @@ fn facts(n: u32) -> Facts {
         7 => FACTS_6,
         8 => FACTS_6,
         9 => FACTS_6,
+        10 => FACTS_6,
         _ => panic!("no facts for fixture format-{n}; add a row to facts()"),
     }
 }

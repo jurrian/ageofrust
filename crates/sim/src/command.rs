@@ -134,6 +134,13 @@ pub enum CommandPayload {
         /// How much arrives.
         amount: u32,
     },
+    /// The buildings send the units they train to `at` when they are done.
+    SetGatherPoint {
+        /// The buildings.
+        buildings: Vec<UnitId>,
+        /// Where their units go.
+        at: Phys2,
+    },
     /// Monks walk to a relic and pick it up.
     PickUp {
         /// The monks.

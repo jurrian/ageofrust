@@ -578,6 +578,15 @@ impl Sim {
             } => self.order_tribute(player, *to, *resource, *amount),
             CommandPayload::Trade { units, market } => self.order_trade(player, units, *market),
             CommandPayload::PickUp { units, relic } => self.order_pickup(player, units, *relic),
+            CommandPayload::SetGatherPoint { buildings, at } => {
+                for &b in buildings {
+                    if let Some(i) = self.owned(player, b)
+                        && !self.type_of(&self.units[i]).train_ids.is_empty()
+                    {
+                        self.units[i].gather_point = Some(*at);
+                    }
+                }
+            }
             CommandPayload::Deposit { units, building } => {
                 self.order_deposit(player, units, *building)
             }

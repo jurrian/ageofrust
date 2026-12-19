@@ -50,6 +50,9 @@ pub struct Unit {
     pub(crate) heal_progress: Fixed,
     /// The building a trader last traded at.
     pub(crate) trade_home: Option<UnitId>,
+    /// Where the units a building trains walk to when they are done (its
+    /// gather point); `None` leaves them where they appear.
+    pub(crate) gather_point: Option<Phys2>,
 }
 
 /// Something a building makes.
@@ -164,6 +167,7 @@ impl Unit {
             },
             heal_progress: Fixed::ZERO,
             trade_home: None,
+            gather_point: None,
         }
     }
 
@@ -254,6 +258,9 @@ impl StateHash for Unit {
         }
         if self.trade_home.is_some() {
             self.trade_home.hash_state(h);
+        }
+        if let Some(p) = self.gather_point {
+            p.hash_state(h);
         }
         if self.faith != Fixed::ZERO || self.heal_progress != Fixed::ZERO {
             self.faith.hash_state(h);

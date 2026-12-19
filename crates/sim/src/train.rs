@@ -120,7 +120,17 @@ impl Sim {
         };
         self.units[i].queue.remove(0);
         self.units[i].progress = Fixed::ZERO;
-        self.spawn(Some(owner), unit_type, tile.center());
+        let point = self.units[i].gather_point;
+        let new = self.spawn(Some(owner), unit_type, tile.center());
+        // To the building's gather point, as AoK sends a new unit (`00546cc0`).
+        if let Some(point) = point
+            && let Some(path) =
+                crate::pathfinding::find_path(&self.grid_of(new), tile.center(), point)
+            && !path.is_empty()
+        {
+            self.units[new].path = path;
+            self.units[new].task = crate::unit::Task::Move;
+        }
     }
 
     /// The first free, passable tile in the rings around unit `i`'s footprint.

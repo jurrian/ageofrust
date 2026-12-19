@@ -87,6 +87,9 @@ pub struct UnitSave {
     /// The building a trader last traded at.
     #[serde(default)]
     pub trade_home: Option<u32>,
+    /// A building's gather point, raw fixed-point `[ne, se]`.
+    #[serde(default)]
+    pub gather_point: Option<[i64; 2]>,
     /// Units inside it; saves from before garrisons have none.
     #[serde(default)]
     pub garrisoned: Vec<UnitSave>,

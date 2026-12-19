@@ -259,7 +259,29 @@ pub fn order(
         return;
     };
     let target = view::phys_of(pos);
-    let mut walk: Vec<UnitId> = game.selected.iter().copied().collect();
+    // Selected buildings that train set their gather point there.
+    let trainers: Vec<UnitId> = game
+        .selected
+        .iter()
+        .copied()
+        .filter(|&id| {
+            game.sim.unit(id).is_some_and(|u| {
+                u.owner == Some(game.player) && !game.sim.type_of(u).train_ids.is_empty()
+            })
+        })
+        .collect();
+    if !trainers.is_empty() {
+        game.pending.push(CommandPayload::SetGatherPoint {
+            buildings: trainers.clone(),
+            at: target,
+        });
+    }
+    let mut walk: Vec<UnitId> = game
+        .selected
+        .iter()
+        .copied()
+        .filter(|id| !trainers.contains(id))
+        .collect();
     if let Some(building) = pick_garrison(&game.sim, game.player, target, &game.selected) {
         // Units a building holds go inside; the others walk to it.
         let takes = |id: &UnitId| {
