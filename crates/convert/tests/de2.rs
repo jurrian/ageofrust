@@ -1130,3 +1130,60 @@ fn a_second_conversion_keeps_what_did_not_change() {
     assert!(root.join("de2-f9002/ui/civ_styles.ron").is_file());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A lobby can ask for up to eight players: the map script makes a start for
+/// each, and the game plays.
+#[test]
+fn arabia_generates_for_four_and_eight_players() {
+    let Some(game) = game() else { return };
+    let dat = Dat::read(&inflate(&std::fs::read(game.join(DAT_PATH)).unwrap()).unwrap()).unwrap();
+    let strings = Strings::parse(
+        &std::fs::read_to_string(
+            game.join("resources/en/strings/key-value/key-value-strings-utf8.txt"),
+        )
+        .unwrap(),
+    );
+    let data = converted(&game);
+    let ids = oar_convert::map::map_ids(&dat, &strings);
+    let dir = game.join(oar_convert::maps::SCRIPTS_DIR);
+    let text = format!(
+        "#include_drs random_map.def\n{}",
+        std::fs::read_to_string(dir.join("Arabia.rms")).unwrap()
+    );
+    let loader = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+    for players in [4u8, 8] {
+        let script = oar_maps::script::Script::parse(
+            &text,
+            &oar_maps::script::Context::standard(players),
+            &mut oar_core::Rng::new(3),
+            &loader,
+        )
+        .unwrap();
+        let g =
+            oar_maps::generate::generate(&script, &ids, &data, players, &mut oar_core::Rng::new(3))
+                .unwrap();
+        let centre = data.unit_type_id("town_center").unwrap();
+        for p in 0..players {
+            let own = g
+                .units
+                .iter()
+                .filter(|u| u.owner == Some(PlayerId(p)) && u.unit_type == centre)
+                .count();
+            assert_eq!(own, 1, "{players} players: player {p}'s town centre");
+        }
+        let setup = GameSetup {
+            seed: 3,
+            players,
+            resources: [200; 4],
+            civs: (0..players)
+                .map(|i| oar_data::CivId(u16::from(i % 2)))
+                .collect(),
+            map: g.map,
+            units: g.units,
+        };
+        let mut sim = Sim::new(Arc::new(data.clone()), &setup).unwrap();
+        for _ in 0..50 {
+            sim.step(&[]).unwrap();
+        }
+    }
+}

@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 /// what the simulation does: peers on different releases would start together
 /// and then drift apart. 2: `Reseed`, and gatherers keep to sites they may use.
 /// 3: `Garrison` and `Ungarrison`.
-pub const PROTOCOL_VERSION: u32 = 15;
+pub const PROTOCOL_VERSION: u32 = 16;
 
 /// A message between peers.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -75,16 +75,23 @@ pub enum Message {
         names: Vec<String>,
         /// The civilisation of each slot, taken ones and open ones.
         civs: Vec<CivId>,
+        /// How many players the game is for.
+        #[serde(default)]
+        slots: u8,
+        /// The map the host chose.
+        #[serde(default)]
+        map: String,
     },
     /// A client chooses its civilisation.
     Pick {
         /// The civilisation.
         civ: CivId,
     },
-    /// The host starts the game, with the civilisations as they were chosen.
+    /// The host starts the game, with the setup it made from the lobby: the
+    /// players, their civilisations, the map.
     Start {
-        /// The civilisation of each player.
-        civs: Vec<CivId>,
+        /// The game to play.
+        setup: GameSetup,
     },
     /// One player's input for one tick.
     Tick(TickInput),
@@ -270,13 +277,13 @@ mod tests {
             Message::Reject {
                 reason: "full".into(),
             },
-            Message::Start {
-                civs: vec![CivId(3), CivId(0), CivId(7)],
-            },
+            Message::Start { setup: setup() },
             Message::Lobby {
                 player: PlayerId(2),
                 names: vec!["host".into(), "ana".into()],
                 civs: vec![CivId(1), CivId(2), CivId(2)],
+                slots: 3,
+                map: "arabia".into(),
             },
             Message::Pick { civ: CivId(9) },
             Message::Tick(tick),

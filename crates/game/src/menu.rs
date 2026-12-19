@@ -53,6 +53,10 @@ pub enum Action {
     CycleCiv,
     /// The host starts the game from the lobby.
     StartGame,
+    /// The host chooses another number of players.
+    CyclePlayers,
+    /// The host chooses the next map.
+    CycleMap,
 }
 
 /// Which page of the in-game menu shows.
@@ -336,6 +340,7 @@ fn activate(
     mut page: ResMut<MenuPage>,
     mut slots: ResMut<Slots>,
     folder: Res<SavesFolder>,
+    content: Res<crate::content::Content>,
     cameras: Query<(&Transform, &Projection), With<Camera2d>>,
     mut commands: Commands,
 ) {
@@ -386,9 +391,18 @@ fn activate(
             }
             return;
         }
+        Action::CyclePlayers | Action::CycleMap => {
+            if let Some(mut game) = game {
+                match action {
+                    Action::CyclePlayers => crate::lobby::cycle_players(&mut game, &content),
+                    _ => crate::lobby::cycle_map(&mut game, &content),
+                }
+            }
+            return;
+        }
         Action::StartGame => {
             if let Some(mut game) = game
-                && let Err(e) = crate::lobby::start_hosted(&mut game)
+                && let Err(e) = crate::lobby::start_hosted(&mut game, &content)
             {
                 game.net = crate::net::Net::Ended(e.to_string());
             }

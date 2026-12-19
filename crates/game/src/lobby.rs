@@ -7,6 +7,7 @@ use oar_data::CivId;
 use oar_net::NetError;
 use oar_sim::Sim;
 
+use crate::content::Content;
 use crate::menu::{Action, button, label, title};
 use crate::net::Net;
 use crate::skin::Skin;
@@ -23,6 +24,11 @@ pub struct Summary {
     /// A saved game: its civilisations are fixed.
     pub saved: bool,
     pub port: Option<u16>,
+    /// The map the host chose; empty when there is no choice.
+    pub map: String,
+    /// What the host can change here.
+    pub can_players: bool,
+    pub can_map: bool,
 }
 
 impl Summary {
@@ -49,7 +55,7 @@ pub fn civ_title(name: &str) -> String {
 }
 
 /// The lobby as the local player sees it; `None` outside a lobby.
-pub fn summary(game: &Game) -> Option<Summary> {
+pub fn summary(game: &Game, content: &Content) -> Option<Summary> {
     let data = &game.data;
     let civ = |id: CivId| {
         data.civs
@@ -68,11 +74,14 @@ pub fn summary(game: &Game) -> Option<Summary> {
     };
     match &game.net {
         Net::Hosting(lobby) => Some(Summary {
-            rows: rows(lobby.names(), lobby.civs(), usize::from(game.setup.players)),
+            rows: rows(lobby.names(), lobby.civs(), usize::from(lobby.slots())),
             me: Some(0),
             host: true,
             saved: lobby.is_saved(),
             port: lobby.local_addr().ok().map(|a| a.port()),
+            map: lobby.map().to_string(),
+            can_players: !lobby.is_saved() && content.max_players() > 2,
+            can_map: !lobby.is_saved() && content.maps().len() > 1,
         }),
         Net::Joining(lobby) => Some(Summary {
             rows: rows(lobby.names(), lobby.civs(), lobby.slots()),
@@ -80,6 +89,9 @@ pub fn summary(game: &Game) -> Option<Summary> {
             host: false,
             saved: lobby.tick() > 0,
             port: None,
+            map: lobby.map().to_string(),
+            can_players: false,
+            can_map: false,
         }),
         _ => None,
     }
@@ -90,10 +102,11 @@ pub fn summary(game: &Game) -> Option<Summary> {
 pub fn show(
     mut commands: Commands,
     game: Res<Game>,
+    content: Res<Content>,
     skin: Option<Res<Skin>>,
     shown: Query<(Entity, &Panel)>,
 ) {
-    let now = summary(&game);
+    let now = summary(&game, &content);
     match (now, shown.single()) {
         (Some(s), Ok((_, Panel(before)))) if *before == s => {}
         (Some(s), found) => {
@@ -166,6 +179,20 @@ fn spawn(commands: &mut Commands, s: &Summary, skin: Option<&Skin>) {
                             _ => format!("{} of {} players", s.joined(), s.rows.len()),
                         };
                         label(panel, &status);
+                        if !s.map.is_empty() {
+                            label(panel, &format!("Map: {}", civ_title(&s.map)));
+                        }
+                        if s.can_players {
+                            button(
+                                panel,
+                                skin,
+                                Action::CyclePlayers,
+                                &format!("Players: {}", s.rows.len()),
+                            );
+                        }
+                        if s.can_map {
+                            button(panel, skin, Action::CycleMap, "Change map");
+                        }
                         for (i, (name, civ)) in s.rows.iter().enumerate() {
                             let you = if s.me == Some(i) { "  (you)" } else { "" };
                             let text = match name {
@@ -214,28 +241,61 @@ pub fn cycle_civ(game: &mut Game) {
     }
 }
 
-/// The host starts the game with the players and civilisations of the lobby.
-/// The game is made again for them: the civilisations decide what a player
-/// starts with.
-pub fn start_hosted(game: &mut Game) -> Result<(), NetError> {
+/// The host chooses another number of players: one more, and from the most
+/// back to the fewest the lobby may have.
+pub fn cycle_players(game: &mut Game, content: &Content) {
+    let Net::Hosting(lobby) = &mut game.net else {
+        return;
+    };
+    let (most, now) = (content.max_players(), lobby.slots());
+    let joined = u8::try_from(lobby.names().len()).unwrap_or(u8::MAX);
+    let mut next = now;
+    for _ in 0..=most {
+        next = if next >= most { 2 } else { next + 1 };
+        if next >= joined && lobby.set_slots(next) {
+            return;
+        }
+    }
+}
+
+/// The host chooses the next map.
+pub fn cycle_map(game: &mut Game, content: &Content) {
+    let Net::Hosting(lobby) = &mut game.net else {
+        return;
+    };
+    let maps = content.maps();
+    if maps.len() < 2 {
+        return;
+    }
+    let at = maps.iter().position(|m| m == lobby.map()).unwrap_or(0);
+    lobby.set_map(maps[(at + 1) % maps.len()].clone());
+}
+
+/// The host starts the game with the players, civilisations and map of the
+/// lobby. The game is made again for them: a map for this many players, and
+/// each civilisation decides what its player starts with.
+pub fn start_hosted(game: &mut Game, content: &Content) -> Result<(), NetError> {
     let Net::Hosting(lobby) = std::mem::replace(&mut game.net, Net::Offline) else {
         return Ok(());
     };
-    let civs = lobby.civs().to_vec();
-    let saved = lobby.is_saved();
-    game.net = Net::Playing(lobby.start()?);
-    if !saved {
-        let mut setup = game.setup.clone();
-        setup.civs = civs;
-        crate::content::civ_start_units(&mut setup, &game.data);
-        game.sim = Sim::new(game.data.clone(), &setup)
-            .map_err(|e| NetError::Malformed(format!("the setup: {e}")))?;
-        game.previous = crate::positions(&game.sim);
-        game.setup = setup;
-        game.fog = crate::fog::Fog::new(game.sim.map().width(), game.sim.map().height());
-        game.fog_tick = None;
-        game.recenter = true;
+    if lobby.is_saved() {
+        game.net = Net::Playing(lobby.start()?);
+        return Ok(());
     }
+    let players = u8::try_from(lobby.names().len()).unwrap_or(u8::MAX);
+    let mut setup = content
+        .setup_for(lobby.map(), game.setup.seed, players)
+        .map_err(|e| NetError::Malformed(format!("no map for {players} players: {e}")))?;
+    setup.civs = lobby.civs().to_vec();
+    crate::content::civ_start_units(&mut setup, &game.data);
+    game.sim = Sim::new(game.data.clone(), &setup)
+        .map_err(|e| NetError::Malformed(format!("the setup: {e}")))?;
+    game.net = Net::Playing(lobby.start_with(setup.clone())?);
+    game.previous = crate::positions(&game.sim);
+    game.setup = setup;
+    game.fog = crate::fog::Fog::new(game.sim.map().width(), game.sim.map().height());
+    game.fog_tick = None;
+    game.recenter = true;
     Ok(())
 }
 

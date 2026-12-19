@@ -52,15 +52,46 @@ impl Content {
     /// script `map` (falling back to a generated start), the sandbox on its
     /// own map.
     pub fn setup(&self, map: &str, seed: u64) -> GameSetup {
-        match &self.origin {
-            Origin::Converted(dir) => match random_map(&dir.join("maps"), map, &self.data, seed) {
-                Ok(setup) => setup,
-                Err(e) => {
-                    bevy::log::warn!("random map {map:?} not used: {e}");
+        self.setup_for(map, seed, 2).unwrap_or_else(|e| {
+            bevy::log::warn!("random map {map:?} not used: {e}");
+            match &self.origin {
+                Origin::Converted(_) => {
                     crate::start::setup(&self.data).expect("checked when loading")
                 }
-            },
-            Origin::Sandbox(_) => crate::sandbox::setup(&self.data),
+                Origin::Sandbox(_) => crate::sandbox::setup(&self.data),
+            }
+        })
+    }
+
+    /// The most players a lobby offers: DE's maps are for up to 8, the
+    /// sandbox has its own two.
+    pub fn max_players(&self) -> u8 {
+        match &self.origin {
+            Origin::Converted(_) => 8,
+            Origin::Sandbox(_) => 2,
+        }
+    }
+
+    /// The maps a host can choose from: the random map scripts that run in
+    /// the game, where the converted data has them.
+    pub fn maps(&self) -> Vec<String> {
+        match &self.origin {
+            Origin::Converted(dir) => ["arabia", "black_forest"]
+                .into_iter()
+                .filter(|m| dir.join("maps").join(format!("{m}.rms")).is_file())
+                .map(str::to_string)
+                .collect(),
+            Origin::Sandbox(_) => Vec::new(),
+        }
+    }
+
+    /// A start for `players` on the random map script `map`, or why there is
+    /// none.
+    pub fn setup_for(&self, map: &str, seed: u64, players: u8) -> Result<GameSetup, String> {
+        match &self.origin {
+            Origin::Converted(dir) => random_map(&dir.join("maps"), map, &self.data, seed, players),
+            Origin::Sandbox(_) if players == 2 => Ok(crate::sandbox::setup(&self.data)),
+            Origin::Sandbox(_) => Err("the sandbox is for two players".into()),
         }
     }
 
@@ -82,6 +113,7 @@ pub fn random_map(
     name: &str,
     data: &GameData,
     seed: u64,
+    players: u8,
 ) -> Result<GameSetup, String> {
     let ids: oar_maps::MapIds = ron::from_str(
         &std::fs::read_to_string(dir.join("ids.ron")).map_err(|e| format!("no map ids: {e}"))?,
@@ -105,21 +137,20 @@ pub fn random_map(
     let loader = |include: &str| std::fs::read_to_string(dir.join(include)).ok();
     let script = oar_maps::script::Script::parse(
         &text,
-        &oar_maps::script::Context::standard(2),
+        &oar_maps::script::Context::standard(players),
         &mut oar_core::Rng::new(seed),
         &loader,
     )
     .map_err(|e| e.to_string())?;
     let generated =
-        oar_maps::generate::generate(&script, &ids, data, 2, &mut oar_core::Rng::new(seed))?;
-    let civs = if data.civs.len() >= 2 {
-        vec![oar_data::CivId(0), oar_data::CivId(1)]
-    } else {
-        vec![oar_data::CivId(0); 2]
-    };
+        oar_maps::generate::generate(&script, &ids, data, players, &mut oar_core::Rng::new(seed))?;
+    // The first two civilisations take turns until the players choose.
+    let civs = (0..usize::from(players))
+        .map(|i| oar_data::CivId(u16::from(data.civs.len() >= 2 && i % 2 == 1)))
+        .collect();
     Ok(GameSetup {
         seed,
-        players: 2,
+        players,
         resources: [200; 4],
         civs,
         map: generated.map,

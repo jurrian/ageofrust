@@ -379,7 +379,18 @@ fn start_game(
     }
     let players = setup.players;
     let sim = Sim::new(data.clone(), &setup).expect("sandbox setup is valid");
-    let net = connect(&launch, &data, &setup);
+    let mut net = connect(&launch, &data, &setup);
+    // The map the host starts with, when there is a choice.
+    if let Net::Hosting(lobby) = &mut net {
+        let maps = content.maps();
+        if let Some(map) = maps
+            .iter()
+            .find(|m| **m == map_choice.name)
+            .or(maps.first())
+        {
+            lobby.set_map(map.clone());
+        }
+    }
     if matches!(net, Net::Ended(_)) && stop_at.0.is_none() {
         next.set(AppState::Menu);
     }
@@ -694,14 +705,14 @@ fn positions(sim: &Sim) -> BTreeMap<UnitId, Phys2> {
 }
 
 /// Starts the network game once the lobby is done.
-fn start_network_game(game: &mut Game) -> Result<(), NetError> {
+fn start_network_game(game: &mut Game, content: &content::Content) -> Result<(), NetError> {
     match &mut game.net {
         Net::Hosting(lobby) => {
             lobby.poll()?;
             // The host starts the game from the lobby; a scripted run
             // (`--exit-at`) has nobody to press the button.
             if lobby.full() && game.stop_at.is_some() {
-                lobby::start_hosted(game)?;
+                lobby::start_hosted(game, content)?;
             }
         }
         Net::Joining(lobby) => {
@@ -709,11 +720,8 @@ fn start_network_game(game: &mut Game) -> Result<(), NetError> {
                 let Net::Joining(lobby) = std::mem::replace(&mut game.net, Net::Offline) else {
                     unreachable!()
                 };
-                let mut setup = lobby.setup().expect("started lobbies have a setup");
-                // The same civilisation scouts as the host made for these civilisations.
-                if lobby.snapshot().is_none() {
-                    content::civ_start_units(&mut setup, &game.data);
-                }
+                // What the host started with: its map, players and civilisations.
+                let setup = lobby.setup().expect("started lobbies have a setup");
                 game.player = lobby.player().expect("started lobbies have a player");
                 game.sim = match lobby.snapshot() {
                     // A saved game: the state the host sent, at its tick.
@@ -887,13 +895,13 @@ fn spawn_world(
 
 /// Runs as many fixed ticks as real time demands, applying pending orders on
 /// the first; in a network game, only ticks every player's input arrived for.
-fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>) {
+fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>, content: Res<content::Content>) {
     if game.paused() {
         game.accumulator = Duration::ZERO;
         return;
     }
     game.accumulator += time.delta();
-    if let Err(e) = start_network_game(&mut game) {
+    if let Err(e) = start_network_game(&mut game, &content) {
         game.net = Net::Ended(e.to_string());
     }
     let game = &mut *game;
@@ -1678,8 +1686,13 @@ mod tests {
         );
         enter(&mut guest, AppState::Playing);
         let begin = std::time::Instant::now();
-        let joined =
-            |app: &App| lobby::summary(app.world().resource::<Game>()).is_some_and(|s| s.full());
+        let joined = |app: &App| {
+            lobby::summary(
+                app.world().resource::<Game>(),
+                app.world().resource::<crate::content::Content>(),
+            )
+            .is_some_and(|s| s.full())
+        };
         while !(joined(&host) && joined(&guest)) {
             host.update();
             guest.update();
@@ -1690,23 +1703,25 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         // The lobby lists both, and the guest sees which place is theirs.
-        let seen = lobby::summary(guest.world().resource::<Game>()).unwrap();
+        let seen = lobby::summary(
+            guest.world().resource::<Game>(),
+            guest.world().resource::<crate::content::Content>(),
+        )
+        .unwrap();
         assert_eq!(seen.me, Some(1));
         assert_eq!(seen.rows.len(), 2);
         // The guest picks a civilisation; the host sees it, then starts.
-        let before = lobby::summary(host.world().resource::<Game>())
+        let in_lobby = |app: &App| {
+            lobby::summary(
+                app.world().resource::<Game>(),
+                app.world().resource::<crate::content::Content>(),
+            )
             .unwrap()
-            .rows[1]
-            .1
-            .clone();
+        };
+        let before = in_lobby(&host).rows[1].1.clone();
         lobby::cycle_civ(&mut guest.world_mut().resource_mut::<Game>());
         let begin = std::time::Instant::now();
-        while lobby::summary(host.world().resource::<Game>())
-            .unwrap()
-            .rows[1]
-            .1
-            == before
-        {
+        while in_lobby(&host).rows[1].1 == before {
             host.update();
             guest.update();
             assert!(
@@ -1715,7 +1730,10 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(5));
         }
-        lobby::start_hosted(&mut host.world_mut().resource_mut::<Game>()).unwrap();
+        {
+            let content = host.world().resource::<crate::content::Content>().clone();
+            lobby::start_hosted(&mut host.world_mut().resource_mut::<Game>(), &content).unwrap();
+        }
         let begin = std::time::Instant::now();
         while !matches!(guest.world().resource::<Game>().net, Net::Playing(_)) {
             host.update();

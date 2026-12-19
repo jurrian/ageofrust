@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-19
+
+### Added
+
+- **The host chooses the players and the map:** in the lobby the host can change the number of players (2 to 8, never below the players who joined) and the map (Arabia or Black Forest), and everyone sees the choice. The game is made when the host starts it, with a start for each player on the chosen map.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 16, so this version cannot play against older ones.
+
 ## [0.18.0] - 2026-12-19
 
 ### Added

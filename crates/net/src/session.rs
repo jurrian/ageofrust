@@ -174,6 +174,32 @@ impl HostLobby {
         self.host.civs()
     }
 
+    /// How many players the game is for.
+    pub fn slots(&self) -> u8 {
+        self.host.slots()
+    }
+
+    /// The map the host chose.
+    pub fn map(&self) -> &str {
+        self.host.map()
+    }
+
+    /// Chooses the number of players; false when it cannot be that many
+    /// (fewer than the players who joined, fewer than 2, a saved game).
+    pub fn set_slots(&mut self, slots: u8) -> bool {
+        let ok = self.host.set_slots(slots);
+        if ok {
+            self.poll_changed();
+        }
+        ok
+    }
+
+    /// Chooses the map.
+    pub fn set_map(&mut self, map: String) {
+        self.host.set_map(map);
+        self.poll_changed();
+    }
+
     /// Tells every client how the lobby is. One that cannot be written to has
     /// left; the next poll sees it.
     fn poll_changed(&mut self) {
@@ -182,6 +208,8 @@ impl HostLobby {
                 player: client_player(i),
                 names: self.host.names().to_vec(),
                 civs: self.host.civs().to_vec(),
+                slots: self.host.slots(),
+                map: self.host.map().to_string(),
             });
         }
     }
@@ -198,11 +226,25 @@ impl HostLobby {
 
     /// Starts the game; the lobby must be full.
     pub fn start(self) -> Result<Session, NetError> {
+        let setup = self.setup.clone();
+        self.start_with(setup)
+    }
+
+    /// Starts the game with `setup`, which the host made from the lobby: for
+    /// as many players as joined, with their civilisations.
+    pub fn start_with(mut self, setup: GameSetup) -> Result<Session, NetError> {
         assert!(self.full(), "games start with every player");
-        let civs = self.host.civs().to_vec();
+        assert_eq!(
+            usize::from(setup.players),
+            self.host.names().len(),
+            "the setup is for the players who joined"
+        );
         for link in &self.players {
-            link.send(&Message::Start { civs: civs.clone() })?;
+            link.send(&Message::Start {
+                setup: setup.clone(),
+            })?;
         }
+        self.setup = setup;
         let links = self
             .players
             .into_iter()
@@ -232,7 +274,10 @@ pub struct ClientLobby {
     names: Vec<String>,
     civs: Vec<oar_data::CivId>,
     /// The civilisations the host started the game with.
-    final_civs: Option<Vec<oar_data::CivId>>,
+    final_setup: Option<GameSetup>,
+    /// How many players, and which map, as the host last told it.
+    slots: u8,
+    map: String,
     /// The parts of a saved game's state that arrived.
     parts: Vec<String>,
     started: bool,
@@ -287,7 +332,9 @@ impl ClientLobby {
             welcome: None,
             names: Vec::new(),
             civs: Vec::new(),
-            final_civs: None,
+            final_setup: None,
+            slots: 0,
+            map: String::new(),
             parts: Vec::new(),
             started: false,
         })
@@ -335,6 +382,8 @@ impl ClientLobby {
                         player,
                         names,
                         civs,
+                        slots,
+                        map,
                     },
                     Some(_),
                 ) => {
@@ -343,11 +392,13 @@ impl ClientLobby {
                     }
                     self.names = names;
                     self.civs = civs;
+                    self.slots = slots;
+                    self.map = map;
                 }
-                (Message::Start { civs }, Some(w))
+                (Message::Start { setup }, Some(w))
                     if self.parts.len() == w.snapshot_parts as usize =>
                 {
-                    self.final_civs = Some(civs);
+                    self.final_setup = Some(setup);
                     self.started = true;
                 }
                 (m, _) => return Err(NetError::Malformed(format!("{m:?} in the lobby"))),
@@ -373,9 +424,12 @@ impl ClientLobby {
 
     /// The number of players the game is for, once welcomed.
     pub fn slots(&self) -> usize {
-        self.welcome
-            .as_ref()
-            .map_or(0, |w| usize::from(w.setup.players))
+        usize::from(self.slots)
+    }
+
+    /// The map the host chose, as it last told.
+    pub fn map(&self) -> &str {
+        &self.map
     }
 
     /// Chooses the local player's civilisation.
@@ -398,11 +452,9 @@ impl ClientLobby {
     /// The game to play, once welcomed, with the civilisations the host
     /// started it with once it has.
     pub fn setup(&self) -> Option<GameSetup> {
-        let mut setup = self.welcome.as_ref()?.setup.clone();
-        if let Some(civs) = &self.final_civs {
-            setup.civs.clone_from(civs);
-        }
-        Some(setup)
+        self.final_setup
+            .clone()
+            .or_else(|| self.welcome.as_ref().map(|w| w.setup.clone()))
     }
 
     /// The game's session; [`ClientLobby::poll`] must have returned true.
@@ -410,7 +462,14 @@ impl ClientLobby {
         assert!(self.started, "the host started the game");
         let w = self.welcome.expect("started games were welcomed");
         Session {
-            lockstep: Lockstep::starting_at(w.player, w.setup.players, w.delay, w.tick),
+            lockstep: Lockstep::starting_at(
+                w.player,
+                self.final_setup
+                    .as_ref()
+                    .map_or(w.setup.players, |s| s.players),
+                w.delay,
+                w.tick,
+            ),
             links: vec![(PlayerId(0), self.link)],
             host: false,
             _listener: None,
@@ -830,7 +889,9 @@ mod tests {
             assert_eq!(c.civs(), [CivId(1), CivId(0), CivId(2)]);
         }
         let civs = host.civs().to_vec();
-        let _host_session = host.start().unwrap();
+        let mut made = setup();
+        made.civs.clone_from(&civs);
+        let _host_session = host.start_with(made).unwrap();
         for c in &mut clients {
             let begin = Instant::now();
             while !c.poll().unwrap() {
@@ -867,5 +928,35 @@ mod tests {
         clients.push(join("cy"));
         settle(&mut host, &mut clients, |h| h.full());
         assert_eq!(host.names(), ["host", "bo", "cy"]);
+    }
+
+    #[test]
+    fn the_host_changes_the_number_of_players_and_the_map_and_clients_see_it() {
+        let mut host = HostLobby::open(
+            "host".into(),
+            "0.1.0".into(),
+            data_checksum(),
+            setup(),
+            DELAY,
+            loopback(),
+        )
+        .unwrap();
+        let addr = host.local_addr().unwrap();
+        let mut clients =
+            vec![ClientLobby::join(addr, "ana".into(), "0.1.0".into(), data_checksum()).unwrap()];
+        settle(&mut host, &mut clients, |h| h.names().len() == 2);
+        assert_eq!(clients[0].slots(), 3);
+        assert!(!host.set_slots(1), "at least two players");
+        assert!(host.set_slots(5));
+        host.set_map("arabia".into());
+        settle(&mut host, &mut clients, |h| h.slots() == 5);
+        assert_eq!(clients[0].slots(), 5);
+        assert_eq!(clients[0].map(), "arabia");
+        assert_eq!(clients[0].civs().len(), 5);
+        assert!(!host.full());
+        // Not below the players who joined.
+        assert!(!host.set_slots(1));
+        assert!(host.set_slots(2));
+        assert!(host.full(), "two places, two players");
     }
 }

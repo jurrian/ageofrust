@@ -22,6 +22,10 @@ pub struct Host {
     /// The civilisation of every slot: the players' choices, and for the
     /// open slots what the setup has.
     civs: Vec<CivId>,
+    /// How many players the game is for.
+    slots: u8,
+    /// The map the host chose; the game gives it meaning.
+    map: String,
 }
 
 impl Host {
@@ -37,6 +41,8 @@ impl Host {
             game_version,
             data,
             civs: setup.civs.clone(),
+            slots: setup.players,
+            map: String::new(),
             setup,
             delay,
             snapshot: None,
@@ -126,7 +132,43 @@ impl Host {
         self.civs.remove(slot);
         let open = self.names.len();
         self.civs.truncate(open);
-        self.civs.extend_from_slice(&self.setup.civs[open..]);
+        for i in open..usize::from(self.slots) {
+            self.civs
+                .push(self.setup.civs.get(i).copied().unwrap_or(CivId(0)));
+        }
+    }
+
+    /// How many players the game is for.
+    pub fn slots(&self) -> u8 {
+        self.slots
+    }
+
+    /// Changes the number of players, not below the players who joined or 2;
+    /// the slots that appear take the civilisation the setup gave them, else
+    /// the first. Refused for a saved game.
+    pub fn set_slots(&mut self, slots: u8) -> bool {
+        if self.snapshot.is_some() || slots < 2 || usize::from(slots) < self.names.len() {
+            return false;
+        }
+        self.slots = slots;
+        let wanted = usize::from(slots);
+        self.civs.truncate(wanted);
+        while self.civs.len() < wanted {
+            let i = self.civs.len();
+            self.civs
+                .push(self.setup.civs.get(i).copied().unwrap_or(CivId(0)));
+        }
+        true
+    }
+
+    /// The map the host chose.
+    pub fn map(&self) -> &str {
+        &self.map
+    }
+
+    /// Chooses the map.
+    pub fn set_map(&mut self, map: String) {
+        self.map = map;
     }
 
     /// The civilisation of every slot.
@@ -136,7 +178,7 @@ impl Host {
 
     /// Whether every player slot is taken.
     pub fn full(&self) -> bool {
-        self.names.len() >= usize::from(self.setup.players)
+        self.names.len() >= usize::from(self.slots)
     }
 
     /// Player names by slot.
@@ -290,5 +332,22 @@ mod tests {
         host.hello(client_hello("a".into(), VERSION.into(), DATA));
         assert!(!host.pick(PlayerId(1), CivId(4)));
         assert_eq!(host.civs(), setup().civs.as_slice());
+    }
+
+    #[test]
+    fn the_places_grow_and_shrink_with_the_players_who_joined_kept() {
+        let mut host = Host::new("host".into(), VERSION.into(), DATA, setup(), DELAY);
+        host.hello(client_hello("a".into(), VERSION.into(), DATA));
+        host.pick(PlayerId(1), CivId(6));
+        assert!(!host.set_slots(1) && !host.set_slots(0));
+        assert!(host.set_slots(6));
+        assert_eq!(host.civs().len(), 6);
+        assert_eq!(host.civs()[1], CivId(6), "a pick stays");
+        assert!(host.set_slots(2));
+        assert_eq!(host.civs(), [CivId(0), CivId(6)]);
+        assert!(host.full());
+        let mut saved =
+            Host::new("host".into(), VERSION.into(), DATA, setup(), DELAY).with_snapshot(5, vec![]);
+        assert!(!saved.set_slots(4), "a saved game has its players");
     }
 }
