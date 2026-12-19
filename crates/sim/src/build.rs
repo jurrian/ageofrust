@@ -128,6 +128,9 @@ impl Sim {
             return;
         }
         self.units[j].construction = None;
+        if let (Some(owner), unit_type) = (self.units[j].owner, self.units[j].unit_type) {
+            self.building_finished(owner, unit_type);
+        }
         for unit in &mut self.units {
             if unit.task == (Task::Build { site }) {
                 unit.task = Task::Idle;

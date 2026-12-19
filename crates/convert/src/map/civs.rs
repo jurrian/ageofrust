@@ -17,7 +17,7 @@ const DISABLE_TECH: u8 = 102;
 /// Effect type that enables (b = 1) or disables (b = 0) unit a.
 const UNIT_ENABLED: u8 = 2;
 /// The Dark Age technology, which every player has.
-const DARK_AGE: i16 = 104;
+pub const DARK_AGE: usize = 104;
 
 /// DE's player resource slots kept, with DE's own name for each (string
 /// `15000 + slot`, in snake case). Only slots whose meaning is known; the
@@ -121,6 +121,8 @@ pub fn convert_civs(dat: &Dat, units: &Units, techs: &Techs, report: &mut Report
                 disabled_techs: Vec::new(),
                 disabled_units: Vec::new(),
                 resources,
+                starting_techs: starting_techs(dat, index, techs),
+                starting_tech_ids: Vec::new(),
                 starting_scout,
             }
         })
@@ -190,6 +192,26 @@ fn unique_to_others(dat: &Dat, civ: usize, units: &Units, techs: &Techs) -> Vec<
     tech_names.chain(unit_names).collect()
 }
 
+/// The converted techs a civilisation has from the start that nothing
+/// researches and that need nothing: DE's markers such as "Khmer
+/// requirement". Their effects, if any, are among the bonuses already.
+fn starting_techs(dat: &Dat, civ: usize, techs: &Techs) -> Vec<String> {
+    techs
+        .names
+        .iter()
+        .filter(|&(&id, _)| {
+            let head = &dat.techs[id].head;
+            // Every player starts in the Dark Age.
+            id == DARK_AGE
+                || (usize::try_from(head.civilization_id).ok() == Some(civ)
+                    && dat.techs[id].location.research_location_id < 0
+                    && head.required_techs.iter().all(|&r| r < 0)
+                    && head.research_costs.iter().all(|c| c.amount <= 0))
+        })
+        .map(|(_, name)| name.clone())
+        .collect()
+}
+
 /// A civilisation's technologies that cost nothing, need no building and
 /// nothing beyond the Dark Age: bonuses it has from the start.
 fn free_techs(dat: &Dat, civ: usize) -> Vec<usize> {
@@ -200,7 +222,10 @@ fn free_techs(dat: &Dat, civ: usize) -> Vec<usize> {
             let head = &t.head;
             usize::try_from(head.civilization_id).ok() == Some(civ)
                 && head.research_costs.iter().all(|c| c.amount <= 0)
-                && head.required_techs.iter().all(|&r| r < 0 || r == DARK_AGE)
+                && head
+                    .required_techs
+                    .iter()
+                    .all(|&r| r < 0 || r == DARK_AGE as i16)
                 && head.tech_effect_id >= 0
         })
         .map(|(id, _)| id)

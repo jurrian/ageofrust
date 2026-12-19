@@ -421,6 +421,21 @@ impl Sim {
             entering: Vec::new(),
         };
         sim.rebuild_blocked();
+        // A save from before the age requirements holds no building techs
+        // and no steps: the finished buildings give them now. For a newer
+        // save nothing is missing and nothing happens.
+        let built: Vec<_> = sim
+            .units
+            .iter()
+            .filter(|u| u.is_complete())
+            .filter_map(|u| Some((u.owner?, u.unit_type)))
+            .collect();
+        for (player, unit_type) in built {
+            sim.building_finished(player, unit_type);
+        }
+        for p in 0..count {
+            sim.settle(PlayerId(u8::try_from(p).expect("at most 255 players")));
+        }
         Ok(sim)
     }
 }

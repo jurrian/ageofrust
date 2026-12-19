@@ -65,9 +65,14 @@ impl PlayerState {
                 effect.apply(&mut types[usize::from(id.0)]);
             }
         }
+        let mut researched = vec![false; data.techs.len()];
+        // Effects of these are among the bonuses already.
+        for t in &data.civ(civ).starting_tech_ids {
+            researched[usize::from(t.0)] = true;
+        }
         PlayerState {
             types,
-            researched: vec![false; data.techs.len()],
+            researched,
             research_order: Vec::new(),
             civ,
         }
@@ -231,6 +236,18 @@ impl Sim {
             shots: Vec::new(),
         };
         sim.rebuild_blocked();
+        // Buildings that stand at the start count as built.
+        let built: Vec<(PlayerId, UnitTypeId)> = sim
+            .units
+            .iter()
+            .filter_map(|u| Some((u.owner?, u.unit_type)))
+            .collect();
+        for (player, unit_type) in built {
+            sim.building_finished(player, unit_type);
+        }
+        for p in 0..setup.players {
+            sim.settle(PlayerId(p));
+        }
         Ok(sim)
     }
 

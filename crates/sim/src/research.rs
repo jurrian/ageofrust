@@ -26,6 +26,19 @@ impl Sim {
             .all(|&t| self.has_researched(player, t))
     }
 
+    /// Whether the requirements of `tech` are researched: all of them, or
+    /// as many as the tech asks for.
+    pub fn requirements_met(&self, player: PlayerId, tech: TechId) -> bool {
+        let t = self.data.tech(tech);
+        let done = t
+            .requires_ids
+            .iter()
+            .filter(|&&r| self.has_researched(player, r))
+            .count();
+        let needed = t.requires_count.map_or(t.requires_ids.len(), usize::from);
+        done >= needed
+    }
+
     /// Whether `player` can queue `tech` in `building` now, costs aside: the
     /// building is theirs, complete and researches it, its requirements are
     /// researched, and it is neither researched nor queued.
@@ -42,9 +55,7 @@ impl Sim {
         b.owner == Some(player)
             && b.is_complete()
             && t.researched_at_ids.contains(&b.unit_type)
-            && t.requires_ids
-                .iter()
-                .all(|&r| self.has_researched(player, r))
+            && self.requirements_met(player, tech)
             && !self.has_researched(player, tech)
             && self.is_tech_available(player, tech)
             && !queued
@@ -100,6 +111,37 @@ impl Sim {
                 // Stand-in, see U-COMBAT-9 in `docs/de-unknowns.md`.
                 u.hp += gained;
             }
+        }
+        self.settle(player);
+    }
+
+    /// A building of `unit_type` is finished for `player`: it gives them the
+    /// tech DE ties to it, if any (such as "Mill built").
+    pub(crate) fn building_finished(&mut self, player: PlayerId, unit_type: UnitTypeId) {
+        let Some(tech) = self.data.unit_type(unit_type).completes_id else {
+            return;
+        };
+        if !self.has_researched(player, tech) {
+            self.complete_research(player, tech);
+        }
+    }
+
+    /// Researches, for `player`, every automatic tech whose requirements are
+    /// met, until there is none left.
+    pub(crate) fn settle(&mut self, player: PlayerId) {
+        let data = self.data.clone();
+        loop {
+            let next = (0..data.techs.len())
+                .map(|t| TechId(u16::try_from(t).expect("fewer than 2^16 techs")))
+                .find(|&t| {
+                    data.tech(t).automatic
+                        && !self.has_researched(player, t)
+                        && self.requirements_met(player, t)
+                });
+            let Some(tech) = next else {
+                return;
+            };
+            self.complete_research(player, tech);
         }
     }
 }
@@ -367,5 +409,117 @@ mod tests {
         let (mut c, d) = (sim(), sim());
         c.complete_research(P0, LOOM);
         assert_ne!(c.checksum(), d.checksum());
+    }
+
+    /// The sandbox where the Feudal Age asks for any two of three "built"
+    /// techs, which a house, a barracks and an archery range give, through
+    /// an automatic tech in between, as DE does.
+    fn age_data(starting: &str) -> std::sync::Arc<oar_data::GameData> {
+        let text = include_str!("../../../assets/sandbox.ron")
+            .replace(
+                r#"(name: "feudal_age", cost: (food: 500), research_time: 130, researched_at: ["town_center"]),"#,
+                r#"(name: "feudal_age", cost: (food: 500), research_time: 130, researched_at: ["town_center"], requires: ["two_built"]),
+        (name: "house_built", research_time: 1, researched_at: []),
+        (name: "barracks_built", research_time: 1, researched_at: []),
+        (name: "range_built", research_time: 1, researched_at: []),
+        (name: "two_built", research_time: 1, researched_at: [], requires: ["house_built", "barracks_built", "range_built"], requires_count: Some(2), automatic: true),"#,
+            )
+            .replace(r#"name: "house", hp: 550,"#, r#"name: "house", completes: Some("house_built"), hp: 550,"#)
+            .replace(r#"name: "barracks", hp: 1200,"#, r#"name: "barracks", completes: Some("barracks_built"), hp: 1200,"#)
+            .replace(r#"name: "archery_range", hp: 1200,"#, r#"name: "archery_range", completes: Some("range_built"), hp: 1200,"#)
+            .replace(r#"(name: "generic"),"#, &format!(r#"(name: "generic", starting_techs: [{starting}]),"#));
+        std::sync::Arc::new(oar_data::GameData::from_ron(&text).unwrap())
+    }
+
+    fn age_sim(starting: &str, units: Vec<StartUnit>) -> Sim {
+        let setup = GameSetup {
+            seed: 3,
+            players: 2,
+            resources: [1000; 4],
+            civs: vec![CivId(0); 2],
+            map: Map::new(20, 20, TerrainId(0)),
+            units,
+        };
+        Sim::new(age_data(starting), &setup).unwrap()
+    }
+
+    const HOUSE: UnitTypeId = UnitTypeId(8);
+    const BARRACKS: UnitTypeId = UnitTypeId(9);
+
+    #[test]
+    fn an_age_that_asks_for_two_buildings_waits_for_the_second() {
+        let one = age_sim(
+            "",
+            vec![
+                unit(Some(P0), TOWN_CENTER, 4, 4),
+                unit(Some(P0), HOUSE, 9, 4),
+            ],
+        );
+        assert!(!one.can_research(P0, TC, FEUDAL));
+        let two = age_sim(
+            "",
+            vec![
+                unit(Some(P0), TOWN_CENTER, 4, 4),
+                unit(Some(P0), HOUSE, 9, 4),
+                unit(Some(P0), BARRACKS, 9, 9),
+            ],
+        );
+        assert!(two.can_research(P0, TC, FEUDAL));
+        assert!(!two.can_research(P1, UnitId(0), FEUDAL), "P1 has none");
+    }
+
+    #[test]
+    fn two_houses_are_one_kind_of_building() {
+        let sim = age_sim(
+            "",
+            vec![
+                unit(Some(P0), TOWN_CENTER, 4, 4),
+                unit(Some(P0), HOUSE, 9, 4),
+                unit(Some(P0), HOUSE, 12, 4),
+            ],
+        );
+        assert!(!sim.can_research(P0, TC, FEUDAL));
+    }
+
+    #[test]
+    fn a_civilisation_can_start_with_a_requirement_met() {
+        let sim = age_sim(
+            r#""house_built", "barracks_built""#,
+            vec![unit(Some(P0), TOWN_CENTER, 4, 4)],
+        );
+        assert!(sim.can_research(P0, TC, FEUDAL));
+        // Starting techs are not in the order researched, so a save does not
+        // apply their effects a second time.
+        assert!(
+            sim.to_save().players[0]
+                .researched
+                .iter()
+                .all(|t| t == "two_built")
+        );
+    }
+
+    #[test]
+    fn finishing_a_building_gives_its_tech() {
+        let mut sim = age_sim(
+            r#""house_built""#,
+            vec![
+                unit(Some(P0), TOWN_CENTER, 4, 4),
+                unit(Some(P0), VILLAGER, 10, 10),
+            ],
+        );
+        assert!(!sim.can_research(P0, TC, FEUDAL));
+        let build = CommandPayload::Build {
+            units: vec![UnitId(1)],
+            unit_type: BARRACKS,
+            at: Tile::new(12, 9),
+        };
+        sim.step(&command(&sim, build)).unwrap();
+        for _ in 0..2000 {
+            sim.step(&[]).unwrap();
+            if sim.can_research(P0, TC, FEUDAL) {
+                return;
+            }
+        }
+        panic!("a finished barracks should have met the requirement");
     }
 }

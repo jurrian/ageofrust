@@ -34,6 +34,14 @@ pub struct Civ {
     /// known are kept; see `docs/de-hidden-sources.md`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub resources: BTreeMap<String, Fixed>,
+    /// Names of the techs its players have from the start, without effects:
+    /// the effects are already among [`Civ::bonuses`]. Only techs that other
+    /// techs require are listed, such as DE's "Khmer requirement".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub starting_techs: Vec<String>,
+    /// [`Civ::starting_techs`], resolved on load.
+    #[serde(skip)]
+    pub starting_tech_ids: Vec<TechId>,
     /// Name of the scout its players start with (DE's slot 263).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starting_scout: Option<String>,

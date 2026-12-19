@@ -1,6 +1,6 @@
 //! Technologies, their requirements and effects.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use oar_core::Fixed;
 use oar_data::{Attribute, Cost, Effect, Op, ResourceKind, Tech};
@@ -60,6 +60,21 @@ pub fn convert_techs(
         }
         has_place
     });
+    // The steps in the requirements that no building researches: DE's
+    // "shadow" techs, such as "any two of these buildings are built".
+    // Those the tech tree names as what enables a unit or building are steps too.
+    let enabling: Vec<usize> = dat
+        .tech_tree
+        .units
+        .iter()
+        .flat_map(|u| [u.enabling_research, u.required_research])
+        .chain(dat.tech_tree.buildings.iter().map(|b| b.enabling_research))
+        .filter_map(|t| usize::try_from(t).ok())
+        .collect();
+    let mut steps = pseudo_techs(dat, &ids, &enabling);
+    prune_unreachable(dat, &ids, &mut steps, units);
+    ids.extend(steps.iter().copied());
+    ids.sort_unstable();
     let name_of: BTreeMap<usize, String> = ids
         .iter()
         .map(|&id| {
@@ -75,12 +90,109 @@ pub fn convert_techs(
         .collect();
     let techs = ids
         .iter()
-        .map(|&id| tech(dat, id, &name_of, units, report))
+        .map(|&id| tech(dat, id, &name_of, units, steps.contains(&id), report))
         .collect();
     unit_requirements(dat, &name_of, units);
+    completions(dat, &name_of, units);
     Techs {
         techs,
         names: name_of,
+    }
+}
+
+/// The techs that nothing researches (no research location) but that the
+/// requirements of `converted` techs lead to, and the ones they lead to.
+fn pseudo_techs(dat: &Dat, converted: &[usize], enabling: &[usize]) -> BTreeSet<usize> {
+    let mut found = BTreeSet::new();
+    let mut queue: Vec<usize> = converted.to_vec();
+    for &t in enabling {
+        if t < dat.techs.len()
+            && !converted.contains(&t)
+            && dat.techs[t].location.research_location_id < 0
+            && found.insert(t)
+        {
+            queue.push(t);
+        }
+    }
+    while let Some(id) = queue.pop() {
+        for r in &dat.techs[id].head.required_techs {
+            let Some(r) = usize::try_from(*r)
+                .ok()
+                .filter(|&r| r < dat.techs.len() && !converted.contains(&r))
+            else {
+                continue;
+            };
+            if dat.techs[r].location.research_location_id < 0 && found.insert(r) {
+                queue.push(r);
+            }
+        }
+    }
+    found
+}
+
+/// Drops the steps nothing can give: a marker no converted building and no
+/// civilisation gives, and a step whose requirements are all gone. The
+/// requirements that remain are then needed in full.
+fn prune_unreachable(dat: &Dat, converted: &[usize], steps: &mut BTreeSet<usize>, units: &Units) {
+    let granted: BTreeSet<usize> = units
+        .names
+        .keys()
+        .filter_map(|&u| {
+            let id = crate::map::units::source(dat, u)?
+                .building
+                .as_ref()?
+                .research_id;
+            usize::try_from(id).ok()
+        })
+        .collect();
+    loop {
+        let before = steps.len();
+        let kept = steps.clone();
+        steps.retain(|&id| {
+            let head = &dat.techs[id].head;
+            let listed: Vec<usize> = head
+                .required_techs
+                .iter()
+                .filter_map(|&r| usize::try_from(r).ok())
+                .collect();
+            if listed.is_empty() {
+                // A marker: given by a building, a civilisation, or everyone.
+                granted.contains(&id)
+                    || id == crate::map::civs::DARK_AGE
+                    || usize::try_from(head.civilization_id).is_ok_and(|c| c >= 1)
+            } else {
+                listed
+                    .iter()
+                    .any(|r| converted.contains(r) || kept.contains(r))
+            }
+        });
+        if steps.len() == before {
+            return;
+        }
+    }
+}
+
+/// Sets the tech each converted building gives when it is finished, if DE
+/// ties a converted tech to it (`research_id` of the building).
+fn completions(dat: &Dat, tech_names: &BTreeMap<usize, String>, units: &mut Units) {
+    let given: Vec<(String, String)> = units
+        .names
+        .iter()
+        .filter_map(|(&unit, name)| {
+            let tech = usize::try_from(
+                crate::map::units::source(dat, unit)?
+                    .building
+                    .as_ref()?
+                    .research_id,
+            )
+            .ok()?;
+            Some((name.clone(), tech_names.get(&tech)?.clone()))
+        })
+        .collect();
+    for (unit, tech) in given {
+        if let Some(t) = units.types.iter_mut().find(|t| t.name == unit) {
+            t.completes.get_or_insert(tech);
+        }
     }
 }
 
@@ -99,6 +211,7 @@ fn tech(
     id: usize,
     name_of: &BTreeMap<usize, String>,
     units: &Units,
+    pseudo: bool,
     report: &mut Report,
 ) -> Tech {
     let source = &dat.techs[id];
@@ -120,26 +233,29 @@ fn tech(
         report.note("values out of range, clamped");
         Fixed::ONE
     };
+    let (requires, requires_count) = requirements(dat, id, name_of, report);
     Tech {
         name: name_of[&id].clone(),
         cost,
         research_time,
         researched_at: places(dat, id, units),
-        requires: requirements(dat, id, name_of, report),
+        automatic: pseudo && !requires.is_empty(),
+        requires,
+        requires_count,
         effects: effects(dat, source.head.tech_effect_id, units, report),
         researched_at_ids: Vec::new(),
         requires_ids: Vec::new(),
     }
 }
 
-/// All listed requirements when all are needed; only the ages when the
-/// file asks for any N of them.
+/// The converted requirements, and how many of them are needed when the
+/// file asks for fewer than it lists.
 fn requirements(
     dat: &Dat,
     id: usize,
     name_of: &BTreeMap<usize, String>,
     report: &mut Report,
-) -> Vec<String> {
+) -> (Vec<String>, Option<u8>) {
     let head = &dat.techs[id].head;
     let listed: Vec<usize> = head
         .required_techs
@@ -147,15 +263,20 @@ fn requirements(
         .filter_map(|&r| usize::try_from(r).ok())
         .collect();
     let needed = usize::try_from(head.required_tech_count).unwrap_or(0);
-    let kept: Vec<usize> = if needed >= listed.len() {
-        listed
-    } else {
-        report.note("\"any of\" requirements reduced to the age");
-        listed.into_iter().filter(|r| AGES.contains(r)).collect()
-    };
-    kept.iter()
+    let kept: Vec<String> = listed
+        .iter()
         .filter_map(|r| name_of.get(r).cloned())
-        .collect()
+        .collect();
+    if needed >= listed.len() {
+        return (kept, None);
+    }
+    if kept.len() <= needed {
+        report.note(
+            "\"any of\" requirements with unconverted techs: all that were converted are needed",
+        );
+        return (kept, None);
+    }
+    (kept, u8::try_from(needed).ok())
 }
 
 /// The mappable effects of effect bundle `bundle`.
@@ -624,14 +745,65 @@ mod tests {
     }
 
     #[test]
-    fn any_of_requirements_keep_only_the_age() {
+    fn requirements_that_cannot_be_met_by_unconverted_techs_need_the_rest() {
         let (techs, _, report) = convert();
         assert_eq!(get(&techs, "castle_age").requires, vec!["feudal_age"]);
-        assert_eq!(get(&techs, "forging").requires, vec!["feudal_age"]);
+        assert_eq!(get(&techs, "castle_age").requires_count, None);
         assert_eq!(
-            report.count("\"any of\" requirements reduced to the age"),
+            report.count(
+                "\"any of\" requirements with unconverted techs: all that were converted are needed"
+            ),
             1
         );
+    }
+
+    #[test]
+    fn shadow_techs_chain_the_buildings_into_the_age() {
+        let mut dat = sample::dat();
+        let flag = |dat: &mut crate::dat::Dat, id: usize, requires: &[i16], needed: i16| {
+            let t = &mut dat.techs[id];
+            t.location.research_location_id = -1;
+            t.head.required_techs = [-1; 6];
+            for (slot, &r) in requires.iter().enumerate() {
+                t.head.required_techs[slot] = r;
+            }
+            t.head.required_tech_count = needed;
+        };
+        // 200: any one of the flags 201 and 202; the castle needs it.
+        flag(&mut dat, 200, &[201, 202], 1);
+        flag(&mut dat, 201, &[], 0);
+        flag(&mut dat, 202, &[], 0);
+        let castle = &mut dat.techs[sample::CASTLE as usize].head;
+        castle.required_techs = [sample::FEUDAL, 200, -1, -1, -1, -1];
+        castle.required_tech_count = 2;
+        // A finished barracks gives the flag 201.
+        dat.civs[1].units[sample::BARRACKS]
+            .as_mut()
+            .unwrap()
+            .building
+            .get_or_insert_with(Default::default)
+            .research_id = 201;
+        let strings = sample::strings();
+        let mut report = Report::default();
+        let mut names = Names::new(&strings);
+        let mut units = convert_units(&dat, &mut names, &mut report);
+        let converted = convert_techs(&dat, &mut names, &mut units, &mut report);
+        let name = |id: usize| converted.names[&id].clone();
+        let get = |id: usize| get(&converted.techs, &name(id)).clone();
+        assert_eq!(
+            get(sample::CASTLE as usize).requires,
+            vec!["feudal_age".to_string(), name(200)]
+        );
+        let step = get(200);
+        assert!(step.automatic);
+        // 202 is a marker nothing gives, so it is left out and 201 is needed.
+        assert_eq!(step.requires, vec![name(201)]);
+        assert_eq!(step.requires_count, None);
+        assert!(!converted.names.contains_key(&202));
+        assert!(step.researched_at.is_empty());
+        assert!(!get(201).automatic, "a flag, given by a building");
+        let barracks = units.types.iter().find(|t| t.name == "barracks").unwrap();
+        assert_eq!(barracks.completes, Some(name(201)));
     }
 
     #[test]

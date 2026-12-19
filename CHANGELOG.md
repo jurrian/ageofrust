@@ -7,6 +7,18 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-19
+
+### Added
+
+- **Ages need buildings:** as in DE, the Feudal Age needs two kinds of Dark Age buildings (such as a Mill and a Lumber Camp), the Castle Age two kinds of Feudal buildings, and the Imperial Age a Castle (or a Krepost). The Khmer need no Dark Age buildings for the Feudal Age, as DE's data says. Buildings such as the Market, Archery Range, Stable and Siege Workshop also wait for the building they need (a Mill, a Barracks, a Blacksmith), and units that need a building of yours wait for it.
+
+### Changed
+
+- **Saves:** older saves load as before; the buildings they hold count for the age requirements.
+- **Multiplayer:** the protocol number is 12, so this version cannot play against older ones.
+- **Converted data:** the data format is now 11. The game converts it again by itself at the next start.
+
 ## [0.13.1] - 2026-12-19
 
 ### Fixed

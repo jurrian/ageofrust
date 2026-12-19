@@ -144,6 +144,13 @@ pub struct UnitType {
     /// [`UnitType::requires`] resolved on load.
     #[serde(skip)]
     pub requires_ids: Vec<TechId>,
+    /// The name of the tech a player gets when a building of this type is
+    /// finished (DE's `research_id` of a building).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completes: Option<String>,
+    /// [`UnitType::completes`] resolved on load.
+    #[serde(skip)]
+    pub completes_id: Option<TechId>,
     /// [`UnitType::trains`] resolved on load.
     #[serde(skip)]
     pub train_ids: Vec<UnitTypeId>,
@@ -530,7 +537,7 @@ impl GameData {
             }
             resolved.push((trains, builds, accepts, leaves));
         }
-        let techs = |names: &[String], owner: &str| -> Result<Vec<TechId>, DataError> {
+        let techs_of = |names: &[String], owner: &str| -> Result<Vec<TechId>, DataError> {
             names
                 .iter()
                 .map(|n| {
@@ -542,12 +549,12 @@ impl GameData {
         let unit_requires = self
             .unit_types
             .iter()
-            .map(|u| techs(&u.requires, &u.name))
+            .map(|u| techs_of(&u.requires, &u.name))
             .collect::<Result<Vec<_>, _>>()?;
         let mut tech_ids = Vec::with_capacity(self.techs.len());
         for t in &self.techs {
             let at = ids(&t.researched_at, &t.name)?;
-            let requires = techs(&t.requires, &t.name)?;
+            let requires = techs_of(&t.requires, &t.name)?;
             if requires.iter().any(|&r| self.tech(r).name == t.name) {
                 return Err(invalid(&t.name, "requires itself".to_owned()));
             }
@@ -556,6 +563,20 @@ impl GameData {
                 .iter()
                 .map(|e| ids(&e.units, &t.name))
                 .collect::<Result<Vec<_>, _>>()?;
+            if let Some(n) = t.requires_count
+                && (n == 0 || usize::from(n) > requires.len())
+            {
+                return Err(invalid(
+                    &t.name,
+                    format!("needs {n} of {} requirements", requires.len()),
+                ));
+            }
+            if t.automatic && (requires.is_empty() || !at.is_empty()) {
+                return Err(invalid(
+                    &t.name,
+                    "an automatic tech has requirements and no building".to_owned(),
+                ));
+            }
             tech_ids.push((at, requires, effects));
         }
 
@@ -590,7 +611,24 @@ impl GameData {
                     }
                 }
             }
-            civ_ids.push((bonuses, techs, units));
+            let starting = techs_of(&c.starting_techs, &c.name)?;
+            civ_ids.push((bonuses, techs, units, starting));
+        }
+        let completes = self
+            .unit_types
+            .iter()
+            .map(|u| {
+                u.completes
+                    .as_ref()
+                    .map(|n| {
+                        self.tech_id(n)
+                            .ok_or_else(|| invalid(&u.name, format!("unknown tech {n:?}")))
+                    })
+                    .transpose()
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        for (u, c) in self.unit_types.iter_mut().zip(completes) {
+            u.completes_id = c;
         }
         for ((u, (trains, builds, accepts, leaves)), requires) in
             self.unit_types.iter_mut().zip(resolved).zip(unit_requires)
@@ -603,7 +641,8 @@ impl GameData {
             }
             u.requires_ids = requires;
         }
-        for (c, (bonuses, techs, units)) in self.civs.iter_mut().zip(civ_ids) {
+        for (c, (bonuses, techs, units, starting)) in self.civs.iter_mut().zip(civ_ids) {
+            c.starting_tech_ids = starting;
             for (e, ids) in c.bonuses.iter_mut().zip(bonuses) {
                 e.unit_ids = ids;
             }
@@ -789,8 +828,18 @@ impl GameData {
             if t.research_time <= Fixed::ZERO {
                 return Err(invalid(&t.name, "research time must be positive"));
             }
-            if t.researched_at.is_empty() {
-                return Err(invalid(&t.name, "needs a building to research it"));
+            // A tech no building researches must come some other way.
+            let given = t.automatic
+                || self
+                    .unit_types
+                    .iter()
+                    .any(|u| u.completes.as_deref() == Some(t.name.as_str()))
+                || self.civs.iter().any(|c| c.starting_techs.contains(&t.name));
+            if t.researched_at.is_empty() && !given {
+                return Err(invalid(
+                    &t.name,
+                    "needs a building to research it, or a building or civilization that gives it",
+                ));
             }
         }
         Ok(())
@@ -950,6 +999,9 @@ impl GameData {
                 .collect::<Vec<u16>>()
                 .hash_state(&mut h);
             // Nothing is added for the usual unit, so older data hashes as before.
+            if let Some(t) = u.completes_id {
+                (0xC0E7u16, t.0).hash_state(&mut h);
+            }
             if u.leaves_id.is_some() || u.lifetime.is_some() {
                 (u.leaves_id.map(|t| t.0), u.lifetime).hash_state(&mut h);
             }
@@ -980,6 +1032,9 @@ impl GameData {
             if let Some(scout) = &c.starting_scout {
                 hash_str(scout, &mut h);
             }
+            for t in &c.starting_tech_ids {
+                (0x57A7u16, t.0).hash_state(&mut h);
+            }
         }
         (self.techs.len() as u64).hash_state(&mut h);
         for t in &self.techs {
@@ -997,6 +1052,14 @@ impl GameData {
                 .collect::<Vec<u16>>()
                 .hash_state(&mut h);
             hash_effects(&t.effects, &mut h);
+            // Only when present, so data without them keeps its checksum.
+            if t.requires_count.is_some() || t.automatic {
+                (
+                    0xA7C0u16,
+                    u16::from(t.requires_count.unwrap_or(0)) | u16::from(t.automatic) << 8,
+                )
+                    .hash_state(&mut h);
+            }
         }
         h.finish()
     }
@@ -1092,7 +1155,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 10;
+pub const DATA_FORMAT: u32 = 11;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

@@ -939,3 +939,89 @@ fn archers_shoot_projectiles_with_accuracy() {
     let m = militia.attack.as_ref().unwrap();
     assert!(m.projectile.is_none() && m.launch == oar_core::Fixed::ZERO);
 }
+
+/// Every unit a civilisation can train or build can be unlocked: with every
+/// building built and every tech researched, the chain of shadow techs gives
+/// each unit's requirements, for every civilisation.
+#[test]
+fn every_unit_of_every_civilisation_can_be_unlocked() {
+    let Some(game) = game() else { return };
+    let data = converted(&game);
+    let mut stuck = Vec::new();
+    for (c, civ) in data.civs.iter().enumerate() {
+        let mut done = vec![false; data.techs.len()];
+        for t in &civ.starting_tech_ids {
+            done[usize::from(t.0)] = true;
+        }
+        for (i, t) in data.techs.iter().enumerate() {
+            let id = oar_data::TechId(i as u16);
+            if !t.researched_at.is_empty() && !civ.disabled_techs.contains(&id) {
+                done[i] = true;
+            }
+        }
+        for (i, u) in data.unit_types.iter().enumerate() {
+            let id = oar_data::UnitTypeId(i as u16);
+            if let Some(t) = u.completes_id
+                && !civ.disabled_units.contains(&id)
+            {
+                done[usize::from(t.0)] = true;
+            }
+        }
+        loop {
+            let mut changed = false;
+            for (i, t) in data.techs.iter().enumerate() {
+                let met = t
+                    .requires_ids
+                    .iter()
+                    .filter(|r| done[usize::from(r.0)])
+                    .count()
+                    >= t.requires_count.map_or(t.requires_ids.len(), usize::from);
+                if t.automatic && !done[i] && met {
+                    done[i] = true;
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        let wanted: std::collections::BTreeSet<_> = data
+            .unit_types
+            .iter()
+            .flat_map(|u| u.train_ids.iter().chain(&u.build_ids))
+            .copied()
+            .collect();
+        for id in wanted {
+            let u = data.unit_type(id);
+            if civ.disabled_units.contains(&id) {
+                continue;
+            }
+            // Techs that a building researches, and that the civilisation
+            // lacks, rightly leave their unit locked: only the steps between
+            // the buildings and the ages are in question.
+            let step = |t: &&oar_data::TechId| {
+                let tech = data.tech(**t);
+                tech.researched_at.is_empty() && !civ.disabled_techs.contains(*t)
+            };
+            if let Some(t) = u
+                .requires_ids
+                .iter()
+                .filter(step)
+                .find(|t| !done[usize::from(t.0)])
+            {
+                stuck.push(format!(
+                    "{}: {} needs {}",
+                    data.civs[c].name,
+                    u.name,
+                    data.tech(*t).name
+                ));
+            }
+        }
+    }
+    assert!(
+        stuck.is_empty(),
+        "{} stuck: {:#?}",
+        stuck.len(),
+        &stuck[..stuck.len().min(40)]
+    );
+}

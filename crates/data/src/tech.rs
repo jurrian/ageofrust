@@ -24,6 +24,15 @@ pub struct Tech {
     /// Names of the techs researched before it.
     #[serde(default)]
     pub requires: Vec<String>,
+    /// How many of [`Tech::requires`] are needed; all of them when absent.
+    /// DE's ages need, for example, any two of a list of building techs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_count: Option<u8>,
+    /// A tech that is not researched anywhere: the player has it as soon as
+    /// its requirements are met. DE uses these as steps in the requirements
+    /// of the ages ("any two of these buildings are built").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub automatic: bool,
     /// What it changes once researched.
     #[serde(default)]
     pub effects: Vec<Effect>,

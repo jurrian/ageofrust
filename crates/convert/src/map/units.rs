@@ -579,6 +579,8 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         line_of_sight: fixed(head.line_of_sight).max(Fixed::ZERO),
         requires: Vec::new(),
         requires_ids: Vec::new(),
+        completes: None,
+        completes_id: None,
         train_ids: Vec::new(),
         build_ids: Vec::new(),
         garrison: None,

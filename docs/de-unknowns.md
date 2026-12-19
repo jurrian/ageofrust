@@ -223,6 +223,20 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** the healing rate (the `.dat` has a rate; its unit is not checked), the extra arrows per unit, the town bell, and garrison repair (garrison repair rate and firepower are in the `.dat`, parsed, dropped).
 - **Find it:** measure in DE.
 
+## Technologies and ages
+
+### U-TECH-1 Age requirements and the shadow techs
+- **Ours:** DE's ages (and the make-available techs of buildings and units) need other techs, some "any N of" a list (`Tech::requires_count`). The steps between a building and an age are techs that no building researches: DE's "shadow" techs, such as "Shadow Node for Age Two" (any two of: Mill, Saw Mill, Barracks, Mine...). Our game researches such a tech (`Tech::automatic`) at once when its requirements are met. A finished building gives the tech named by its `research_id` (`UnitType::completes`), buildings that stand at the start count, a civilisation has the markers it owns (`Civ::starting_techs`, such as "Khmer requirement") and every player has the Dark Age. Nothing is taken back when a building is destroyed. The converter leaves out markers that nothing can give (`prune_unreachable`, `crates/convert/src/map/techs.rs`).
+- **Known:** the structure is all in the `.dat`: `required_techs` and `required_tech_count` of the age techs (Feudal needs the Dark Age and "Shadow Node for Age Two", which needs 2 of 6 building markers), the building's `research_id`, and the techs' `research_location_id` of -1 for the shadow techs.
+- **Unknown:** that DE researches a tech without a location the moment its requirements are met, and gives the building's tech at the end of construction (not when it is placed); whether a destroyed building takes its tech back (our reading: no, from how an age is never lost); how a captured or converted building counts.
+- **Find it:** measure in DE (build one Mill and a Lumber Camp and see when Feudal unlocks; destroy one and see if it stays); the executable.
+
+### U-TECH-2 Effects the game leaves out
+- **Ours:** the converter reports what it leaves out. Not applied: effects that change a player's resource slots (type 1: farm food amounts of Horse Collar, Heavy Plow and Crop Rotation, the market fee of Guilds, the tribute fee of Banking, Cartography's shared vision), multiplications of resource slots (type 6), enabling units (type 2 with b = 1: those units are gated by their requirements instead), modifying techs (type 8), spawning units at the start (type 7: extra villagers, relics, sheep, the Inca llama), tech costs and times (types 100 to 103: Italians' cheaper ages, Magyars' free Blacksmith techs...), and the unit-specific and DE-only types 10, 11, 12, 15, 18, 200, 201, 202 (Slavic team bonus, Conscription and Masonry on buildings, garrison fire and others).
+- **Known:** type names are in `xs/Constants.xs`: `cModResource` 1, `cEnableObject` 2, `cMulResource` 6, `cSpawnUnit` 7, `cModifyTech` 8, `cSetUnitAttribute` 10, `cAddUnitAttribute` 11, `cMulUnitAttribute` 12, `cSetTechCost` 100, `cAddTechCost` 101, `cDisableTech` 102, `cModTechTime` 103. `crates/convert/examples/dump_effects.rs` prints samples of each type with the tech that holds it.
+- **Leads (not verified):** in the samples, a type 1 effect with b = 0 sets the slot and b = 1 adds to it (Guilds sets slot 78 to 0.15, which the help text confirms; Horse Collar adds 75 to slot 36); a type 101 with c = 2 and d = 0.85 on the age techs matches the Italians' 15 % cheaper ages; the Magyars' type 101 and 103 with d = 0 on the Blacksmith techs match "free". Whether existing farms get the extra food of the farm techs is not known.
+- **Find it:** the executable (the code behind each effect type); measure in DE.
+
 ## Vision
 
 ### U-VIS-1 Line of sight
