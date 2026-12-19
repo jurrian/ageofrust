@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.29.6] - 2026-12-19
+
+### Fixed
+
+- **Fish stay in the water, again:** 0.26.2 missed the land the map script lays down first under the players' starting areas, where fish still appeared. Fish now only go where the map is water.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 47, so this version cannot play against older ones.
+
 ## [0.29.5] - 2026-12-19
 
 ### Changed

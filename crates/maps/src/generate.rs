@@ -604,15 +604,14 @@ impl Generator<'_> {
                 // Placeholders that were not converted count as land.
                 let ground = match on {
                     Some(wanted) => terrain == wanted,
-                    // Sea units (fish) go in water, the rest on land.
-                    None => self.converted(terrain).is_none_or(|t| {
-                        let terrain = self.data.terrain(t);
-                        if naval {
-                            terrain.sea.is_some()
-                        } else {
-                            terrain.cost.is_some()
-                        }
-                    }),
+                    // Sea units (fish) go in water they can be sure of: a
+                    // placeholder that is converted later counts as land.
+                    None if naval => self
+                        .converted(terrain)
+                        .is_some_and(|t| self.data.terrain(t).sea.is_some()),
+                    None => self
+                        .converted(terrain)
+                        .is_none_or(|t| self.data.terrain(t).cost.is_some()),
                 };
                 !self.occupied[i] && ground
             })
