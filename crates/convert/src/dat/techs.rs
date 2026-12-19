@@ -161,10 +161,20 @@ pub struct TechTree {
 
 /// The tech tree, after the technologies.
 pub fn read_tech_tree(r: &mut Reader<'_>) -> Result<TechTree> {
+    read_tree(r, true)
+}
+
+/// Reads the tech tree. DE counts its unit connections in two bytes, older
+/// files (The Age of Kings) in one.
+pub(crate) fn read_tree(r: &mut Reader<'_>, wide_unit_count: bool) -> Result<TechTree> {
     r.skip(7 * 4, "time slice and kill rates")?;
     let ages = r.u8("age_connection_count")?;
     let buildings = r.u8("building_connection_count")?;
-    let units = r.u16("unit_connection_count")?;
+    let units = if wide_unit_count {
+        r.u16("unit_connection_count")?
+    } else {
+        u16::from(r.u8("unit_connection_count")?)
+    };
     let researches = r.u8("tech_connection_count")?;
     let total_unit_tech_groups = r.i32("total_unit_tech_groups")?;
     let ages = r.array(usize::from(ages), |r| {

@@ -23,6 +23,11 @@ Decided by the user on 2026-12-19. The reference for the rules changes from Defi
 - AoK in `~/Downloads/AOE2` is the 1999 disc version (`.dat` header `VER 5.7`, 13 civilisations, before *The Conquerors*). The exact patch level is not recorded yet (see the open decisions).
 - 254 of the 356 sprite families named in AoK's data also exist in DE's data under the same name, so most unit art maps by name. The missing 102 are mostly effects (explosions, rubble, debris), terrain, fish and campaign heroes. This is name evidence only; the unit ids and the look are not checked yet.
 - The elevation damage multiplier (1.25 high, 0.75 low) is in AoK's code (`FUN_00534700`) and in DE's documented rules. The shape of other formulas is assumed to be shared and has to be checked per rule.
+- **Measured with the AoK reader (2026-12-19).** AoK's file holds 14 civilisations (Gaia and 13), 426 technologies, 32 terrains, 5,024 graphics and 574 units for the British. Comparing the British units that both files hold under the same id and internal name (462 of 569 shared ids; run `cargo run -p oar-convert --example compare_aok_de -- ~/Downloads/AOE2 <DE folder> -v`):
+  - hit points differ for 76 units, cost for 55, train time for 51, speed for 48, reload for 69, line of sight for 29, accuracy for 25, range for 17 and the attack frame for 42;
+  - attack values differ for 67 units and armour values for 67, and DE added or dropped whole attack classes on another 107 (attack) and 102 (armour);
+  - examples: the Archer trains in 27 s in AoK and 35 s in DE and has attack frame 5 against 15; the Castle has 4,500 hit points in AoK and 4,800 in DE; the Teutonic Knight costs 40 gold in AoK and 30 in DE.
+  - So a real minority of the shared units differ, and every column is affected: the AoK numbers cannot be had by leaving DE's in place.
 - Known to differ: DE replaced the short pathfinder, and conversion timing differs between AoK, HD and DE. DE rebalances numbers on every update.
 
 ## Phases
@@ -30,7 +35,7 @@ Decided by the user on 2026-12-19. The reference for the rules changes from Defi
 The order matters: the AoK numbers come first (phases 1 and 2), because the user wants no period in which the game runs DE's numbers for some units and AoK's for others.
 
 1. **Read AoK.**
-   - A reader for the version 5.7 `.dat` in the `convert` crate (the DE reader parses version 9 only), with the AoK units, civilisations, technologies, terrains and graphics.
+   - **Done:** a reader for the version 5.7 `.dat` (`crates/convert/src/aok/`; `AokDat::read`). It reads the whole file, every byte belonging to a record, and gives the units (with their tasks, attacks, armour, costs and train times), civilisations, technologies, effect bundles, tech tree, terrains and restrictions, graphics, sounds and random maps. `cargo run -p oar-convert --example dump_aok -- ~/Downloads/AOE2 83 4` prints a summary and units; the real-file test runs with `OAR_AOK_PATH=~/Downloads/AOE2`.
    - Decompile and map AoK's executable per rule (`~/oar-re/aok/`, outside the repo). Write what is found in `docs/aok-rules.md`, each rule with the function it came from.
    - Re-aim the entries of `docs/de-unknowns.md` at AoK: most can now be answered by reading AoK's code. The order there (game speed, builders, gathering, damage, the task switch) still stands.
 2. **Convert the AoK ruleset with DE's assets.**
