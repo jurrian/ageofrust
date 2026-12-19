@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-19
+
+### Added
+
+- **Area damage:** mangonels, bombard cannons, trebuchets and similar weapons hurt every unit around where their shot lands, yours too. Units and most buildings are hurt, scenery is not. An archer still hits only its target.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 34, so this version cannot play against older ones.
+- **Converted data:** the data format is 30, so the data is converted again on the first start.
+
 ## [0.25.6] - 2026-12-19
 
 ### Fixed

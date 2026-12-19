@@ -244,9 +244,47 @@ impl Sim {
         } else {
             let damage = damage(self.data(), attack, self.type_of(&self.units[j]));
             let (attacker, origin) = (self.units[i].id, self.units[i].pos);
+            let (target, at) = (self.units[j].id, self.units[j].pos);
+            let blast = (attack.blast, attack.blast_level);
             self.strike(j, damage, attacker, origin);
+            self.blast_around(i, at, blast, Some(target));
         }
         self.units[i].cooldown = reload;
+    }
+
+    /// The blast of unit `shooter`'s attack where it lands, at `at`: every
+    /// unit within the blast width that is protected no better than the
+    /// attack's level takes the hit, whoever it belongs to. `except` was hit
+    /// already. Read from the data's blast fields (`U-COMBAT-17` in
+    /// `docs/de-unknowns.md`).
+    pub(crate) fn blast_around(
+        &mut self,
+        shooter: usize,
+        at: Phys2,
+        (width, level): (Fixed, u8),
+        except: Option<UnitId>,
+    ) {
+        if width <= Fixed::ZERO {
+            return;
+        }
+        let (attacker, origin) = (self.units[shooter].id, self.units[shooter].pos);
+        let Some(attack) = self.type_of(&self.units[shooter]).attack.clone() else {
+            return;
+        };
+        let hurt: Vec<(usize, u32)> = self
+            .units
+            .iter()
+            .enumerate()
+            .filter(|(_, u)| u.hp > 0 && Some(u.id) != except && u.id != attacker)
+            .filter(|(_, u)| {
+                let t = self.type_of(u);
+                t.blast_defense >= level && (u.pos - at).length() <= width + t.radius
+            })
+            .map(|(k, u)| (k, damage(self.data(), &attack, self.type_of(u))))
+            .collect();
+        for (k, d) in hurt {
+            self.strike(k, d, attacker, origin);
+        }
     }
 
     /// Unit `j` takes `damage` from `attacker`, who was at `origin`; an

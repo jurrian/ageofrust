@@ -118,6 +118,12 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Ours:** none: no multiplier.
 - **Find it:** which class and flag the counters follow; the executable at `00530360` and `00531400`.
 
+### U-COMBAT-17 Blast damage
+- **Known:** the data gives each attack a blast width (mangonel 1, bombard cannon 0.5, bombard tower-class 1.5) and a blast attack level (1 trebuchet, 2 mangonel, ram, bombard cannon and towers, 3 everything else), and each unit a blast defense level (units 3, most buildings 2, scenery 0).
+- **Ours:** the hit also hurts, with the same attack, every other unit (anyone's, as in the game) within the blast width of where it lands whose defense level is at least the attack's level. A shot that misses its target still blasts where it lands.
+- **Unknown:** the executable's own comparison and whether the blast hurts at full strength at the edge; whether the hit on the target and the blast share one roll.
+- **Find it:** the code that applies a landing projectile's damage (`00533ff0` and what it calls).
+
 ### U-COMBAT-14 Minimum range
 - **Known:** the data holds a minimum range (mangonels, trebuchets); Murder Holes adds -1 to it (attribute 20, named `cMinimumRange` in DE's `Constants.xs`).
 - **Ours:** a unit inside its minimum range does not shoot and does not back off.

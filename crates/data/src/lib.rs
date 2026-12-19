@@ -204,6 +204,10 @@ pub struct UnitType {
     /// Hit points a builder repairs in a second.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub repair_rate: Fixed,
+    /// How well the unit is protected from blasts: units 3, buildings 2,
+    /// resources and scenery 0.
+    #[serde(default = "three")]
+    pub blast_defense: u8,
     /// Whether the player's resources can be bought and sold here (the Market).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub market: bool,
@@ -449,6 +453,17 @@ pub struct Attack {
     /// Seconds a siege weapon needs to unpack after it stops before it can shoot.
     #[serde(default)]
     pub unpack: Fixed,
+    /// Tiles around where the hit lands in which other units are hurt too
+    /// (mangonels, trebuchets, bombard cannons); 0 hurts the target only.
+    #[serde(default)]
+    pub blast: Fixed,
+    /// The least blast defense level a unit needs to be hurt by the blast.
+    #[serde(default = "three")]
+    pub blast_level: u8,
+}
+
+fn three() -> u8 {
+    3
 }
 
 /// What a shot flies like.
@@ -477,6 +492,10 @@ impl Attack {
             p.arc.hash_state(h);
         }
         // Only where set, so that data without them hashes as before.
+        if self.blast != Fixed::ZERO {
+            (0xB1A5u16, self.blast).hash_state(h);
+            self.blast_level.hash_state(h);
+        }
         if self.min_range != Fixed::ZERO || self.smart || self.unpack != Fixed::ZERO {
             self.min_range.hash_state(h);
             self.smart.hash_state(h);
@@ -1257,6 +1276,9 @@ impl GameData {
             if u.work_rate != Fixed::ONE {
                 (0x30E0u16, u.work_rate).hash_state(&mut h);
             }
+            if u.blast_defense != 3 {
+                (0xB1A6u16, u.blast_defense).hash_state(&mut h);
+            }
             if u.repair_rate != Fixed::ONE {
                 (0x30E1u16, u.repair_rate).hash_state(&mut h);
             }
@@ -1447,7 +1469,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 29;
+pub const DATA_FORMAT: u32 = 30;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

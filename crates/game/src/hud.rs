@@ -1078,6 +1078,8 @@ mod tests {
             min_range: oar_core::Fixed::ZERO,
             smart: false,
             unpack: oar_core::Fixed::ZERO,
+            blast: oar_core::Fixed::ZERO,
+            blast_level: 3,
         }
     }
 
