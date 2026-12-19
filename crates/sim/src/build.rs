@@ -103,7 +103,7 @@ impl Sim {
 
     /// Sends unit `i` to construct `site`; idles it if the site cannot be reached.
     fn start_build(&mut self, i: usize, site: UnitId) {
-        match self.path_next_to_unit(self.units[i].pos, site, self.type_of(&self.units[i]).naval) {
+        match self.path_next_to_unit(self.units[i].pos, site, i) {
             Some(path) => {
                 self.units[i].task = Task::Build { site };
                 self.units[i].path = path;
@@ -141,6 +141,8 @@ impl Sim {
         if let (Some(owner), unit_type) = (self.units[j].owner, self.units[j].unit_type) {
             self.building_finished(owner, unit_type);
         }
+        // A finished gate opens for its owner.
+        self.rebuild_blocked();
         let builders: Vec<usize> = (0..self.units.len())
             .filter(|&b| self.units[b].task == (Task::Build { site }))
             .collect();

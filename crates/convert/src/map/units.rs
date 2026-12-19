@@ -733,6 +733,7 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         work_rate: Fixed::ONE,
         market: false,
         relic: false,
+        gate: false,
         repair_rate: Fixed::ONE,
         blast_defense: u8::try_from(head.blast_defense_level.max(0)).unwrap_or(3),
         auto_convert: false,

@@ -215,6 +215,9 @@ pub struct UnitType {
     /// (sheep).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_convert: bool,
+    /// Whether this is a gate: the owner's units walk through it, others do not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gate: bool,
     /// Whether this is a relic: it can be carried to a Monastery.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub relic: bool,
@@ -1296,6 +1299,9 @@ impl GameData {
             if let Some(f) = u.gatherer.as_ref().and_then(|g| g.farm_rate) {
                 (0x30E2u16, f).hash_state(&mut h);
             }
+            if u.gate {
+                0x6A7Eu16.hash_state(&mut h);
+            }
             if u.auto_convert {
                 0xA070u16.hash_state(&mut h);
             }
@@ -1480,7 +1486,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 31;
+pub const DATA_FORMAT: u32 = 32;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

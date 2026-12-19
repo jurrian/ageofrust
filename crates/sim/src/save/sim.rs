@@ -478,6 +478,10 @@ impl Sim {
             blocked: Vec::new(),
             fields: crate::pathfinding::FieldCache::default(),
             sea_fields: crate::pathfinding::FieldCache::default(),
+            gate_fields: (0..count)
+                .map(|_| crate::pathfinding::FieldCache::default())
+                .collect(),
+            gate_tiles: Vec::new(),
             buckets: crate::buckets::Buckets::default(),
             entering: Vec::new(),
             lifting: Vec::new(),

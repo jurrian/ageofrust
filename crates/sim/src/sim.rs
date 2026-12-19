@@ -180,6 +180,10 @@ pub struct Sim {
     pub(crate) fields: crate::pathfinding::FieldCache,
     /// The same for ships.
     pub(crate) sea_fields: crate::pathfinding::FieldCache,
+    /// For each player, the same for the player's units that walk through its
+    /// own gates; and which tiles hold whose gate.
+    pub(crate) gate_fields: Vec<crate::pathfinding::FieldCache>,
+    pub(crate) gate_tiles: Vec<u8>,
     /// Units by area during a tick; not part of the game state.
     pub(crate) buckets: crate::buckets::Buckets,
     /// Units that arrived at a building to go in this tick, and the building;
@@ -251,6 +255,10 @@ impl Sim {
             blocked: Vec::new(),
             fields: crate::pathfinding::FieldCache::default(),
             sea_fields: crate::pathfinding::FieldCache::default(),
+            gate_fields: (0..setup.players)
+                .map(|_| crate::pathfinding::FieldCache::default())
+                .collect(),
+            gate_tiles: Vec::new(),
             buckets: crate::buckets::Buckets::default(),
             entering: Vec::new(),
             lifting: Vec::new(),
@@ -275,19 +283,33 @@ impl Sim {
     /// Recomputes which tiles unit footprints cover.
     pub(crate) fn rebuild_blocked(&mut self) {
         let map = &self.map;
-        let mut blocked = vec![false; usize::from(map.width()) * usize::from(map.height())];
+        let tiles = usize::from(map.width()) * usize::from(map.height());
+        let mut blocked = vec![false; tiles];
+        let mut gates = vec![0u8; tiles];
         for unit in &self.units {
-            if let Some(size) = self.type_of(unit).footprint {
-                for t in footprint_tiles(unit.pos.tile(), size) {
-                    if let Some(i) = map.index(t) {
+            let t = self.type_of(unit);
+            if let Some(size) = t.footprint {
+                let gate_of = t
+                    .gate
+                    .then(|| unit.owner.filter(|_| unit.is_complete()))
+                    .flatten();
+                for tile in footprint_tiles(unit.pos.tile(), size) {
+                    if let Some(i) = map.index(tile) {
                         blocked[i] = true;
+                        if let Some(p) = gate_of {
+                            gates[i] = p.0 + 1;
+                        }
                     }
                 }
             }
         }
         self.blocked = blocked;
+        self.gate_tiles = gates;
         self.fields.clear();
         self.sea_fields.clear();
+        for f in &self.gate_fields {
+            f.clear();
+        }
     }
 
     /// Walkable tiles, with unit footprints blocked.
@@ -307,9 +329,16 @@ impl Sim {
             .for_ships(naval)
     }
 
-    /// The grid unit `i` moves on.
+    /// The grid unit `i` moves on: its owner's units walk through its own gates.
     pub(crate) fn grid_of(&self, i: usize) -> Grid<'_> {
-        self.grid_for(self.type_of(&self.units[i]).naval)
+        let naval = self.type_of(&self.units[i]).naval;
+        match self.units[i].owner {
+            Some(p) if !naval && self.gate_tiles.iter().any(|&g| g == p.0 + 1) => self
+                .grid_for(false)
+                .with_fields(&self.gate_fields[usize::from(p.0)])
+                .through_gates_of(&self.gate_tiles, p.0),
+            _ => self.grid_for(naval),
+        }
     }
 
     /// How many players are in the game.

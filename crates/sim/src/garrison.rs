@@ -40,11 +40,7 @@ impl Sim {
                 self.reject(player, Rejection::CannotGarrison(id));
                 continue;
             }
-            match self.path_next_to_unit(
-                self.units[i].pos,
-                building,
-                self.type_of(&self.units[i]).naval,
-            ) {
+            match self.path_next_to_unit(self.units[i].pos, building, i) {
                 Some(path) => {
                     self.units[i].task = Task::Garrison { building };
                     self.units[i].path = path;
@@ -505,6 +501,72 @@ mod ship_tests {
             out.pos.tile().ne < 8,
             "ashore, not in the water: {:?}",
             out.pos
+        );
+    }
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use std::sync::Arc;
+
+    use oar_core::Tile;
+    use oar_data::{CivId, GameData, TerrainId, UnitTypeId};
+
+    use crate::command::{Command, CommandPayload, PlayerId};
+    use crate::map::Map;
+    use crate::sim::{GameSetup, Sim, StartUnit};
+    use crate::unit::UnitId;
+
+    #[test]
+    fn a_gate_lets_its_owner_through_and_nobody_else() {
+        let mut data = GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap();
+        data.unit_types[8].gate = true;
+        data.unit_types[8].footprint = Some(1);
+        // A wall of water down column 8 with a gap that the gate fills.
+        let mut map = Map::new(16, 16, TerrainId(0));
+        for se in 0..16 {
+            if se != 8 {
+                map.set(Tile::new(8, se), TerrainId(4));
+            }
+        }
+        let at = |owner, t: u16, ne, se| StartUnit {
+            owner: Some(PlayerId(owner)),
+            unit_type: UnitTypeId(t),
+            pos: Tile::new(ne, se).center(),
+        };
+        let mut sim = Sim::new(
+            Arc::new(data),
+            &GameSetup {
+                seed: 1,
+                players: 2,
+                resources: [0; 4],
+                civs: vec![CivId(0); 2],
+                map,
+                units: vec![at(0, 8, 8, 8), at(0, 0, 3, 8), at(1, 0, 3, 9)],
+            },
+        )
+        .unwrap();
+        let go = |sim: &mut Sim, player, unit| {
+            let tick = sim.tick();
+            sim.step(&[Command {
+                player: PlayerId(player),
+                tick,
+                payload: CommandPayload::Move {
+                    units: vec![UnitId(unit)],
+                    target: Tile::new(12, 8).center(),
+                },
+            }])
+            .unwrap();
+        };
+        go(&mut sim, 0, 1);
+        assert!(
+            !sim.unit(UnitId(1)).unwrap().path.is_empty(),
+            "the owner passes"
+        );
+        go(&mut sim, 1, 2);
+        assert!(
+            sim.unit(UnitId(2)).unwrap().path.is_empty(),
+            "the other player cannot"
         );
     }
 }

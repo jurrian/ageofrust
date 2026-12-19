@@ -144,7 +144,7 @@ impl Sim {
         if stale {
             let from = self.units[i].pos;
             let path = if building {
-                self.path_next_to_unit(from, target, self.type_of(&self.units[i]).naval)
+                self.path_next_to_unit(from, target, i)
             } else {
                 find_path(&self.grid_of(i), from, target_pos)
             };

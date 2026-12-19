@@ -141,6 +141,7 @@ pub fn apply(
         t.healer = healer_of(unit);
         t.market = id == 84;
         t.relic = id == super::units::RELIC;
+        t.gate = unit.building.is_some() && unit.object.head.unit_class == 39;
         // Units that always shoot several projectiles at once (the Chu Ko Nu
         // shoots 3). Buildings with more arrows for what they hold wait for
         // `U-COMBAT-18`.

@@ -20,7 +20,7 @@ The rule fields in `docs/aok-unread-fields.md` fall into groups. Each group is o
 | 8 | Gathering by itself | Unit `enable_auto_gather`, `resource_gather_group` | not started (part of group 1) | |
 | 9 | Technologies that research in full | Tech `full_tech_mode` | **done**: all 28 are civilisations' own technologies, and each is disabled for the other 12 civilisations (checked on the converted data, 0.26.3) |  |
 | 10 | Heroes and flying | Combat `hero_mode`, Unit `fly_mode` | not started (heroes are DE's, 2.0.0) | |
-| 11 | Gates: own units pass, others do not; open and closed forms (`transform_unit`) | Building `transform_unit`, class 39 units | not started (the gate blocks everyone) | |
+| 11 | Gates: own units pass, others do not; open and closed forms (`transform_unit`) | Building `transform_unit`, class 39 units | **done** (0.27.0: the owner's units path through a finished gate; the open and closed forms are only visual) | `grid_of` in `crates/sim/src/sim.rs` |
 
 Fields about sounds, graphics, the editor, hotkeys and language strings are not rule groups; they belong to the look (see the audit).
 

@@ -15,6 +15,9 @@ pub struct Grid<'a> {
     pub(crate) fields: Option<&'a crate::pathfinding::FieldCache>,
     /// Whether the costs are the sea's, for ships, and not the land's.
     naval: bool,
+    /// The player owning the gate on each tile (0 for none, else player + 1),
+    /// and the player whose units may walk through those gates.
+    gates: Option<(&'a [u8], u8)>,
 }
 
 impl<'a> Grid<'a> {
@@ -34,6 +37,7 @@ impl<'a> Grid<'a> {
             blocked,
             fields: None,
             naval: false,
+            gates: None,
         }
     }
 
@@ -42,6 +46,14 @@ impl<'a> Grid<'a> {
     pub fn with_fields(self, fields: &'a crate::pathfinding::FieldCache) -> Grid<'a> {
         Grid {
             fields: Some(fields),
+            ..self
+        }
+    }
+
+    /// The same grid for the units of `player`, who walk through their own gates.
+    pub fn through_gates_of(self, gates: &'a [u8], player: u8) -> Grid<'a> {
+        Grid {
+            gates: Some((gates, player + 1)),
             ..self
         }
     }
@@ -59,7 +71,7 @@ impl<'a> Grid<'a> {
     /// Cost of leaving a tile, or `None` if it cannot be entered.
     pub fn cost(&self, t: Tile) -> Option<u32> {
         let i = self.map.index(t)?;
-        if self.blocked[i] {
+        if self.blocked[i] && !self.gates.is_some_and(|(g, own)| g[i] == own) {
             return None;
         }
         let terrain = self.data.terrain(self.map.get(t)?);

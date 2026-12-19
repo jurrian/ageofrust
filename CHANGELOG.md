@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-19
+
+### Added
+
+- **Gates:** a finished gate lets your own units walk through while it blocks everyone else's, as in The Age of Kings. Before, a gate blocked everybody.
+
+### Changed
+
+- **Multiplayer:** the protocol number is 37, so this version cannot play against older ones.
+- **Converted data:** the data format is 32, so the data is converted again on the first start.
+
 ## [0.26.3] - 2026-12-19
 
 ### Added
