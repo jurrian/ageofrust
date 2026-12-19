@@ -153,14 +153,6 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Leads:** DE: n builders work as n to the power 0.7 (memory). AoK: the build time is the base time times 3 / (n + 2) (wikis). The executable has no literal 0.7 or power table.
 - **Find it:** executable: the code that reads slot 195 or the Build task's work value. Measure in DE: a house with 1, 2 and 4 builders.
 
-### U-ECO-2 What builders do when the building is complete
-- **Ours:** the builders of a farm farm it. The builders of a building that takes a resource (Mill, Lumber Camp, Mining Camp, Town Centre) go to the nearest site of that resource within the gatherers' search range (`after_building`, `crates/sim/src/build.rs`; `U-ECO-4` for the range); for a Mining Camp, gold first, then stone. With none in reach they go idle. Other buildings leave them idle. A right-click on an own foundation sends villagers to build it (the repair command, which also accepts foundations).
-- **Known:** AoK does this: builders of a farm farm it and the builders of a drop-off building start gathering near it.
-- **Unknown:** AoK's exact search (range, which resource a Mining Camp prefers, what a Mill's builders pick between berries and farms).
-- **Tracked:** group 1 in `docs/aok-rule-groups.md`; what is already read of the executable is there.
-- **Read so far (0.29.9):** when a building is complete, the build action (`0053dac0`, state 1) sets the builder's idle graphic and tells the owner (player method `0x160`, `005a11b0`, event 6 with the building's place); the player passes that on only to a computer player's AI (`00550600`). So for a human player the build action itself gives the builders no new work: if they start working, it is the general idle search, which is not read yet (`aok-rule-groups.md`, group 1).
-- **Find it:** the idle unit's search over its tasks (tasks with `auto_search_targets`, every `search_wait_time`).
-
 ### U-ECO-3 Fractions of a load
 - **Ours:** a gatherer carries a fractional amount. Whole units leave the site as the carried amount passes them, and only the whole part is deposited, so the fraction is lost (`gather_from` and `deposit`, `crates/sim/src/gather.rs`).
 - **Known:** slot 64, Gather Accumulation, is written by the game's code.
@@ -416,7 +408,7 @@ The order weighs how much of the game a rule touches against how likely the exec
 13. **U-ECO-7 livestock** (Q14) and **U-ECO-6 grazing and fleeing** (Q15).
 14. **U-MOVE-1 to U-MOVE-3 movement** (Q18). Collision and formations are large systems and slow to read statically; measure in DE first.
 
-The rest (U-PROD, U-GARR, U-VIS, U-COMBAT-6, U-COMBAT-9, U-COMBAT-10, U-ECO-2, U-ECO-5) is quicker to measure in DE than to find in the executable. Q16 (production) and Q17 (defeat) are searched anyway.
+The rest (U-PROD, U-GARR, U-VIS, U-COMBAT-6, U-COMBAT-9, U-COMBAT-10, U-ECO-5) is quicker to measure in DE than to find in the executable. Q16 (production) and Q17 (defeat) are searched anyway.
 
 ## The original Age of Kings as a Rosetta Stone
 

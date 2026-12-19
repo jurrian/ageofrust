@@ -30,7 +30,7 @@ How to read it:
 | `hero_mode`, `create_doppelganger_on_death`, `fly_mode` | Unit | Heroes (in DE), what a death leaves behind, flying. | few |
 | `full_tech_mode` | Tech | A tech that researches in full before it counts. | 28 techs |
 
-The first three rows are exactly the builders' behaviour (`U-ECO-2`) the user found by hand: the 0.24.1 stand-in sends builders to the nearest site of what their building takes. AoK does it as data: the unit's own tasks plus a search of a given radius every 3 s. When the executable's search is read, the stand-in goes.
+The first three rows are exactly the builders' behaviour (`U-ECO-2`) the user found by hand: the 0.24.1 stand-in sends builders to the nearest site of what their building takes. AoK does it as data: the unit's own tasks plus a search of a given radius every 3 s. The executable's search is read (0.31.1, `00414f00`): builders of a farm farm it and other builders go idle.
 
 Made by `cargo run -p oar-convert --example aok_unread_fields -- <AoK folder>`. 123 fields get nowhere, 98 are read.
 

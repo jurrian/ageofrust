@@ -7,6 +7,13 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.31.1] - 2026-12-20
+
+### Changed
+
+- **Builders:** villagers who finish a Lumber Camp, Mill, Mining Camp or Town Centre now go idle, as in The Age of Kings; they no longer walk off to gather on their own. Builders of a farm still farm it. The rule is read from the original game's unit AI.
+- **Multiplayer:** the protocol number is 52, so this version cannot play against older ones.
+
 ## [0.31.0] - 2026-12-20
 
 ### Added

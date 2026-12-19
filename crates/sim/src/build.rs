@@ -151,23 +151,17 @@ impl Sim {
         }
     }
 
-    /// What builder `b` does when building `j` is finished: it works the
-    /// building, or the nearest resource its dropsite takes, or idles. Stand-in,
-    /// see U-ECO-2 in `docs/de-unknowns.md`.
+    /// What builder `b` does when building `j` is finished. AoK's unit AI
+    /// (`00417a40`, a finished action) looks for the nearest object of the
+    /// same type as its target (`00414f00`) and works it if it can: that is
+    /// the building itself, so the builders of a farm farm it and every other
+    /// builder goes idle.
     fn after_building(&mut self, b: usize, j: usize) {
         self.units[b].path.clear();
         self.units[b].task = Task::Idle;
         let site = self.units[j].id;
         if self.units[j].supply_left.is_some_and(|n| n > 0) {
-            // A farm: the builders farm it.
             self.start_gather(b, site);
-            return;
-        }
-        for kind in self.type_of(&self.units[j]).dropsite.clone() {
-            self.retarget(b, kind, None);
-            if matches!(self.units[b].task, Task::Gather { .. }) {
-                return;
-            }
         }
     }
 
@@ -367,24 +361,13 @@ mod tests {
     }
 
     #[test]
-    fn builders_of_a_lumber_camp_cut_wood_nearby() {
+    fn builders_of_a_lumber_camp_go_idle_even_beside_trees() {
         let mut sim = sim_with_data(camp_data(), [500; 4], units());
         sim.step(&build(&sim, &[0, 1], LUMBER_CAMP, 7, 9)).unwrap();
         ticks_to_complete(&mut sim, UnitId(4), 2000);
         for v in [0, 1] {
-            assert_eq!(
-                sim.unit(UnitId(v)).unwrap().task(),
-                Task::Gather { site: UnitId(2) }
-            );
+            assert_eq!(sim.unit(UnitId(v)).unwrap().task(), Task::Idle);
         }
-    }
-
-    #[test]
-    fn builders_of_a_lumber_camp_idle_without_trees_in_reach() {
-        let mut sim = sim_with_data(camp_data(), [500; 4], vec![unit(Some(P0), VILLAGER, 3, 3)]);
-        sim.step(&build(&sim, &[0], LUMBER_CAMP, 4, 3)).unwrap();
-        ticks_to_complete(&mut sim, UnitId(1), 2000);
-        assert_eq!(sim.unit(UnitId(0)).unwrap().task(), Task::Idle);
     }
 
     #[test]
