@@ -515,6 +515,12 @@ mod tests {
     }
 
     #[test]
+    fn a_huge_length_is_an_error_not_a_panic() {
+        assert!(unpack_bits("ff", usize::MAX).is_err());
+        assert!(unpack_bits("zz", 8).is_err());
+    }
+
+    #[test]
     fn bits_round_trip() {
         for len in [0usize, 1, 7, 8, 9, 100] {
             for pattern in 0..3 {

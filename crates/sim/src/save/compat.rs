@@ -100,4 +100,26 @@ mod tests {
             Compat::Incompatible { .. }
         ));
     }
+
+    #[test]
+    fn edge_cases_of_the_version_text() {
+        let bad = |v| matches!(check(1, v, "0.1.0"), Compat::Incompatible { .. });
+        assert!(bad("1.0"), "two parts");
+        assert!(bad("1.0.0.0"), "four parts");
+        assert!(bad("99999999999999999999.0.0"), "number overflow");
+        assert!(matches!(check(1, "x", "y"), Compat::Incompatible { .. }));
+        assert_eq!(check(1, "0.2.0-beta+5", "0.2.0"), Compat::Fine);
+    }
+
+    #[test]
+    fn a_different_major_comes_before_a_too_new_format() {
+        assert!(matches!(
+            check(SAVE_FORMAT + 1, "1.0.0", "0.1.0"),
+            Compat::Incompatible { .. }
+        ));
+        assert!(matches!(
+            check(SAVE_FORMAT + 1, "0.9.0", "0.1.0"),
+            Compat::TooNew { .. }
+        ));
+    }
 }

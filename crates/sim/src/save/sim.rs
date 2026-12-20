@@ -46,6 +46,10 @@ fn from_raw2(p: [i64; 2]) -> Phys2 {
 
 impl Sim {
     /// Everything about the game that a save must keep.
+    ///
+    /// Its `expect` calls cannot fail: a tile's terrain id is a `u16`, so
+    /// fewer than 2^16 terrains are in use; a `ResourceKind` has four
+    /// values; and a `PlayerId` is a `u8`.
     pub fn to_save(&self) -> SimSave {
         let data = &self.data;
         let players = self
@@ -281,6 +285,14 @@ impl Sim {
             }
             if !on_map(u.pos) || !u.path.iter().all(|&p| on_map(p)) {
                 return Err(invalid(format!("unit {} is outside the map", u.id)));
+            }
+            // A hand-edited file must not make later additions overflow.
+            let in_range = |raw: i64| (0..=Fixed::from_int(i32::MAX).raw()).contains(&raw);
+            if !in_range(u.progress)
+                || !u.construction.is_none_or(in_range)
+                || !u.carrying.is_none_or(|(_, a)| in_range(a))
+            {
+                return Err(invalid(format!("unit {} has a value out of range", u.id)));
             }
             let carrying = match u.carrying {
                 Some((k, a)) => {
@@ -717,7 +729,7 @@ mod tests {
     #[test]
     fn invalid_files_are_errors() {
         let base = sim().to_save();
-        let cases: [Case; 18] = [
+        let cases: [Case; 22] = [
             ("defeated length", |s| {
                 s.defeated.pop();
             }),
@@ -747,6 +759,10 @@ mod tests {
             ("next_id", |s| s.next_id = 4),
             ("resource index", |s| s.units[1].carrying = Some((4, 0))),
             ("rng", |s| s.rng = [0; 4]),
+            ("negative progress", |s| s.units[1].progress = -1),
+            ("huge progress", |s| s.units[1].progress = i64::MAX),
+            ("negative construction", |s| s.units[1].construction = Some(i64::MIN)),
+            ("huge carrying", |s| s.units[1].carrying = Some((0, i64::MAX))),
             ("tech twice", |s| {
                 s.players[0].researched = vec!["loom".into(), "loom".into()]
             }),

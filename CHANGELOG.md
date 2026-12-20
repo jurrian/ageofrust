@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.31.3] - 2026-12-20
+
+### Fixed
+
+- A damaged or hand-edited save with impossible training, building or carried amounts is refused with a message instead of crashing the game later.
+
 ## [0.31.2] - 2026-12-20
 
 ### Changed
