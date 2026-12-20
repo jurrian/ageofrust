@@ -97,6 +97,10 @@ pub struct UnitType {
     /// Side length in tiles of the square the unit blocks, anchored at its tile.
     #[serde(default)]
     pub footprint: Option<u8>,
+    /// The terrain drawn under a building's tiles, by name: AoK draws a farm
+    /// only as this (Farm1), and a Town Centre stands on dirt. Only drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foundation: Option<String>,
     /// Resource that can be gathered from this unit.
     #[serde(default)]
     pub supply: Option<Supply>,
@@ -1616,7 +1620,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 42;
+pub const DATA_FORMAT: u32 = 43;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

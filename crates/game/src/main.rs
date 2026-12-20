@@ -222,7 +222,7 @@ fn add_game_systems(app: &mut App) {
             advance_simulation,
             update_fog,
             draw_fog,
-            sync_views,
+            (sync_views, draw_foundations).chain(),
             arrows::draw,
             draw_units,
             animate_sprites,
@@ -859,6 +859,23 @@ fn spawn_world(
         content::Origin::Converted(dir) => Some(dir.join("terrain")),
         content::Origin::Sandbox(_) => None,
     };
+    // How many tiles each texture covers, where the converter says.
+    let repeats: std::collections::BTreeMap<String, i32> = terrain_dir
+        .as_ref()
+        .and_then(|dir| std::fs::read_to_string(dir.join("textures.ron")).ok())
+        .and_then(|text| ron::from_str(&text).ok())
+        .unwrap_or_default();
+    let repeat_of: Vec<i32> = sim
+        .data()
+        .terrains
+        .iter()
+        .map(|t| {
+            t.texture
+                .as_ref()
+                .and_then(|name| repeats.get(name).copied())
+                .unwrap_or(terrain::TEXTURE_TILES)
+        })
+        .collect();
     let terrain_materials: Vec<Handle<ColorMaterial>> = sim
         .data()
         .terrains
@@ -881,11 +898,94 @@ fn spawn_world(
             })
         })
         .collect();
+    commands.insert_resource(TerrainLooks {
+        materials: terrain_materials.clone(),
+        repeats: repeat_of.clone(),
+    });
     for chunk in terrain::chunks(map) {
-        let (material, bundle) = terrain::TerrainChunk::spawn(chunk, &game.fog, &mut meshes);
+        let repeat = repeat_of
+            .get(chunk.terrain)
+            .copied()
+            .unwrap_or(terrain::TEXTURE_TILES);
+        let (material, bundle) =
+            terrain::TerrainChunk::spawn(chunk, repeat, &game.fog, &mut meshes);
         commands.spawn((
             bundle,
             MeshMaterial2d(terrain_materials[material].clone()),
+            DespawnOnExit(AppState::Playing),
+        ));
+    }
+}
+
+/// Each terrain's material and how many tiles its texture covers, for the
+/// foundations drawn under buildings.
+#[derive(Resource)]
+struct TerrainLooks {
+    materials: Vec<Handle<ColorMaterial>>,
+    repeats: Vec<i32>,
+}
+
+/// The foundation terrain drawn under a building's tiles (a farm is only
+/// this), until the building is gone.
+#[derive(Component)]
+struct Foundation(UnitId);
+
+/// Spawns the foundation of a building that has none, and removes those of
+/// buildings that are gone; each shows where the fog shows its building.
+fn draw_foundations(
+    mut commands: Commands,
+    game: Res<Game>,
+    looks: Option<Res<TerrainLooks>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut drawn: Query<(Entity, &Foundation, &mut Visibility)>,
+) {
+    let Some(looks) = looks else { return };
+    let sim = &game.sim;
+    let mut have = BTreeSet::new();
+    for (entity, foundation, mut visibility) in &mut drawn {
+        match sim.unit(foundation.0) {
+            Some(unit) => {
+                have.insert(foundation.0);
+                let shown = if game.fog.shows(sim, game.player, unit) {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                };
+                visibility.set_if_neq(shown);
+            }
+            None => commands.entity(entity).despawn(),
+        }
+    }
+    for unit in sim.units().iter().filter(|u| !have.contains(&u.id)) {
+        let unit_type = sim.type_of(unit);
+        let (Some(size), Some(terrain)) = (
+            unit_type.footprint,
+            unit_type
+                .foundation
+                .as_deref()
+                .and_then(|name| sim.data().terrain_id(name)),
+        ) else {
+            continue;
+        };
+        let t = usize::from(terrain.0);
+        let Some(material) = looks.materials.get(t) else {
+            continue;
+        };
+        let tiles: Vec<oar_core::Tile> =
+            oar_sim::grid::footprint_tiles(unit.pos.tile(), size).collect();
+        let repeat = looks
+            .repeats
+            .get(t)
+            .copied()
+            .unwrap_or(terrain::TEXTURE_TILES);
+        let mesh = terrain::chunk_mesh(&tiles, Vec2::ZERO, repeat, |_| [1.0; 4]);
+        commands.spawn((
+            Foundation(unit.id),
+            Mesh2d(meshes.add(mesh)),
+            MeshMaterial2d(material.clone()),
+            // Above the ground, below every unit.
+            Transform::from_translation(Vec3::new(0.0, 0.0, 0.5)),
+            Visibility::Hidden,
             DespawnOnExit(AppState::Playing),
         ));
     }

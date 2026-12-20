@@ -5,7 +5,6 @@ Things the user asked for that are not done yet. Remove an item when it is done.
 The DE rules the game does not know yet, and the stand-ins it uses meanwhile, are listed in `docs/de-unknowns.md`.
 
 - Fewer tests (asked 2026-12-20; 787 `#[test]` now: sim 233, game 215, convert 185). New work adds one test per behaviour; pruning the existing ones (merging cases into table tests, dropping tests of plain wiring) is a separate branch.
-- Farms show no graphic in the game (seen 2026-12-20, AoK ruleset): DE has no file for the farm's graphic `FARM0NNG` (DE draws farms as the `Farm1` terrain). Solved by AoK's own assets (roadmap phase 2b).
 - Icons missing in the command panel (seen 2026-12-20): the "economic buildings" and "military buildings" menu buttons, the back button and the unload button. Map every button that still shows text or nothing to its icon, not only these: from AoK's `interfac.drs` with roadmap phase 2b.
 - Maps for The Age of Kings: the game runs AoK's own sixteen scripts from `gamedata.drs` since the `aok-maps` branch. What AoK's generator does differently from ours is listed under U-MAP in `docs/de-unknowns.md`.
 - Hotfix while playing for fun: when I find a bug or problem, I want to fix it immediately, rebuild and hot load the new version. While that happens the game must pause with a message that the game is being fixed.

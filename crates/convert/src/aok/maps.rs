@@ -1,94 +1,15 @@
 //! The Age of Kings' own random map scripts. They are in `gamedata.drs`:
 //! `random_map.def` (54000), the resource includes (54101 to 54103) and the
 //! sixteen maps (54201 to 54218), with the AI scripts beside them (60000
-//! and up). An installed game has the file in `GAME/DATA`; the CD keeps it
-//! in `GAME/EMPIRES2.CAB`.
+//! and up); see [`super::drs`] for where the file is found.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// The drs inside an installed game.
-pub const DRS_PATH: &str = "GAME/DATA/gamedata.drs";
-/// The cabinet on the CD that holds the drs.
-pub const CAB_PATH: &str = "GAME/EMPIRES2.CAB";
-/// The drs inside the cabinet.
-const CAB_ENTRY: &str = "data\\gamedata.drs";
+pub use super::drs::files as drs_files;
 
 /// The first and last resource ids of the map scripts and their includes.
 const SCRIPT_IDS: std::ops::RangeInclusive<i32> = 54000..=54999;
-
-/// The bytes of `gamedata.drs`, from the installed game or from its CD.
-pub fn read_drs(aok: &Path) -> Result<Vec<u8>, String> {
-    if let Some(path) = find_case(aok, DRS_PATH) {
-        return std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()));
-    }
-    let cab_path = find_case(aok, CAB_PATH)
-        .ok_or_else(|| format!("neither {DRS_PATH} nor {CAB_PATH} is in {}", aok.display()))?;
-    let file = std::fs::File::open(&cab_path)
-        .map_err(|e| format!("cannot open {}: {e}", cab_path.display()))?;
-    let mut cabinet =
-        cab::Cabinet::new(file).map_err(|e| format!("{}: {e}", cab_path.display()))?;
-    let name = cabinet
-        .folder_entries()
-        .flat_map(|f| f.file_entries())
-        .map(|f| f.name().to_string())
-        .find(|n| n.replace('/', "\\").eq_ignore_ascii_case(CAB_ENTRY))
-        .ok_or_else(|| format!("{} holds no {CAB_ENTRY}", cab_path.display()))?;
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(
-        &mut cabinet
-            .read_file(&name)
-            .map_err(|e| format!("{}: {e}", cab_path.display()))?,
-        &mut bytes,
-    )
-    .map_err(|e| format!("{}: {e}", cab_path.display()))?;
-    Ok(bytes)
-}
-
-/// `rel` under `root`, each part matched without regard to case, as the CD
-/// and an install spell their folders differently.
-fn find_case(root: &Path, rel: &str) -> Option<std::path::PathBuf> {
-    let mut path = root.to_path_buf();
-    for part in rel.split('/') {
-        let exact = path.join(part);
-        path = if exact.exists() {
-            exact
-        } else {
-            std::fs::read_dir(&path)
-                .ok()?
-                .flatten()
-                .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(part))?
-                .path()
-        };
-    }
-    path.is_file().then_some(path)
-}
-
-fn le_i32(b: &[u8], at: usize) -> Option<i32> {
-    Some(i32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
-}
-
-/// The files of a drs by resource id, from every table.
-pub fn drs_files(drs: &[u8]) -> Result<BTreeMap<i32, Vec<u8>>, String> {
-    let bad = || "gamedata.drs is cut short".to_string();
-    // 40 bytes of copyright, a 4-byte version and a 12-byte type.
-    let tables = le_i32(drs, 56).ok_or_else(bad)?;
-    let mut files = BTreeMap::new();
-    for t in 0..usize::try_from(tables).map_err(|_| bad())? {
-        let at = 64 + 12 * t;
-        let offset = usize::try_from(le_i32(drs, at + 4).ok_or_else(bad)?).map_err(|_| bad())?;
-        let count = usize::try_from(le_i32(drs, at + 8).ok_or_else(bad)?).map_err(|_| bad())?;
-        for i in 0..count {
-            let e = offset + 12 * i;
-            let id = le_i32(drs, e).ok_or_else(bad)?;
-            let start = usize::try_from(le_i32(drs, e + 4).ok_or_else(bad)?).map_err(|_| bad())?;
-            let size = usize::try_from(le_i32(drs, e + 8).ok_or_else(bad)?).map_err(|_| bad())?;
-            let data = drs.get(start..start + size).ok_or_else(bad)?;
-            files.insert(id, data.to_vec());
-        }
-    }
-    Ok(files)
-}
 
 /// The map scripts and their includes, by the file name the scripts use for
 /// them (`#include_drs Arabia.rms 54201`). A script no other names is named
@@ -149,7 +70,7 @@ fn title(text: &str) -> Option<String> {
 
 /// Writes The Age of Kings' scripts into `out`; returns how many.
 pub fn write_scripts(aok: &Path, out: &Path) -> Result<usize, String> {
-    let scripts = scripts(&drs_files(&read_drs(aok)?)?);
+    let scripts = scripts(&drs_files(&super::drs::read(aok, "gamedata.drs")?)?);
     std::fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
     for (name, text) in &scripts {
         std::fs::write(out.join(name), text).map_err(|e| format!("cannot write {name}: {e}"))?;
@@ -223,7 +144,9 @@ mod real_file {
         let Some(aok) = std::env::var_os("OAR_AOK_PATH") else {
             return;
         };
-        let scripts = scripts(&drs_files(&read_drs(Path::new(&aok)).unwrap()).unwrap());
+        let scripts = scripts(
+            &drs_files(&super::super::drs::read(Path::new(&aok), "gamedata.drs").unwrap()).unwrap(),
+        );
         let names: Vec<&str> = scripts.iter().map(|(n, _)| n.as_str()).collect();
         for name in [
             "random_map.def",

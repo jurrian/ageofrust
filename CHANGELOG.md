@@ -7,6 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-20
+
+### Changed
+
+- **The Age of Kings' own art:** with The Age of Kings' rules, units, buildings, trees, animals and terrain are now drawn with AoK's own sprites and tiles, read from your copy of AoK (installed, or straight from its CD), not with DE's. Sounds and the interface are still DE's for now.
+- **Compatibility:** the converted data format is 43; the game converts your data again at the next start.
+
+### Fixed
+
+- **Farms are visible:** a farm is drawn as its field, as in The Age of Kings, and every building stands on its foundation.
+
 ## [0.33.0] - 2026-12-20
 
 ### Added

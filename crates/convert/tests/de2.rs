@@ -172,8 +172,15 @@ fn the_villagers_sprites_export_to_sheets_matching_the_manifest() {
     let out = std::env::temp_dir().join(format!("oar-sprites-{}", std::process::id()));
     let units = std::collections::BTreeMap::from([(83, "villager".to_string())]);
     let mut report = oar_convert::map::Report::default();
-    let (manifest, bytes) =
-        oar_convert::sprites::export(&dat, &units, &game, &out, 4, &mut report).unwrap();
+    let (manifest, bytes) = oar_convert::sprites::export(
+        &dat,
+        &units,
+        oar_convert::sprites::Art::De(&game),
+        &out,
+        4,
+        &mut report,
+    )
+    .unwrap();
     assert!(bytes > 0);
     let villager = &manifest.units["villager"];
     let idle = villager.idle.as_ref().expect("an idle graphic");

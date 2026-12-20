@@ -165,7 +165,7 @@ pub fn graphics_of(dat: &Dat, units: &BTreeMap<usize, String>) -> Vec<usize> {
         .collect()
 }
 
-pub(crate) fn write_png(
+pub fn write_png(
     path: &Path,
     width: u32,
     height: u32,
@@ -193,22 +193,111 @@ pub(crate) fn write_png(
 
 /// Decodes graphic `g` and writes its sheets; returns its manifest entry and
 /// the bytes written.
+/// Where the sprites come from.
+#[derive(Clone, Copy)]
+pub enum Art<'a> {
+    /// DE's `.sld` files in the game folder.
+    De(&'a Path),
+    /// The Age of Kings' SLPs, by id from `graphics.drs`, with its palette.
+    Aok(&'a BTreeMap<i32, Vec<u8>>, &'a crate::aok::slp::Palette),
+}
+
+impl Art<'_> {
+    /// The frames of `graphic`, every angle: AoK stores only the first half
+    /// and one (angles 0 to n/2) and the game mirrors the rest.
+    fn frames(
+        self,
+        graphic: &crate::dat::graphics::Graphic,
+        angles: u16,
+        per_angle: u16,
+    ) -> Result<Vec<Option<pack::Image>>, String> {
+        let wanted = usize::from(angles) * usize::from(per_angle);
+        match self {
+            Art::De(game) => {
+                let path = game
+                    .join(GRAPHICS_DIR)
+                    .join(format!("{}.sld", graphic.filename));
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+                let sld = Sld::read(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+                Ok(sld.frames.iter().take(wanted).map(compose).collect())
+            }
+            Art::Aok(files, palette) => {
+                // A graphic made only of its deltas (a building and its
+                // animated parts) may name an SLP that is not there.
+                let Some(bytes) = files.get(&graphic.head.slp_id) else {
+                    if graphic.deltas.is_empty() {
+                        return Err(format!("cannot read SLP {}", graphic.head.slp_id));
+                    }
+                    return Ok(vec![None; wanted]);
+                };
+                let stored = crate::aok::slp::frames(bytes, palette)?;
+                // Mirroring mode 0 (trees' variants) stores every "angle".
+                if graphic.head.mirroring_mode == 0 {
+                    return Ok(stored.into_iter().take(wanted).collect());
+                }
+                Ok(all_angles(stored, angles, per_angle))
+            }
+        }
+    }
+}
+
+/// The frames of every angle from the stored ones: with more than one
+/// angle, AoK stores angles 0 to n/2 and angle k past those is angle n - k
+/// mirrored.
+fn all_angles(
+    stored: Vec<Option<pack::Image>>,
+    angles: u16,
+    per_angle: u16,
+) -> Vec<Option<pack::Image>> {
+    let (n, per) = (usize::from(angles), usize::from(per_angle));
+    let kept = if n > 1 { n / 2 + 1 } else { n };
+    if stored.len() < kept * per || n <= 1 {
+        return stored.into_iter().take(n * per).collect();
+    }
+    let mut out = stored[..kept * per].to_vec();
+    for k in kept..n {
+        let from = n - k;
+        for f in 0..per {
+            out.push(stored[from * per + f].as_ref().map(mirror));
+        }
+    }
+    out
+}
+
+/// `image` flipped left to right, its anchor with it.
+fn mirror(image: &pack::Image) -> pack::Image {
+    let (w, h) = (image.width as usize, image.height as usize);
+    let mut rgba = vec![0u8; w * h * 4];
+    let mut mask = image.mask.as_ref().map(|_| vec![0u8; w * h]);
+    for y in 0..h {
+        for x in 0..w {
+            let (from, to) = (y * w + x, y * w + (w - 1 - x));
+            rgba[to * 4..to * 4 + 4].copy_from_slice(&image.rgba[from * 4..from * 4 + 4]);
+            if let (Some(m), Some(src)) = (mask.as_mut(), image.mask.as_ref()) {
+                m[to] = src[from];
+            }
+        }
+    }
+    pack::Image {
+        rgba,
+        mask,
+        anchor_x: image.width as i32 - image.anchor_x,
+        ..image.clone()
+    }
+}
+
 pub fn export_graphic(
     dat: &Dat,
     g: usize,
-    game: &Path,
+    art: Art<'_>,
     out: &Path,
 ) -> Result<(SpriteGraphic, u64), String> {
     let graphic = dat.graphics[g].as_ref().ok_or("absent graphic")?;
-    let path = game
-        .join(GRAPHICS_DIR)
-        .join(format!("{}.sld", graphic.filename));
-    let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let sld = Sld::read(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     let angles = graphic.head.angle_count.max(1);
     let per_angle = graphic.head.frame_count.max(1);
     let wanted = usize::from(angles) * usize::from(per_angle);
-    let images: Vec<_> = sld.frames.iter().take(wanted).map(compose).collect();
+    let images = art.frames(graphic, angles, per_angle)?;
     let (
         Sheet {
             width,
@@ -289,7 +378,7 @@ pub fn retime(manifest: &mut oar_data::SpriteManifest, art: &Dat, rules: &Dat) {
 pub fn export(
     dat: &Dat,
     units: &BTreeMap<usize, String>,
-    game: &Path,
+    art: Art<'_>,
     out: &Path,
     threads: usize,
     report: &mut Report,
@@ -304,7 +393,7 @@ pub fn export(
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(&g) = todo.get(i) else { break };
-                    let result = export_graphic(dat, g, game, out);
+                    let result = export_graphic(dat, g, art, out);
                     results
                         .lock()
                         .expect("no thread panicked holding the lock")

@@ -13,7 +13,8 @@ use crate::view;
 /// The side of a chunk, in tiles.
 pub const CHUNK: i32 = 16;
 
-/// Tiles that repeat one terrain texture, along each axis.
+/// Tiles that repeat one terrain texture, along each axis, unless the
+/// converted `terrain/textures.ron` says otherwise (AoK's cover 10).
 pub const TEXTURE_TILES: i32 = 8;
 
 /// The tiles of one terrain in one chunk.
@@ -57,19 +58,22 @@ pub fn fog_color(fog: TileFog) -> [f32; 4] {
 }
 
 /// A mesh of `tiles`, placed relative to `origin` in world units, each tile
-/// coloured by `color`.
-pub fn chunk_mesh(tiles: &[Tile], origin: Vec2, color: impl Fn(Tile) -> [f32; 4]) -> Mesh {
+/// coloured by `color`, its texture repeating every `repeat` tiles.
+pub fn chunk_mesh(
+    tiles: &[Tile],
+    origin: Vec2,
+    repeat: i32,
+    color: impl Fn(Tile) -> [f32; 4],
+) -> Mesh {
     let corners = [(0, 0), (1, 0), (1, 1), (0, 1)];
-    let t = TEXTURE_TILES as f32;
+    let repeat = repeat.max(1);
+    let t = repeat as f32;
     let mut positions = Vec::with_capacity(tiles.len() * 4);
     let mut uvs = Vec::with_capacity(tiles.len() * 4);
     let mut colors = Vec::with_capacity(tiles.len() * 4);
     let mut indices = Vec::with_capacity(tiles.len() * 6);
     for (k, &tile) in tiles.iter().enumerate() {
-        let (ne, se) = (
-            tile.ne.rem_euclid(TEXTURE_TILES),
-            tile.se.rem_euclid(TEXTURE_TILES),
-        );
+        let (ne, se) = (tile.ne.rem_euclid(repeat), tile.se.rem_euclid(repeat));
         let tile_color = color(tile);
         for &(dn, ds) in &corners {
             let p = view::phys_to_screen((tile.ne + dn) as f32, (tile.se + ds) as f32) - origin;
@@ -104,6 +108,7 @@ impl TerrainChunk {
     /// The chunk's terrain and what to spawn for it, its tiles under `fog`.
     pub fn spawn(
         chunk: ChunkTiles,
+        repeat: i32,
         fog: &crate::fog::Fog,
         meshes: &mut Assets<Mesh>,
     ) -> (usize, (TerrainChunk, Mesh2d, Transform)) {
@@ -114,7 +119,9 @@ impl TerrainChunk {
         );
         let origin = view::phys_to_screen(corner.ne as f32, corner.se as f32);
         let shown: Vec<TileFog> = chunk.tiles.iter().map(|&t| fog.tile(t)).collect();
-        let mesh = meshes.add(chunk_mesh(&chunk.tiles, origin, |t| fog_color(fog.tile(t))));
+        let mesh = meshes.add(chunk_mesh(&chunk.tiles, origin, repeat, |t| {
+            fog_color(fog.tile(t))
+        }));
         let drawn = TerrainChunk {
             tiles: chunk.tiles,
             mesh: mesh.clone(),
@@ -199,7 +206,7 @@ mod tests {
     #[test]
     fn a_chunk_mesh_has_a_quad_per_tile_in_its_colour() {
         let tiles = [Tile::new(0, 0), Tile::new(3, 1)];
-        let mesh = chunk_mesh(&tiles, Vec2::ZERO, |t| {
+        let mesh = chunk_mesh(&tiles, Vec2::ZERO, super::TEXTURE_TILES, |t| {
             if t.ne == 0 {
                 [1.0; 4]
             } else {

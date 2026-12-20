@@ -353,6 +353,31 @@ fn civ(c: &Civ, tasks: &[Option<Vec<Task>>]) -> dunits::Civ {
     }
 }
 
+/// The graphics, each with a file name of its own: AoK's file name field
+/// is often a single letter (`W`, `F`, `M`) that many graphics share, so
+/// its name (`BLAC2N1W`) stands in, with the id where two names match. The
+/// sprites are found by SLP id, not by this name.
+fn graphics_named(all: &[Option<world::Graphic>]) -> Vec<Option<graphics::Graphic>> {
+    let mut count = std::collections::BTreeMap::<&str, usize>::new();
+    for g in all.iter().flatten() {
+        *count.entry(g.name.as_str()).or_default() += 1;
+    }
+    all.iter()
+        .enumerate()
+        .map(|(id, g)| {
+            g.as_ref().map(|g| {
+                let mut out = graphic(g);
+                out.filename = if count[g.name.as_str()] > 1 || g.name.is_empty() {
+                    format!("{}_{id}", g.name)
+                } else {
+                    g.name.clone()
+                };
+                out
+            })
+        })
+        .collect()
+}
+
 fn graphic(g: &world::Graphic) -> graphics::Graphic {
     graphics::Graphic {
         name: g.name.clone(),
@@ -481,18 +506,23 @@ fn tech(t: &techs::Tech) -> dtechs::Tech {
     }
 }
 
-/// Gives the terrains the sprite files of the terrains DE has at the same
-/// places in its list (the 32 of The Age of Kings are the first of DE's), as
-/// the art is DE's. A terrain DE has no counterpart for keeps its own.
-pub fn take_terrain_art(dat: &mut Dat, de: &Dat) {
-    for (terrain, de_terrain) in dat
-        .terrain_block
-        .terrains
-        .iter_mut()
-        .zip(&de.terrain_block.terrains)
-    {
-        terrain.filename = de_terrain.filename.clone();
-        terrain.slp_id = de_terrain.slp_id;
+/// Gives each terrain without art of its own (no SLP) the art of the terrain
+/// it draws as (`terrain_to_draw`): AoK's Leaves, Pine and Oak Forest draw
+/// as Forest, its Desert as Palm Desert.
+pub fn borrow_terrain_art(dat: &mut Dat) {
+    let terrains = dat.terrain_block.terrains.clone();
+    for t in &mut dat.terrain_block.terrains {
+        if t.slp_id >= 0 {
+            continue;
+        }
+        if let Some(from) = usize::try_from(t.terrain_to_draw0)
+            .ok()
+            .and_then(|i| terrains.get(i))
+            .filter(|f| f.slp_id >= 0)
+        {
+            t.filename = from.filename.clone();
+            t.slp_id = from.slp_id;
+        }
     }
 }
 
@@ -525,11 +555,7 @@ pub fn to_dat(aok: &AokDat) -> Dat {
                     .collect(),
             })
             .collect(),
-        graphics: aok
-            .graphics
-            .iter()
-            .map(|g| g.as_ref().map(graphic))
-            .collect(),
+        graphics: graphics_named(&aok.graphics),
         terrain_block: dworld::TerrainBlock {
             tile_sizes: std::array::from_fn(|i| {
                 let [width, height, delta_z] = aok

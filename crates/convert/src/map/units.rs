@@ -734,6 +734,7 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         speed: unit.speed.map(fixed).filter(|&s| s > Fixed::ZERO),
         radius,
         footprint,
+        foundation: None,
         supply,
         gatherer: None,
         dropsite: Vec::new(),

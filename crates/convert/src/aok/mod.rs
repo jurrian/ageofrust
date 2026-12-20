@@ -19,8 +19,11 @@ pub const NORMAL_SPEED: (i64, i64) = (3, 2);
 pub const LANGUAGE_PATH: &str = "GAME/LANGUAGE.DLL";
 
 pub mod adapt;
+pub mod art;
+pub mod drs;
 pub mod language;
 pub mod maps;
+pub mod slp;
 pub mod techs;
 pub mod units;
 pub mod world;

@@ -25,7 +25,7 @@ macro_rules! say {
 /// Versions of the code that exports each slow part: raise one when a change
 /// to its exporter changes what it writes, so that kept or reused copies of
 /// it are made again.
-const SPRITES_VERSION: u32 = 2;
+const SPRITES_VERSION: u32 = 6;
 const SOUNDS_VERSION: u32 = 1;
 const UI_VERSION: u32 = 1;
 
@@ -215,26 +215,51 @@ pub fn convert_install(
                     .map_or(4, |n| n.get())
                     .min(6);
                 let started = std::time::Instant::now();
-                let (mut manifest, bytes) = crate::sprites::export(
-                    assets,
-                    &unit_names,
-                    game_path,
-                    &out.join("sprites"),
-                    threads,
-                    report,
-                )?;
-                if crate::map::monks::is_age_of_kings(&rules.dat) {
-                    crate::sprites::retime(&mut manifest, assets, &rules.dat);
-                }
+                // The Age of Kings' rules draw with its own art (the user,
+                // 2026-12-20): its SLPs and palette; DE's rules with DE's.
+                let aok_art = match (install.ruleset, install.aok) {
+                    (Ruleset::Aok, Some(aok)) => Some(crate::aok::art::Art::read(aok)?),
+                    _ => None,
+                };
+                let (manifest, bytes) = match &aok_art {
+                    Some(a) => crate::sprites::export(
+                        &rules.dat,
+                        &unit_names,
+                        crate::sprites::Art::Aok(&a.graphics, &a.palette),
+                        &out.join("sprites"),
+                        threads,
+                        report,
+                    )?,
+                    None => crate::sprites::export(
+                        assets,
+                        &unit_names,
+                        crate::sprites::Art::De(game_path),
+                        &out.join("sprites"),
+                        threads,
+                        report,
+                    )?,
+                };
                 let ron = ron::ser::to_string(&manifest).map_err(|e| e.to_string())?;
                 std::fs::write(out.join("sprites.ron"), ron).map_err(|e| e.to_string())?;
                 // The terrains the rules have, with the textures of the art's.
-                crate::sprites::export_terrains(
-                    &rules.dat,
-                    game_path,
-                    &out.join("terrain"),
-                    report,
-                )?;
+                match &aok_art {
+                    Some(a) => {
+                        crate::aok::art::export_terrains(
+                            &rules.dat,
+                            a,
+                            &out.join("terrain"),
+                            report,
+                        )?;
+                    }
+                    None => {
+                        crate::sprites::export_terrains(
+                            &rules.dat,
+                            game_path,
+                            &out.join("terrain"),
+                            report,
+                        )?;
+                    }
+                }
                 say!(
                     say,
                     "wrote {} sprite sheets ({} MB) in {:.0?}",
@@ -359,7 +384,7 @@ fn de_rules(de: &Dat, game_path: &Path, text: &str) -> Result<Rules, String> {
 fn aok_rules(de: &Dat, aok_path: &Path) -> Result<Rules, String> {
     let (aok, _) = read_aok(aok_path)?;
     let mut dat = crate::aok::adapt::to_dat(&aok);
-    crate::aok::adapt::take_terrain_art(&mut dat, de);
+    crate::aok::adapt::borrow_terrain_art(&mut dat);
     let language_path = aok_path.join(crate::aok::LANGUAGE_PATH);
     let language = std::fs::read(&language_path)
         .map_err(|e| format!("cannot read {}: {e}", language_path.display()))?;

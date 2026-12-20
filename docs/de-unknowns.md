@@ -365,6 +365,18 @@ The open questions about random maps (areas, elevation, cliffs, connections and 
 - **Ours, left out (Arabia and Black Forest, seed 1):** `<ELEVATION_GENERATION>` and `<CLIFF_GENERATION>`, `create_object.group_variance`, `set_loose_grouping`, `max_distance_to_other_zones`, `create_player_lands.border_fuzziness` and `other_zone_avoidance_distance`, `create_terrain.set_flat_terrain_only` and `create_connect_teams_lands`. Every other placement rule is our own generator's (built for DE's scripts), not AoK's: land growth, clump shapes, the player circle (radius 38% of the map) and the map size (120 without `override_map_size`).
 - **Find it:** AoK's `RGE_RANDOM_MAP_MODULE` in `EMPIRES2.EXE` (its log strings are there), one command at a time.
 
+## Art
+
+### U-ART-1 The order of a terrain's tiles
+- **Known:** AoK's terrain SLPs (`terrain.drs`) hold n² diamond tiles (n from the frame count: 10, 6 for farms, 8 for ice, 3 for farms being built).
+- **Ours:** tile (ne, se) of the pattern is frame `ne + n·se`, unprojected into a square texture (`crates/convert/src/aok/art.rs`).
+- **Find it:** the terrain drawing in `EMPIRES2.EXE` (how a map tile picks its frame).
+
+### U-ART-2 Foundations and the farm's look
+- **Known:** every AoK building names a foundation terrain (Farm1 for a farm, Foundation for most others), and the farm's own graphic `FARM0NNG` (SLP 419) is not in `graphics.drs`: a farm is drawn as its terrain.
+- **Ours:** the foundation is drawn over the building's tiles from the start, and taken away with it; the map's tiles do not change. The construction terrains (Farm Cnst1 to 3) and the exhausted farm (Farm2) are not shown.
+- **Find it:** where `EMPIRES2.EXE` sets a tile's terrain when a building is placed, built or exhausted.
+
 ## The data itself
 
 ### U-DATA-1 Task kind 109

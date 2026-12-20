@@ -43,7 +43,7 @@ The order matters: the AoK numbers come first (phases 1 and 2), because the user
 2. **Convert the AoK ruleset with DE's assets.**
    - The converter writes AoK's units, technologies, civilisations and numbers, and attaches DE's sprites and sounds to each AoK unit by name. Where DE has no art for an AoK unit, record it.
    - Saves must keep loading in `0.x`, so names that exist now but not in AoK are not simply dropped (see the open decisions).
-2b. **AoK's assets** (decision 6). A reader for AoK's `.drs` archives and SLP sprites with its palettes, from an install or from `EMPIRES2.CAB`; sprites, terrain textures, sounds and the interface (panel, buttons, icons) of the AoK ruleset come from them. It also fixes what DE's art lacks for AoK, such as the farm (`FARM0NNG` has no DE file) and the missing command icons.
+2b. **AoK's assets** (decision 6). Step 1, sprites and terrain from `graphics.drs` and `terrain.drs`, is done in 0.34.0; sounds, icons and the interface panels are next. A reader for AoK's `.drs` archives and SLP sprites with its palettes, from an install or from `EMPIRES2.CAB`; sprites, terrain textures, sounds and the interface (panel, buttons, icons) of the AoK ruleset come from them. It also fixes what DE's art lacks for AoK, such as the farm (`FARM0NNG` has no DE file) and the missing command icons.
 3. **Make the sim follow AoK.** Each rule in the order of the unknowns list, with the AoK function or number named in the code comment, in place of the `U-…` stand-in.
 4. **Stabilise.** Play-test, fix, and close every `U-…` entry or move it to `docs/aok-vs-de.md` as a 2.0.0 item.
 5. **1.0.0.** Released when the criteria in `CLAUDE.md` (Versioning) are met and the user says yes. The version bump to a major is never made without the user.

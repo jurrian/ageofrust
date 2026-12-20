@@ -89,6 +89,7 @@ pub fn convert_with(
     // Units and technologies share names: a civilisation disables both by name.
     let mut names = Names::new(strings);
     let mut units = units::convert_units_with(dat, shared, &mut names, &mut report);
+    foundations(dat, strings, &mut units);
     let techs = techs::convert_techs(dat, &mut names, &mut units, &mut report);
     let civs = civs::convert_civs(dat, &units, &techs, &mut report);
     note_class_effects(&units.types, &techs.techs, &civs, &mut report);
@@ -326,6 +327,23 @@ pub fn map_ids(dat: &Dat, strings: &Strings) -> oar_maps::MapIds {
 }
 
 /// The enabled terrains; passable where villagers may walk.
+/// Each building's foundation terrain, by name, from its `.dat` record.
+fn foundations(dat: &Dat, strings: &Strings, units: &mut units::Units) {
+    let terrains = terrain_names(dat, strings);
+    for (&id, name) in &units.names {
+        let Some(terrain) = units::source(dat, id)
+            .and_then(|u| u.building.as_ref())
+            .and_then(|b| usize::try_from(b.foundation_terrain_id).ok())
+            .and_then(|t| terrains.get(&t))
+        else {
+            continue;
+        };
+        if let Some(t) = units.types.iter_mut().find(|t| &t.name == name) {
+            t.foundation = Some(terrain.clone());
+        }
+    }
+}
+
 fn terrains(dat: &Dat, strings: &Strings, palette: &[[u8; 3]]) -> Vec<Terrain> {
     let restriction = dat
         .civs
