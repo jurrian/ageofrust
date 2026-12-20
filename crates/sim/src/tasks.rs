@@ -30,7 +30,12 @@ impl Sim {
             if NOT_PICKED.contains(&rule.kind) {
                 return false;
             }
-            if rule.carry_check && t.supply_left.is_none_or(|left| left == 0) {
+            // A live animal carries the food its carcass will give, as The
+            // Age of Kings' animals hold their food while alive; a player's
+            // own sheep has no supply until it is killed.
+            let carries = t.supply_left.is_some_and(|left| left > 0)
+                || (t.supply_left.is_none() && target_type.carcass_food.is_some_and(|f| f > 0));
+            if rule.carry_check && !carries {
                 return false;
             }
             diplomacy_fits(rule.diplomacy, a.owner, t.owner)
@@ -125,6 +130,9 @@ mod tests {
                     at(Some(1), "militia", 14),
                     at(Some(0), "militia", 18),
                     at(Some(0), "monk", 22),
+                    at(None, "sheep", 26),
+                    at(None, "deer", 30),
+                    at(None, "wild_boar", 34),
                 ],
             },
         )
@@ -146,6 +154,56 @@ mod tests {
         assert_eq!(kind(4, 3), Some(7), "militia attack an enemy");
         assert_eq!(kind(5, 3), Some(104), "a monk converts it");
         assert_eq!(kind(4, 0), None, "nobody attacks their own villager");
+        for (target, animal) in [(6, "sheep"), (7, "deer"), (8, "wild boar")] {
+            assert_eq!(kind(0, target), Some(110), "a villager hunts a {animal}");
+        }
+        // The order a right-click gives makes the villager kill and eat
+        // each: the player's own sheep (AoK's scripts give each player
+        // theirs), a wild one, a deer and a boar.
+        for (owner, animal) in [
+            (Some(0), "sheep"),
+            (None, "sheep"),
+            (None, "deer"),
+            (None, "wild_boar"),
+        ] {
+            let mut sim = Sim::new(
+                data.clone(),
+                &GameSetup {
+                    seed: 1,
+                    players: 2,
+                    resources: [0; 4],
+                    civs: vec![CivId(0); 2],
+                    map: Map::new(40, 40, TerrainId(0)),
+                    units: vec![at(Some(0), "villager", 2), at(owner, animal, 5)],
+                },
+            )
+            .unwrap();
+            let kind = sim.task_for(UnitId(0), UnitId(1)).map(|r| r.kind);
+            assert_eq!(kind, Some(110), "{animal} of {owner:?} is hunted");
+            let order = crate::command::Command {
+                tick: sim.tick(),
+                player: PlayerId(0),
+                payload: crate::command::CommandPayload::Gather {
+                    units: vec![UnitId(0)],
+                    target: UnitId(1),
+                },
+            };
+            sim.step(&[order]).unwrap();
+            for _ in 0..600 {
+                sim.step(&[]).unwrap();
+            }
+            let carried = sim.unit(UnitId(0)).and_then(|v| v.carrying);
+            // A lone villager may lose to a boar; it still hunted it.
+            let boar_hurt = animal == "wild_boar"
+                && sim
+                    .unit(UnitId(1))
+                    .is_some_and(|a| a.hp < sim.type_of(a).hp);
+            assert!(
+                boar_hurt || (sim.unit(UnitId(1)).is_none_or(|a| a.hp == 0) && carried.is_some()),
+                "{animal} of {owner:?}: killed and carried, got {carried:?}, task {:?}",
+                sim.unit(UnitId(0)).map(|v| &v.task)
+            );
+        }
         // An idle militia with an enemy monk close and an enemy archer
         // further takes the archer, which can hit back.
         let sim2 = Sim::new(

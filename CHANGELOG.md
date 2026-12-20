@@ -7,6 +7,14 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.32.1] - 2026-12-20
+
+### Fixed
+
+- **Sheep:** a villager told to take one of your own sheep now kills and eats it. Before, right-clicking your sheep did nothing, as The Age of Kings' maps give every player their own herd.
+- **Right-clicking next to a building:** an animal or unit under the cursor now wins over the building behind it, so a click on a sheep beside the town centre no longer sends the villager into the town centre.
+- **Multiplayer:** the protocol number is 55, so this version cannot play against older ones.
+
 ## [0.32.0] - 2026-12-20
 
 ### Added

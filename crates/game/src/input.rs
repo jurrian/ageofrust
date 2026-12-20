@@ -282,7 +282,12 @@ pub fn order(
         .copied()
         .filter(|id| !trainers.contains(id))
         .collect();
-    if let Some(building) = pick_garrison(&game.sim, game.player, target, &game.selected) {
+    // A unit under the cursor, such as a sheep beside the town centre, wins
+    // over the building whose tiles the click is on.
+    let under = pick_any(&game.sim, &game.fog, game.player, pos);
+    if let Some(building) = pick_garrison(&game.sim, game.player, target, &game.selected)
+        .filter(|&b| under.is_none_or(|u| u == b))
+    {
         // Units a building holds go inside; the others walk to it.
         let takes = |id: &UnitId| {
             game.sim.unit(*id).is_some_and(|u| {
