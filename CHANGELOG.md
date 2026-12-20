@@ -7,6 +7,8 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-20
+
 ### Added
 
 - **The Age of Kings' own maps:** with The Age of Kings' rules the game now plays AoK's sixteen random maps, such as Arabia, Black Forest and Highland, read from your copy of AoK (installed, or straight from its CD). Before, it ran DE's newer scripts, which ask for animals AoK doesn't have, so maps came out with no sheep, deer or berries.
@@ -16,6 +18,12 @@ them under a new version heading.
 - **Forests had no trees** with The Age of Kings' rules: forests were painted on the ground with nothing to chop. They now grow their trees again.
 - **Start villagers:** each player starts with their civilisation's villagers (3 in The Age of Kings), not the single one AoK's map scripts place.
 - **Compatibility:** the converted data format is 42 and the network protocol 54. The game converts your data again at the next start, and players need the same release.
+
+## [0.31.3] - 2026-12-20
+
+### Fixed
+
+- A damaged or hand-edited save with impossible training, building or carried amounts is refused with a message instead of crashing the game later.
 
 ## [0.31.2] - 2026-12-20
 
