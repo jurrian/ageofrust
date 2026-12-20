@@ -7,6 +7,13 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-20
+
+### Added
+
+- **Conquest victory:** a player is beaten once they have no villagers, soldiers, warships or buildings left, as in The Age of Kings' Conquest game. Walls, gates, farms, fish traps, trade carts and cogs, transport and fishing ships, relics and sheep no longer keep a beaten player in the game.
+- **Multiplayer:** the protocol number is 56, so this version cannot play against older ones.
+
 ## [0.32.1] - 2026-12-20
 
 ### Fixed

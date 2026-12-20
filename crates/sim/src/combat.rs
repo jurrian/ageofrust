@@ -672,15 +672,31 @@ impl Sim {
                 }
             }
         }
+        // Conquest: a player is beaten when only units that need not be
+        // destroyed are left (`U-COMBAT-10`).
         for p in 0..self.defeated.len() {
-            let alive = self
-                .units
-                .iter()
-                .any(|u| u.owner.is_some_and(|o| usize::from(o.0) == p));
+            let alive = self.units.iter().any(|u| {
+                u.owner.is_some_and(|o| usize::from(o.0) == p) && self.counts_for_conquest(u)
+            });
             if !alive {
                 self.defeated[p] = true;
             }
         }
+    }
+}
+
+/// The unit classes a Conquest game does not ask to destroy, from The Age of
+/// Kings' help text (string 30568): Trade Carts (19), Trade Cogs (2),
+/// Transport Ships (20), Fishing Ships (21), Farms and Fish Traps (49),
+/// relics (42), Gates (39) and walls (27).
+const CONQUEST_SPARES: [i16; 8] = [19, 2, 20, 21, 49, 42, 39, 27];
+
+impl Sim {
+    /// Whether `u` keeps its owner in a Conquest game: not one of the
+    /// spared classes, and not an animal (a player's sheep).
+    fn counts_for_conquest(&self, u: &crate::unit::Unit) -> bool {
+        let t = self.type_of(u);
+        t.animal.is_none() && !CONQUEST_SPARES.contains(&t.class)
     }
 }
 
@@ -1047,11 +1063,18 @@ mod tests {
     }
 
     #[test]
-    fn losing_the_last_unit_defeats_the_player() {
-        let mut sim = sim(vec![
-            unit(Some(P0), MILITIA, 5, 5),
-            unit(Some(P1), VILLAGER, 6, 5),
-        ]);
+    fn losing_the_last_unit_that_counts_defeats_the_player() {
+        // The house plays a wall (class 27): Conquest spares walls.
+        let mut data = (*data_with(&[])).clone();
+        data.unit_types[usize::from(HOUSE.0)].class = 27;
+        let mut sim = sim_of(
+            Arc::new(data),
+            vec![
+                unit(Some(P0), MILITIA, 5, 5),
+                unit(Some(P1), VILLAGER, 6, 5),
+                unit(Some(P1), HOUSE, 15, 15),
+            ],
+        );
         sim.step(&attack(&sim, &[0], 1)).unwrap();
         for _ in 0..1000 {
             if sim.unit(UnitId(1)).is_none() {

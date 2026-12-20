@@ -94,10 +94,11 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** whether DE adds the amount, scales by the ratio, or does something else. The same question applies to multiplied hit points.
 - **Find it:** measure in DE (a hurt villager when Loom completes).
 
-### U-COMBAT-10 Defeat
-- **Ours:** a player with no units left, buildings counted as units, is defeated (`combat.rs`).
-- **Unknown:** what DE's Conquest counts: whether walls, gates, houses, farms, relics, livestock or units inside a transport count.
-- **Find it:** measure in DE; the scenario victory conditions in the executable.
+### U-COMBAT-10 Defeat (Conquest)
+- **Known:** The Age of Kings' help text (strings 9823, 30568, 30651) says Conquest asks to destroy all villagers, military units, boats and buildings, and spares Trade Carts, Trade Cogs, Transport Ships, Fishing Ships, Farms, Fish Traps, relics, Gates and walls (30651 leaves carts, farms, fish traps and gates out of its list).
+- **Ours:** a player is defeated when none of their units is left outside AoK's classes 19, 2, 20, 21, 49, 42, 39 and 27, or an animal such as their sheep (`CONQUEST_SPARES`, `crates/sim/src/combat.rs`). Standard's Wonder and relic victories, Time limit and Score are not built.
+- **Unknown:** the executable's own check (the classes it reads, whether sheep and units inside a transport or building count); the help texts disagree on carts, farms and gates.
+- **Find it:** the defeat check in `EMPIRES2.EXE` (`FUN_00588c00` and `FUN_00589290` list classes 3, 27, 39, 49, 4, 21, 2, 19, 20 but are AI helpers, not the defeat rule).
 
 ### U-COMBAT-11 Projectiles and accuracy
 - **Ours:** an attack whose unit has a projectile does not hurt at once: the arrow leaves after the attack's launch delay, flies at the projectile's speed, and hurts only if it lands within the target's radius (inside the footprint for a building) (`crates/sim/src/shots.rs`). One roll against the accuracy decides whether it is aimed true; a miss lands at a uniform spot inside a disc of the dispersion's radius around the target. The aim point is the target's place when the arrow leaves (no leading). A shot is dropped if its shooter or target is gone before it leaves; an arrow in flight still hurts after its shooter died. The arc is not used: arrows fly straight. Attacks without a projectile (melee, and the sandbox's archers) hit at once.
