@@ -761,8 +761,12 @@ mod tests {
             ("rng", |s| s.rng = [0; 4]),
             ("negative progress", |s| s.units[1].progress = -1),
             ("huge progress", |s| s.units[1].progress = i64::MAX),
-            ("negative construction", |s| s.units[1].construction = Some(i64::MIN)),
-            ("huge carrying", |s| s.units[1].carrying = Some((0, i64::MAX))),
+            ("negative construction", |s| {
+                s.units[1].construction = Some(i64::MIN)
+            }),
+            ("huge carrying", |s| {
+                s.units[1].carrying = Some((0, i64::MAX))
+            }),
             ("tech twice", |s| {
                 s.players[0].researched = vec!["loom".into(), "loom".into()]
             }),

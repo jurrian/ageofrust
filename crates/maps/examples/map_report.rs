@@ -40,8 +40,9 @@ fn main() {
         &loader,
     )
     .unwrap();
-    let g = oar_maps::generate::generate(&script, &ids, &data, players, &mut oar_core::Rng::new(seed))
-        .unwrap();
+    let g =
+        oar_maps::generate::generate(&script, &ids, &data, players, &mut oar_core::Rng::new(seed))
+            .unwrap();
     let mut terrains = BTreeMap::new();
     for y in 0..g.map.height() {
         for x in 0..g.map.width() {
@@ -49,10 +50,16 @@ fn main() {
             *terrains.entry(format!("{t:?}")).or_insert(0) += 1;
         }
     }
-    println!("size {}x{}, terrains {terrains:?}", g.map.width(), g.map.height());
+    println!(
+        "size {}x{}, terrains {terrains:?}",
+        g.map.width(),
+        g.map.height()
+    );
     let mut units = BTreeMap::new();
     for u in &g.units {
-        *units.entry(data.unit_types[u.unit_type.0 as usize].name.clone()).or_insert(0) += 1;
+        *units
+            .entry(data.unit_types[u.unit_type.0 as usize].name.clone())
+            .or_insert(0) += 1;
     }
     println!("objects {units:#?}");
     println!("skipped {:#?}", g.skipped);

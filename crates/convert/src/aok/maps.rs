@@ -98,7 +98,15 @@ pub fn scripts(files: &BTreeMap<i32, Vec<u8>>) -> Vec<(String, String)> {
     let texts: BTreeMap<i32, String> = files
         .iter()
         .filter(|(id, _)| SCRIPT_IDS.contains(id))
-        .map(|(&id, b)| (id, b.iter().map(|&c| char::from(c)).collect::<String>().replace('\r', "")))
+        .map(|(&id, b)| {
+            (
+                id,
+                b.iter()
+                    .map(|&c| char::from(c))
+                    .collect::<String>()
+                    .replace('\r', ""),
+            )
+        })
         .collect();
     let mut names = BTreeMap::new();
     for text in texts.values() {
@@ -131,7 +139,9 @@ fn title(text: &str) -> Option<String> {
         .map(|w| {
             let w = w.to_ascii_lowercase();
             let mut c = w.chars();
-            c.next().map(|f| f.to_ascii_uppercase().to_string() + c.as_str()).unwrap_or_default()
+            c.next()
+                .map(|f| f.to_ascii_uppercase().to_string() + c.as_str())
+                .unwrap_or_default()
         })
         .collect();
     (!words.is_empty()).then(|| words.join("_") + ".rms")
@@ -177,14 +187,28 @@ mod tests {
     fn scripts_are_named_as_the_scripts_include_them_or_by_their_title() {
         let files = drs_files(&drs(&[
             (54000, "/* types */\r\n#const SHEEP 594\r\n"),
-            (54201, "/* *** ARABIA *** */\n#include_drs random_map.def 54000\n"),
-            (54204, "/* ** BLACK FOREST ** */\n#include_drs random_map.def 54000\n"),
+            (
+                54201,
+                "/* *** ARABIA *** */\n#include_drs random_map.def 54000\n",
+            ),
+            (
+                54204,
+                "/* ** BLACK FOREST ** */\n#include_drs random_map.def 54000\n",
+            ),
             (54216, "/* ** RANDOM ** */\n#include_drs Arabia.rms 54201\n"),
             (60001, "(defrule)"),
         ]))
         .unwrap();
         let names: Vec<_> = scripts(&files).into_iter().map(|(n, _)| n).collect();
-        assert_eq!(names, ["random_map.def", "Arabia.rms", "Black_Forest.rms", "Random.rms"]);
+        assert_eq!(
+            names,
+            [
+                "random_map.def",
+                "Arabia.rms",
+                "Black_Forest.rms",
+                "Random.rms"
+            ]
+        );
         let texts = scripts(&files);
         assert!(!texts[0].1.contains('\r'), "line ends are made plain");
     }
@@ -201,9 +225,18 @@ mod real_file {
         };
         let scripts = scripts(&drs_files(&read_drs(Path::new(&aok)).unwrap()).unwrap());
         let names: Vec<&str> = scripts.iter().map(|(n, _)| n.as_str()).collect();
-        for name in ["random_map.def", "land_resources.inc", "Arabia.rms", "Black_Forest.rms"] {
+        for name in [
+            "random_map.def",
+            "land_resources.inc",
+            "Arabia.rms",
+            "Black_Forest.rms",
+        ] {
             assert!(names.contains(&name), "{name} missing from {names:?}");
         }
-        assert_eq!(names.iter().filter(|n| n.ends_with(".rms")).count(), 17, "{names:?}");
+        assert_eq!(
+            names.iter().filter(|n| n.ends_with(".rms")).count(),
+            17,
+            "{names:?}"
+        );
     }
 }

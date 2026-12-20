@@ -4,6 +4,7 @@ Things the user asked for that are not done yet. Remove an item when it is done.
 
 The DE rules the game does not know yet, and the stand-ins it uses meanwhile, are listed in `docs/de-unknowns.md`.
 
+- Fewer tests (asked 2026-12-20; 787 `#[test]` now: sim 233, game 215, convert 185). New work adds one test per behaviour; pruning the existing ones (merging cases into table tests, dropping tests of plain wiring) is a separate branch.
 - Farms show no graphic in the game (seen 2026-12-20, AoK ruleset).
 - Icons missing in the command panel (seen 2026-12-20): the "economic buildings" and "military buildings" menu buttons, the back button and the unload button. Map every button that still shows text or nothing to its DE icon, not only these.
 - Maps for The Age of Kings: the game runs AoK's own sixteen scripts from `gamedata.drs` since the `aok-maps` branch. What AoK's generator does differently from ours is listed under U-MAP in `docs/de-unknowns.md`.

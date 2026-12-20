@@ -268,8 +268,21 @@ fn start_villagers(setup: &mut GameSetup, data: &GameData) {
         };
         let wanted = usize::try_from(wanted.raw() / oar_core::Fixed::ONE.raw()).unwrap_or(0);
         // Beside the first, a tile apart: east, south, then the next ring.
-        let steps = [(1, 0), (0, 1), (1, 1), (-1, 0), (0, -1), (-1, 1), (1, -1), (-1, -1)];
-        for &(ne, se) in steps.iter().cycle().take(wanted.saturating_sub(theirs.len())) {
+        let steps = [
+            (1, 0),
+            (0, 1),
+            (1, 1),
+            (-1, 0),
+            (0, -1),
+            (-1, 1),
+            (1, -1),
+            (-1, -1),
+        ];
+        for &(ne, se) in steps
+            .iter()
+            .cycle()
+            .take(wanted.saturating_sub(theirs.len()))
+        {
             setup.units.push(oar_sim::StartUnit {
                 owner,
                 unit_type: villager,
@@ -666,11 +679,18 @@ mod tests {
         let data = oar_data::GameData::from_ron(&text).unwrap();
         let villager = data.unit_type_id("villager").unwrap();
         let mut setup = crate::sandbox::setup(&data);
-        setup.civs = vec![data.civ_id("britons").unwrap(), data.civ_id("franks").unwrap()];
+        setup.civs = vec![
+            data.civ_id("britons").unwrap(),
+            data.civ_id("franks").unwrap(),
+        ];
         let at = oar_core::Tile::new(5, 5).center();
         let (p0, p1) = (Some(oar_sim::PlayerId(0)), Some(oar_sim::PlayerId(1)));
         setup.units = [p0, p1]
-            .map(|owner| oar_sim::StartUnit { owner, unit_type: villager, pos: at })
+            .map(|owner| oar_sim::StartUnit {
+                owner,
+                unit_type: villager,
+                pos: at,
+            })
             .to_vec();
         super::civ_start_units(&mut setup, &data);
         let count = |p| setup.units.iter().filter(|u| u.owner == p).count();
