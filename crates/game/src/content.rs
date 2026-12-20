@@ -235,6 +235,51 @@ pub fn civ_start_units(setup: &mut GameSetup, data: &GameData) {
             unit.unit_type = scout;
         }
     }
+    start_villagers(setup, data);
+}
+
+/// Gives each player as many villagers as their civilisation's
+/// `starting_villagers` (3 in every civ of The Age of Kings), next to the
+/// first villager the map placed for them: AoK's scripts place one villager
+/// a player. Where AoK's executable makes the others is not read yet; this
+/// is the stand-in of `U-MAP-2` in `docs/de-unknowns.md`. A player with more
+/// villagers, or a civilisation without the value, keeps what the map gave.
+fn start_villagers(setup: &mut GameSetup, data: &GameData) {
+    let Some(villager) = data.unit_type_id("villager") else {
+        return;
+    };
+    for (player, &civ) in setup.civs.iter().enumerate() {
+        let Some(wanted) = data
+            .civs
+            .get(usize::from(civ.0))
+            .and_then(|c| c.resource("starting_villagers"))
+        else {
+            continue;
+        };
+        let owner = Some(oar_sim::PlayerId(player as u8));
+        let theirs: Vec<_> = setup
+            .units
+            .iter()
+            .filter(|u| u.owner == owner && u.unit_type == villager)
+            .map(|u| u.pos)
+            .collect();
+        let Some(&first) = theirs.first() else {
+            continue;
+        };
+        let wanted = usize::try_from(wanted.raw() / oar_core::Fixed::ONE.raw()).unwrap_or(0);
+        // Beside the first, a tile apart: east, south, then the next ring.
+        let steps = [(1, 0), (0, 1), (1, 1), (-1, 0), (0, -1), (-1, 1), (1, -1), (-1, -1)];
+        for &(ne, se) in steps.iter().cycle().take(wanted.saturating_sub(theirs.len())) {
+            setup.units.push(oar_sim::StartUnit {
+                owner,
+                unit_type: villager,
+                pos: oar_core::Phys2::new(
+                    first.ne + oar_core::Fixed::from_int(ne),
+                    first.se + oar_core::Fixed::from_int(se),
+                ),
+            });
+        }
+    }
 }
 
 /// What came of making sure the default data folder is current.
@@ -609,6 +654,28 @@ mod tests {
             .map(|u| data.unit_type(u.unit_type).name.as_str())
             .collect();
         assert_eq!(types, ["scout", "militia", "scout", "villager"]);
+    }
+
+    #[test]
+    fn each_player_gets_the_villagers_of_their_civ() {
+        // AoK's scripts place one villager; the civ's data says 3.
+        let text = SANDBOX.replace(
+            "(name: \"britons\",",
+            "(name: \"britons\", resources: {\"starting_villagers\": 3.0},",
+        );
+        let data = oar_data::GameData::from_ron(&text).unwrap();
+        let villager = data.unit_type_id("villager").unwrap();
+        let mut setup = crate::sandbox::setup(&data);
+        setup.civs = vec![data.civ_id("britons").unwrap(), data.civ_id("franks").unwrap()];
+        let at = oar_core::Tile::new(5, 5).center();
+        let (p0, p1) = (Some(oar_sim::PlayerId(0)), Some(oar_sim::PlayerId(1)));
+        setup.units = [p0, p1]
+            .map(|owner| oar_sim::StartUnit { owner, unit_type: villager, pos: at })
+            .to_vec();
+        super::civ_start_units(&mut setup, &data);
+        let count = |p| setup.units.iter().filter(|u| u.owner == p).count();
+        assert_eq!(count(p0), 3);
+        assert_eq!(count(p1), 1, "a civ without the value keeps the map's");
     }
 
     #[test]

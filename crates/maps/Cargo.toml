@@ -9,3 +9,6 @@ oar-core.workspace = true
 oar-data.workspace = true
 oar-sim.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
+ron.workspace = true

@@ -4,6 +4,9 @@ Things the user asked for that are not done yet. Remove an item when it is done.
 
 The DE rules the game does not know yet, and the stand-ins it uses meanwhile, are listed in `docs/de-unknowns.md`.
 
+- Farms show no graphic in the game (seen 2026-12-20, AoK ruleset).
+- Icons missing in the command panel (seen 2026-12-20): the "economic buildings" and "military buildings" menu buttons, the back button and the unload button. Map every button that still shows text or nothing to its DE icon, not only these.
+- Maps for The Age of Kings: the game runs AoK's own sixteen scripts from `gamedata.drs` since the `aok-maps` branch. What AoK's generator does differently from ours is listed under U-MAP in `docs/de-unknowns.md`.
 - Hotfix while playing for fun: when I find a bug or problem, I want to fix it immediately, rebuild and hot load the new version. While that happens the game must pause with a message that the game is being fixed.
   - In multiplayer, the host pauses the game and propagates the new version. The clients fetch it from GitHub and build it themselves. The game continues when all clients are on the new version.
 - (Done for The Age of Kings in 0.21.0: its Normal speed is 1.5, found in its executable; the DE ruleset stays at 1 until DE's value is known.) The scout seems slow. Finding so far: its speed in the converted data is 1.2 tiles per second, the same as DE's `.dat`, and the simulation applies it as tiles per real second. But the game has no game-speed factor. DE's Normal speed is (from memory, a lead, not verified) 1.7 times real time for everything: movement, training, gathering, building. If so, everything here is 1.7 times too slow. Must be measured on DE: time a scout across a known number of tiles, and a training or gather cycle, at Normal speed.

@@ -432,8 +432,21 @@ fn terrain(t: &world::Terrain) -> dworld::Terrain {
         pause_between_loops: t.pause_between_loops,
         terrain_to_draw0: t.terrain_to_draw,
         terrain_to_draw1: t.terrain_dimensions[0],
+        // The trees a forest grows.
+        terrain_unit_id: fill(&t.terrain_unit_id),
+        terrain_unit_density: fill(&t.terrain_unit_density),
+        terrain_units_used_count: t.number_of_terrain_units_used,
         ..Default::default()
     }
+}
+
+/// The first 30 of `v`, padded with zeros.
+fn fill(v: &[i16]) -> [i16; 30] {
+    let mut a = [0; 30];
+    for (a, v) in a.iter_mut().zip(v) {
+        *a = *v;
+    }
+    a
 }
 
 fn tech(t: &techs::Tech) -> dtechs::Tech {

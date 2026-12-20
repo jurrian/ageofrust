@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+cab = "0.6"
 miniz_oxide = "0.8"
 png = "0.18"
 oar-maps.workspace = true

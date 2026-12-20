@@ -161,7 +161,13 @@ pub fn convert_install(
             .map_err(|e| e.to_string())?;
         std::fs::write(out.join("data.ron"), ron).map_err(|e| e.to_string())?;
         let maps = out.join("maps");
-        let scripts = crate::maps::copy_scripts(game_path, &maps)?;
+        // Each ruleset plays its own maps: The Age of Kings' come from its
+        // `gamedata.drs`, and DE's scripts would ask for DE's units.
+        let _ = std::fs::remove_dir_all(&maps);
+        let scripts = match (install.ruleset, install.aok) {
+            (Ruleset::Aok, Some(aok)) => crate::aok::maps::write_scripts(aok, &maps)?,
+            _ => crate::maps::copy_scripts(game_path, &maps)?,
+        };
         let ids = ron::ser::to_string(&crate::map::map_ids(&rules.dat, &rules.strings))
             .map_err(|e| e.to_string())?;
         std::fs::write(maps.join("ids.ron"), ids).map_err(|e| e.to_string())?;

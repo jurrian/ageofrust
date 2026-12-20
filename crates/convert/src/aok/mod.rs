@@ -20,6 +20,7 @@ pub const LANGUAGE_PATH: &str = "GAME/LANGUAGE.DLL";
 
 pub mod adapt;
 pub mod language;
+pub mod maps;
 pub mod techs;
 pub mod units;
 pub mod world;

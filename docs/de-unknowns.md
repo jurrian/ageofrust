@@ -354,6 +354,16 @@ The open questions about random maps (areas, elevation, cliffs, connections and 
 - **Leads:** DE's sizes depend on the size setting and the player count.
 - **Find it:** DE's map scripts and lobby.
 
+### U-MAP-2 The villagers a player starts with
+- **Known:** The Age of Kings' scripts (`std_resources.inc`, `land_resources.inc` in `gamedata.drs`) place one `VILLAGER` a player, and every AoK civilisation has `starting_villagers` 3 in `EMPIRES2.DAT`. A standard AoK game starts with 3 villagers.
+- **Ours:** the game adds villagers next to the map's first one until the player has the civ's `starting_villagers` (`start_villagers`, `crates/game/src/content.rs`).
+- **Find it:** where `EMPIRES2.EXE` reads player attribute 84 when it places the start units, and where it puts the extra villagers.
+
+### U-MAP-3 What AoK's map generator does with its own scripts
+- **Known:** the converter now writes AoK's sixteen scripts from `gamedata.drs` (`crates/convert/src/aok/maps.rs`), and the generator runs them. `cargo run -p oar-maps --example map_report -- DATA_DIR arabia` lists what it leaves out.
+- **Ours, left out (Arabia and Black Forest, seed 1):** `<ELEVATION_GENERATION>` and `<CLIFF_GENERATION>`, `create_object.group_variance`, `set_loose_grouping`, `max_distance_to_other_zones`, `create_player_lands.border_fuzziness` and `other_zone_avoidance_distance`, `create_terrain.set_flat_terrain_only` and `create_connect_teams_lands`. Every other placement rule is our own generator's (built for DE's scripts), not AoK's: land growth, clump shapes, the player circle (radius 38% of the map) and the map size (120 without `override_map_size`).
+- **Find it:** AoK's `RGE_RANDOM_MAP_MODULE` in `EMPIRES2.EXE` (its log strings are there), one command at a time.
+
 ## The data itself
 
 ### U-DATA-1 Task kind 109
