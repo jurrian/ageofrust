@@ -348,6 +348,22 @@ impl Sim {
             }
             return;
         }
+        // Then on to the nearest foundation of the owner's close by, `U-ECO-15`.
+        let (owner, from) = (self.units[j].owner, self.units[j].pos.tile());
+        let near = self
+            .units
+            .iter()
+            .filter(|u| u.owner == owner && u.construction.is_some() && u.id != site)
+            .map(|u| {
+                let t = u.pos.tile();
+                ((t.ne - from.ne).pow(2) + (t.se - from.se).pow(2), u.id)
+            })
+            .filter(|&(d, _)| d <= NEARBY_BUILD_RADIUS.pow(2))
+            .min();
+        if let Some((_, next)) = near {
+            self.start_build(b, next);
+            return;
+        }
         let kinds = self.type_of(&self.units[j]).dropsite.clone();
         if !kinds.is_empty()
             && kinds.len() < ResourceKind::ALL.len()
@@ -379,6 +395,9 @@ impl Sim {
         }
     }
 }
+
+/// Tiles around a finished building within which its builders go on to another foundation (`U-ECO-15`).
+const NEARBY_BUILD_RADIUS: i32 = 6;
 
 #[cfg(test)]
 mod tests {
@@ -580,6 +599,18 @@ mod tests {
                 Task::Gather { site: UnitId(2) }
             );
         }
+    }
+
+    #[test]
+    fn a_builder_goes_on_to_a_foundation_close_by() {
+        let mut sim = sim();
+        sim.step(&build(&sim, &[0], HOUSE, 4, 3)).unwrap();
+        sim.step(&build(&sim, &[1], HOUSE, 4, 6)).unwrap();
+        ticks_to_complete(&mut sim, UnitId(4), 1000);
+        assert_eq!(
+            sim.unit(UnitId(0)).unwrap().task(),
+            Task::Build { site: UnitId(5) }
+        );
     }
 
     #[test]

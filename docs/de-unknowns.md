@@ -208,6 +208,11 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** AoK's exact rule for a camp's builders (data's auto-target fields) and its radius.
 - **Find it:** the unit AI after a finished Build action in the executable.
 
+### U-ECO-15 Builders go on to a nearby foundation
+- **Ours:** when a building is finished, its builders go on to the nearest unfinished foundation of the same owner within 6 tiles (`NEARBY_BUILD_RADIUS`, `build.rs`), before the resource search of `U-ECO-14`; walls keep their own rule (the nearest unbuilt segment at any distance).
+- **Unknown:** whether and how far AoK's unit AI looks for another building; the radius is a stand-in.
+- **Find it:** the unit AI after a finished Build action in the executable.
+
 ### U-ECO-13 Resource slots whose meaning is unknown
 - Raiding Productivity 50 (slot 213), Building Housing Rate 20 (slot 62), Tax Gather Rate 32000 (slot 63), Salvage Decay Rate 5 (slot 65). Research Cost and Time Modifiers (slots 85, 86) are written by the game's code.
 - **Find it:** the executable: the code that reads each slot.
@@ -508,9 +513,9 @@ Probed the protection to judge whether to crack it. Findings:
 - **What makes it slow:** no symbols and no game class names, encrypted fields (`field ^ K1 ^ K2`, `pointer + K`), virtual calls, and functions split into chunks. Count on hours per rule.
 - **A good way in:** start from an XS function that reads the value (the 190 XS signatures are in `~/.cache/oar-re/xs_signatures.txt`), or from a resource slot number or task type number used as a constant, then follow the field to the code that uses it.
 
-## U-FELLED-TREE-HOLD: how long a felled trunk lies
+## U-FELLED-TREE-1: when a tree lies, and what is left
 
-AoK's tree has a dying graphic (the trunk, `TREEA_SN`, two still variants) and a dead unit (the stump, which decays). The data holds no time for the trunk's life. **Settled by the user's decision (not by AoK):** a felled tree stays for ever. The converter gives a tree's stump no lifetime, and the game draws the stump with its tree's trunk graphic (the left or right variant from the stump's unit id). A stump saved by an older version no longer decays either. See `docs/aok-vs-de.md`. Source to read for AoK itself: the executable's dying-unit decay code.
+AoK's tree has a dying graphic (the trunk lying, `TREEA_SN`, two still variants) and a dead unit (the stump). The data does not say when a tree changes to the lying graphic. **Stand-in, from the user's description of AoK:** a tree lies felled from the first wood taken off it and until it is empty, drawn with its dying graphic (the left or right variant from the tree's unit id) and no longer blocking: units walk across it, so they can reach the next tree in a forest. When it is empty the tree is gone and only its stump is left, drawn alone, passable, and staying for ever (the data holds no lifetime for it: the user's decision, see `docs/aok-vs-de.md`). Source to read: the executable's resource-depletion and dying-unit code.
 
 ## U-BUILD-LINE-1: how a dragged wall is laid out
 
@@ -537,3 +542,7 @@ Units, graphics and building sounds are found through the data file's sound tabl
 ## U-DELETE-1: deleting a foundation, a building or a unit
 
 AoK's Delete key kills the player's selected objects. The game sets their hit points to 0 and lets the tick's death clean-up remove them (carcass, garrison ejected, defeat check); no refund is paid, also for a foundation. Whether AoK refunds some of a foundation's cost, and whether the Wonder or other units are barred from deletion, is not read from the executable. Source to read: the executable's delete-object command.
+
+## U-FARM-RENEW-1: automatic renewal of an emptied farm
+
+Ordered by the user; AoK has no such rule. The game renews a farm at the tick it empties when its owner can pay the farm's whole cost at that moment; the farm takes its full food at once. There is no per-player toggle, and no queue for an owner who lacks the wood later (the farm is dead, as in AoK). DE's exact rule (when it pays, whether it waits for wood) is not read.
