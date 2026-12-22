@@ -7,9 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.45.3] - 2026-12-22
+
 ### Fixed
 
 - A villager's two build menus no longer mix: the walls, the gate and the towers are in the military menu (they were shown with the economic buildings), the Town Centre and the Wonder are in the economic one, and each menu lists its buildings in The Age of Kings' order. Convert the game again to get this (converted data format 53).
+
+## [0.45.2] - 2026-12-22
+
+### Changed
+
+- A tree that is being chopped lies felled while it still holds wood, and units can walk across it to the next tree; when it is empty only its stump is left.
 
 ## [0.45.1] - 2026-12-22
 

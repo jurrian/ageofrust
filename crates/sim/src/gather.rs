@@ -188,6 +188,21 @@ impl Sim {
         self.move_on(&exhausted);
     }
 
+    /// The amount a unit's supply held at the start; 0 without one.
+    fn supply_of(&self, u: &crate::unit::Unit) -> u32 {
+        self.type_of(u).supply.map_or(0, |s| s.amount)
+    }
+
+    /// Whether `u` is a tree that has been cut down but still holds wood: AoK
+    /// shows it lying, and units walk across it (`U-FELLED-TREE-1`).
+    pub fn felled(&self, u: &crate::unit::Unit) -> bool {
+        u.owner.is_none()
+            && self.type_of(u).supply.is_some_and(|s| {
+                s.kind == oar_data::ResourceKind::Wood
+                    && u.supply_left.is_some_and(|n| n < s.amount)
+            })
+    }
+
     /// What a site was, kept for finding its like once it is gone.
     fn lost(&self, u: &crate::unit::Unit) -> Lost {
         let t = self.type_of(u);
@@ -404,6 +419,10 @@ impl Sim {
         }
         let taken = u32::try_from(taken).expect("taken is small and non-negative");
         self.units[j].supply_left = Some(left - taken);
+        // The first wood off a tree fells it: it no longer blocks the way.
+        if taken > 0 && self.felled(&self.units[j]) && left == self.supply_of(&self.units[j]) {
+            self.rebuild_blocked();
+        }
         self.units[i].carrying = Some((kind, new));
 
         // A gatherer is full and delivers; at a site it emptied it waits
@@ -1049,6 +1068,23 @@ mod tests {
             .iter()
             .filter(|u| u.unit_type == stump)
             .collect()
+    }
+
+    #[test]
+    fn a_tree_lies_passable_from_the_first_wood_taken() {
+        let mut sim = stump_sim(stump_data("None", 100), units());
+        let tile = Tile::new(4, 3);
+        let blocked = |sim: &Sim| sim.grid().cost(tile).is_none();
+        assert!(blocked(&sim), "a standing tree blocks");
+        sim.step(&gather(&[0], 1)).unwrap();
+        for _ in 0..400 {
+            sim.step(&[]).unwrap();
+            if sim.unit(UnitId(1)).is_some_and(|t| sim.felled(t)) {
+                assert!(!blocked(&sim), "a felled tree can be crossed");
+                return;
+            }
+        }
+        panic!("the tree was never cut");
     }
 
     #[test]
