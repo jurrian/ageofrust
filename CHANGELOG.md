@@ -7,9 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.45.2] - 2026-12-22
+
 ### Changed
 
 - A tree that is being chopped lies felled while it still holds wood, and units can walk across it to the next tree; when it is empty only its stump is left.
+
+## [0.45.1] - 2026-12-22
+
+### Fixed
+
+- A farm can now be placed where units are standing, as in The Age of Kings; they simply walk on across it.
 
 ## [0.45.0] - 2026-12-22
 
