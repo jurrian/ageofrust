@@ -7,9 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-22
+
 ### Changed
 
 - The Age of Kings' game screen looks like the original's: the resource counters and population in a strip at the top left, the age's name at the top and the menu buttons at the top right, and one panel along the bottom with the command buttons on the dark part, the selection and the production queue on the parchment, and the minimap in its diamond. The panels are The Age of Kings' own pictures for the player's civilisation, in the size nearest to the window, and the map is seen above the bottom panel. Convert the game again to get them.
+- **Compatibility:** the converted data format is 52; the game converts your data again at the next start.
 
 ## [0.44.2] - 2026-12-22
 
