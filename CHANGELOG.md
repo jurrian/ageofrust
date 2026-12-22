@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.47.1] - 2026-12-22
+
+### Added
+
+- Cheat codes `marco` (the whole map is shown as explored) and `polo` (the fog of war is lifted), after saying i am weak in a single-player game.
+
 ## [0.47.0] - 2026-12-22
 
 ### Added

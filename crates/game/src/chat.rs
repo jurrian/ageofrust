@@ -40,6 +40,18 @@ pub struct Sent {
     pub command: Option<CommandPayload>,
     /// Text for the other players.
     pub say: Option<String>,
+    /// What a map cheat asks of the fog, which only the player's own screen has.
+    pub fog: Option<MapCheat>,
+}
+
+/// AoK's map cheats, which change what the player sees, not the game.
+#[derive(PartialEq, Eq, Debug, Clone, Copy)]
+pub enum MapCheat {
+    /// `marco`: the whole map is explored (seen dim, with what stands on it as
+    /// last seen), while the fog still hides what moves there.
+    Marco,
+    /// `polo`: the fog of war is lifted and everything is seen as it happens.
+    Polo,
 }
 
 /// The cheat code a line is, if any.
@@ -88,13 +100,27 @@ impl Chat {
             self.show("Cheat code enabled".into());
             return Sent {
                 command: Some(command),
-                say: None,
+                ..Sent::default()
+            };
+        }
+        if self.cheats
+            && offline
+            && let Some(fog) = match lower.as_str() {
+                "marco" => Some(MapCheat::Marco),
+                "polo" => Some(MapCheat::Polo),
+                _ => None,
+            }
+        {
+            self.show("Cheat code enabled".into());
+            return Sent {
+                fog: Some(fog),
+                ..Sent::default()
             };
         }
         self.show(format!("{}: {text}", name(player)));
         Sent {
-            command: None,
             say: Some(text.to_string()),
+            ..Sent::default()
         }
     }
 
@@ -150,6 +176,11 @@ pub fn keys(
                 let offline = matches!(game.net, Net::Offline);
                 let sent = game.chat.send(&line, game.player, offline);
                 game.pending.extend(sent.command);
+                match sent.fog {
+                    Some(MapCheat::Marco) => game.fog.explore_all(),
+                    Some(MapCheat::Polo) => game.fog.reveal_all(),
+                    None => {}
+                }
                 if let (Some(say), Net::Playing(session)) = (sent.say, &mut game.net) {
                     // A lost link shows up as the game's own network error.
                     let _ = session.say(&say);
@@ -203,6 +234,10 @@ mod tests {
             chat.send("ROCK ON", me, true).command,
             Some(CommandPayload::Cheat(Cheat::Give(ResourceKind::Stone)))
         );
+        // Map cheats go to the fog, not to the simulation.
+        let marco = chat.send("marco", me, true);
+        assert_eq!((marco.fog, marco.command), (Some(MapCheat::Marco), None));
+        assert_eq!(chat.send("polo", me, true).fog, Some(MapCheat::Polo));
         // Not in a multiplayer game.
         assert_eq!(chat.send("rock on", me, false).command, None);
         let mut online = Chat::default();

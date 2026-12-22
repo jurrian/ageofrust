@@ -164,7 +164,14 @@ impl Fog {
             || (is_static(sim, unit) && self.seen.contains(&unit.id))
     }
 
-    /// Shows the whole map, for tests and benchmarks.
+    /// Marks every tile explored (AoK's `marco`): the map shows as seen once,
+    /// but only what a unit of the player sees is live.
+    pub fn explore_all(&mut self) {
+        self.explored.fill(true);
+        self.generation += 1;
+    }
+
+    /// Shows the whole map, for tests and benchmarks and AoK's `polo`.
     pub fn reveal_all(&mut self) {
         self.revealed = true;
         self.all = true;
@@ -268,6 +275,13 @@ mod tests {
         assert!(Fog::from_save(&bad, 13, 7).is_err());
         bad.explored = "zz".repeat(12);
         assert!(Fog::from_save(&bad, 13, 7).is_err());
+    }
+
+    #[test]
+    fn exploring_the_map_shows_every_tile_as_explored_but_not_visible() {
+        let mut fog = Fog::new(40, 40);
+        fog.explore_all();
+        assert_eq!(fog.tile(Tile::new(30, 30)), TileFog::Explored);
     }
 
     #[test]
