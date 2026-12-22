@@ -343,7 +343,11 @@ impl Sim {
             // Only gaia's sites and one's own finished ones, as for a command.
             .filter(|u| u.owner.is_none() || (u.owner == owner && u.is_complete()))
             .filter(|u| !self.worked_by_another(u.id, i))
-            .filter(|u| self.type_of(u).supply.is_some_and(|s| kinds.contains(&s.kind)))
+            .filter(|u| {
+                self.type_of(u)
+                    .supply
+                    .is_some_and(|s| kinds.contains(&s.kind))
+            })
             .filter(|u| {
                 let g = self.type_of(u).gather_group;
                 !grouped || (g.is_some() && (group.is_none() || g == group))

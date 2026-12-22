@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Added
+
+- **First start asks for The Age of Kings:** when the game has no converted data and no copy of The Age of Kings is known, it shows a screen asking for your own copy (the installed folder, the CD's folder, or an ISO file of your disc), converts it and starts again. An ISO file also works with `--aok`, `OAR_AOK_PATH` and `oar-convert`, without mounting it. The README has a new section, "Getting The Age of Kings".
+
 ## [0.40.1] - 2026-12-22
 
 ### Fixed
