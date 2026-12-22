@@ -21,6 +21,7 @@ pub use sounds::{GraphicSound, SoundManifest, SoundSet, UnitSounds};
 pub use sprites::{
     JobGraphics, SpriteDelta, SpriteFrame, SpriteGraphic, SpriteManifest, UnitGraphics,
 };
+pub use sprites::missile_name;
 pub use tech::{Attribute, Effect, Op, SlotEffect, Tech, TechId, Upgrade};
 
 use oar_core::{Checksum, Fixed, Hasher, StateHash};
@@ -614,6 +615,11 @@ pub struct Projectile {
     /// (`vanish_mode` 1, scorpion bolts).
     #[serde(default)]
     pub pierces: bool,
+    /// The source unit whose graphic the shot is drawn with (the arrow, the
+    /// stone); its sprites are in the manifest as
+    /// `missile_name`. Only for drawing.
+    #[serde(default)]
+    pub sprite: Option<u16>,
 }
 
 fn full_accuracy() -> Fixed {
@@ -1729,7 +1735,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 52;
+pub const DATA_FORMAT: u32 = 53;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

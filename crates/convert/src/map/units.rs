@@ -1001,6 +1001,7 @@ fn projectile_unit(id: usize, dat: &Dat, report: &mut Report) -> Option<Projecti
             .missile
             .as_ref()
             .is_some_and(|m| m.penetration_mode == 1),
+        sprite: u16::try_from(id).ok(),
     })
 }
 

@@ -407,6 +407,28 @@ pub fn export(
     report: &mut Report,
 ) -> Result<(SpriteManifest, u64), String> {
     std::fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
+    // The projectiles the units shoot are drawn too: arrows, stones, bolts.
+    let mut with_missiles = units.clone();
+    for &id in units.keys() {
+        let Some(unit) = source(dat, id) else {
+            continue;
+        };
+        let shots = [
+            unit.combat.as_ref().map(|c| i32::from(c.tail.projectile_id0)),
+            unit.creatable.as_ref().map(|c| c.tail.projectile_id1),
+        ];
+        for m in shots.into_iter().flatten() {
+            if let Ok(m) = usize::try_from(m)
+                && let Ok(small) = u16::try_from(m)
+                && source(dat, m).is_some()
+            {
+                with_missiles
+                    .entry(m)
+                    .or_insert_with(|| oar_data::missile_name(small));
+            }
+        }
+    }
+    let units = &with_missiles;
     let todo = graphics_of(dat, units);
     progress(0, todo.len());
     let next = AtomicUsize::new(0);

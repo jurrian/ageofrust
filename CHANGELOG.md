@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-22
+
+### Added
+
+- Arrows, bolts and the stones of mangonels, onagers, trebuchets and other siege weapons are drawn with The Age of Kings' own projectile pictures. Their blasts already hurt your own units and buildings in the area, as in the original. Converted data must be converted again (data format 53).
+
 ## [0.45.1] - 2026-12-22
 
 ### Fixed

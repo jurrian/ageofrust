@@ -80,3 +80,9 @@ pub struct JobGraphics {
     /// Walking with a load.
     pub carry: Option<String>,
 }
+
+/// The name a projectile unit's graphics have in [`SpriteManifest::units`]:
+/// projectiles are not unit types, so they are named by their source id.
+pub fn missile_name(id: u16) -> String {
+    format!("missile-{id}")
+}

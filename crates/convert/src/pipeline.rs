@@ -25,7 +25,7 @@ macro_rules! say {
 /// Versions of the code that exports each slow part: raise one when a change
 /// to its exporter changes what it writes, so that kept or reused copies of
 /// it are made again.
-const SPRITES_VERSION: u32 = 7;
+const SPRITES_VERSION: u32 = 8;
 const SOUNDS_VERSION: u32 = 2;
 const UI_VERSION: u32 = 5;
 

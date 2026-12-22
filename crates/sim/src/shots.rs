@@ -712,7 +712,7 @@ mod tests {
     }
 
     #[test]
-    fn a_blast_hurts_the_units_around_where_a_shot_lands() {
+    fn a_blast_hurts_the_units_around_where_a_shot_lands_friends_too() {
         let mut d = (*data(100, "0", "0", 1000)).clone();
         let archer = d.unit_types[usize::from(ARCHER.0)].attack.as_mut().unwrap();
         archer.blast = oar_core::Fixed::from_int(1);
@@ -725,6 +725,7 @@ mod tests {
                 (P1, VILLAGER, 9, 5),
                 (P1, VILLAGER, 9, 6),
                 (P1, VILLAGER, 9, 9),
+                (P0, VILLAGER, 9, 4),
             ],
         );
         let shoot = attack(&sim, &[0], 1);
@@ -735,5 +736,6 @@ mod tests {
         assert!(hp(&sim, 1).unwrap() < 1000, "the target");
         assert!(hp(&sim, 2).unwrap() < 1000, "its neighbour");
         assert_eq!(hp(&sim, 3), Some(1000), "one far away");
+        assert!(hp(&sim, 4).unwrap() < 1000, "the shooter's own unit too");
     }
 }
