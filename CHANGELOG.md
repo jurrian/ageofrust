@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Walls join up:** palisades, stone and fortified walls now show the piece that fits their neighbours (a straight run, or a post at corners, junctions and loose ends), and gates join walls too; they change as neighbours are built or destroyed.
+
 ## [0.39.0] - 2026-12-22
 
 ### Added
