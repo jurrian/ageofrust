@@ -512,6 +512,7 @@ impl Sim {
                 .map(|_| crate::pathfinding::FieldCache::default())
                 .collect(),
             gate_tiles: Vec::new(),
+            wall_tiles: Vec::new(),
             buckets: crate::buckets::Buckets::default(),
             entering: Vec::new(),
             lifting: Vec::new(),

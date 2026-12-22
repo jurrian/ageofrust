@@ -1487,6 +1487,9 @@ fn animate_sprites(
             _ => unit.carrying.map(|(kind, _)| job_name(kind)),
         };
         let layers = sprites::parts(&sheets.manifest, graphics, role, job, carrying);
+        // A wall's angle is how it joins its neighbours (`U-WALL-LINK-1`).
+        let wall_angle =
+            (sim.type_of(unit).class == oar_sim::build::WALL_CLASS).then(|| sim.wall_variant(unit));
         let player = unit.owner.map_or(0, |p| usize::from(p.0));
         // Each unit's animation starts at its own phase.
         let elapsed =
@@ -1509,9 +1512,11 @@ fn animate_sprites(
             };
             let shown = layers.get(i).and_then(|(name, dx, dy)| {
                 let graphic = sheets.manifest.graphics.get(name)?;
-                let angle = sprited.facing.map_or(graphic.angles / 4, |a| {
-                    let v = Vec2::from_angle(a);
-                    sprites::facing(v.x, v.y, graphic.angles)
+                let angle = wall_angle.unwrap_or_else(|| {
+                    sprited.facing.map_or(graphic.angles / 4, |a| {
+                        let v = Vec2::from_angle(a);
+                        sprites::facing(v.x, v.y, graphic.angles)
+                    })
                 });
                 let index = sprites::frame_index(graphic, angle, elapsed);
                 let frame = graphic.frames.get(index)?;

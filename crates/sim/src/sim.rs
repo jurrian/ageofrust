@@ -183,6 +183,10 @@ pub struct Sim {
     /// own gates; and which tiles hold whose gate.
     pub(crate) gate_fields: Vec<crate::pathfinding::FieldCache>,
     pub(crate) gate_tiles: Vec<u8>,
+    /// What wall pieces stand on each tile, to join their graphics: 0 for
+    /// none, a gate is [`crate::build::GATE_LINK`], else a wall's unit type
+    /// id + 1. Derived, not part of the game state.
+    pub(crate) wall_tiles: Vec<u16>,
     /// Units by area during a tick; not part of the game state.
     pub(crate) buckets: crate::buckets::Buckets,
     /// Units that arrived at a building to go in this tick, and the building;
@@ -258,6 +262,7 @@ impl Sim {
                 .map(|_| crate::pathfinding::FieldCache::default())
                 .collect(),
             gate_tiles: Vec::new(),
+            wall_tiles: Vec::new(),
             buckets: crate::buckets::Buckets::default(),
             entering: Vec::new(),
             lifting: Vec::new(),
@@ -285,8 +290,16 @@ impl Sim {
         let tiles = usize::from(map.width()) * usize::from(map.height());
         let mut blocked = vec![false; tiles];
         let mut gates = vec![0u8; tiles];
+        let mut walls = vec![0u16; tiles];
         for unit in &self.units {
             let t = self.type_of(unit);
+            let link = if t.gate {
+                crate::build::GATE_LINK
+            } else if t.class == crate::build::WALL_CLASS {
+                unit.unit_type.0 + 1
+            } else {
+                0
+            };
             if let Some(size) = t.footprint.filter(|_| !t.passable) {
                 let gate_of = t
                     .gate
@@ -295,6 +308,7 @@ impl Sim {
                 for tile in footprint_tiles(unit.pos.tile(), size) {
                     if let Some(i) = map.index(tile) {
                         blocked[i] = true;
+                        walls[i] = link;
                         if let Some(p) = gate_of {
                             gates[i] = p.0 + 1;
                         }
@@ -304,6 +318,7 @@ impl Sim {
         }
         self.blocked = blocked;
         self.gate_tiles = gates;
+        self.wall_tiles = walls;
         self.fields.clear();
         self.sea_fields.clear();
         for f in &self.gate_fields {

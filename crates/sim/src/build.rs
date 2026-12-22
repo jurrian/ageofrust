@@ -15,6 +15,50 @@ use crate::unit::{Task, UnitId};
 /// The unit class of walls, the buildings AoK has the player drag out.
 pub const WALL_CLASS: i16 = 27;
 
+/// What `Sim::wall_tiles` holds on a gate's tiles: walls of any type join it.
+pub const GATE_LINK: u16 = u16::MAX;
+
+/// The frame of a wall graphic for a wall whose neighbours `joined` says
+/// (`U-WALL-LINK-1`): AoK's wall graphics have five frames, 0 a run along the
+/// north-east axis, 1 along the south-east axis, 3 a run across the screen,
+/// 4 up the screen, and 2 the post. A wall joined along one line (an end
+/// piece included) shows that line; a corner, a junction, a cross and a wall
+/// with no neighbour show the post.
+pub fn wall_variant(joined: impl Fn(i32, i32) -> bool) -> u16 {
+    const LINES: [(u16, (i32, i32)); 4] = [(0, (1, 0)), (1, (0, 1)), (3, (1, 1)), (4, (1, -1))];
+    // A diagonal neighbour that a wall beside this one already reaches
+    // along an axis is the same line bending, not another line.
+    let reach = |ne: i32, se: i32| {
+        joined(ne, se) && (ne == 0 || se == 0 || !(joined(ne, 0) || joined(0, se)))
+    };
+    let mut lines = LINES
+        .iter()
+        .filter(|(_, (ne, se))| reach(*ne, *se) || reach(-ne, -se));
+    match (lines.next(), lines.next()) {
+        (Some((frame, _)), None) => *frame,
+        _ => 2,
+    }
+}
+
+impl Sim {
+    /// The graphic variant (frame group) of a wall by the walls and gates on
+    /// the tiles around it; 0 for other units.
+    pub fn wall_variant(&self, unit: &crate::unit::Unit) -> u16 {
+        let t = self.type_of(unit);
+        if t.class != WALL_CLASS {
+            return 0;
+        }
+        let own = unit.unit_type.0 + 1;
+        let at = unit.pos.tile();
+        wall_variant(|ne, se| {
+            let tile = Tile { ne: at.ne + ne, se: at.se + se };
+            self.map
+                .index(tile)
+                .is_some_and(|i| self.wall_tiles[i] == own || self.wall_tiles[i] == GATE_LINK)
+        })
+    }
+}
+
 /// The tiles from `from` to `to` in a line (Bresenham), both ends included.
 pub fn line_tiles(from: Tile, to: Tile) -> Vec<Tile> {
     let (dx, dy) = ((to.ne - from.ne).abs(), (to.se - from.se).abs());
@@ -331,6 +375,19 @@ impl Sim {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_wall_shows_the_line_it_joins_and_a_post_where_lines_meet() {
+        let with = |tiles: &'static [(i32, i32)]| move |ne, se| tiles.contains(&(ne, se));
+        assert_eq!(wall_variant(with(&[(-1, 0)])), 0, "the end of a line");
+        assert_eq!(wall_variant(with(&[(0, 1), (0, -1)])), 1);
+        assert_eq!(wall_variant(with(&[(1, 1), (-1, -1)])), 3);
+        assert_eq!(wall_variant(with(&[(1, -1)])), 4);
+        assert_eq!(wall_variant(with(&[(1, 0), (0, 1)])), 2, "a corner");
+        assert_eq!(wall_variant(with(&[])), 2, "alone");
+        assert_eq!(wall_variant(with(&[(0, -1), (0, 1), (-1, -1)])), 1, "inside a bend");
+    }
+
+    use super::wall_variant;
     use oar_core::{Phys2, Tile};
     use oar_data::{CivId, TerrainId, UnitTypeId};
 
