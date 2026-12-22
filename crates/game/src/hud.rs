@@ -890,6 +890,7 @@ fn messages(game: &Game) -> String {
     if let Some((reason, _)) = &game.feedback {
         lines.push(reason.clone());
     }
+    lines.extend(game.chat.text());
     match &game.net {
         Net::Offline | Net::Playing(_) => {}
         // The lobby panel says it (`lobby.rs`).

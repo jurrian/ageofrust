@@ -178,6 +178,7 @@ pub fn loaded_game(
         placing_line: None,
         feedback: feedback.map(|m| (m, FEEDBACK_TIME)),
         menu_open: stop_at.is_none(),
+        chat: crate::chat::Chat::default(),
         ai: client.ai.iter().map(|&p| PlayerId(p)).collect(),
         script: false,
     })
@@ -569,6 +570,7 @@ mod tests {
             placing_line: None,
             feedback: None,
             menu_open: false,
+            chat: crate::chat::Chat::default(),
             ai: vec![PlayerId(1)],
             script: false,
         }

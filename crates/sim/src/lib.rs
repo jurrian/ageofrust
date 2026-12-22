@@ -34,7 +34,7 @@ pub mod unit;
 
 pub use combat::damage;
 pub use command::{
-    Command, CommandError, CommandPayload, PlayerId, Rejected, Rejection, TICKS_PER_SECOND, Tick,
+    Cheat, Command, CommandError, CommandPayload, PlayerId, Rejected, Rejection, TICKS_PER_SECOND, Tick,
 };
 pub use map::Map;
 pub use market::TRADED;

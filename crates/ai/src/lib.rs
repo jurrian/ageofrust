@@ -695,7 +695,7 @@ mod tests {
                 | CommandPayload::Tribute { .. } => {}
                 CommandPayload::Trade { units, .. } => assert!(units.iter().all(own)),
                 CommandPayload::SetStance { units, .. } => assert!(units.iter().all(own)),
-                CommandPayload::Resign | CommandPayload::BuildLine { .. } => {
+                CommandPayload::Resign | CommandPayload::Cheat(_) | CommandPayload::BuildLine { .. } => {
                     panic!("the AI never resigns or lays walls")
                 }
             }

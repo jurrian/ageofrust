@@ -6,6 +6,7 @@ mod arrows;
 mod audio;
 mod bench;
 mod bindings;
+mod chat;
 mod content;
 mod cursors;
 mod de_hud;
@@ -233,8 +234,15 @@ fn main() -> AppExit {
 /// The systems that play a game; they run only in [`AppState::Playing`].
 fn add_game_systems(app: &mut App) {
     app.add_systems(
+        PreUpdate,
+        chat::keys
+            .after(bevy::input::InputSystems)
+            .run_if(in_state(AppState::Playing)),
+    );
+    app.add_systems(
         Update,
         (
+            chat::receive,
             // The lobby polls the connection here; nothing else of the
             // game runs until the match starts.
             advance_simulation,
@@ -468,6 +476,7 @@ fn start_game(
         focus_after: None,
         feedback: None,
         menu_open: false,
+        chat: chat::Chat::default(),
         script,
         ai: if launch.mode == Mode::Offline && ai.0 && !script {
             (0..players)
@@ -721,6 +730,8 @@ pub struct Game {
     pub(crate) feedback: Option<(String, Duration)>,
     /// Whether the in-game menu is open.
     pub menu_open: bool,
+    /// The chat line, the chat shown and whether cheats are on.
+    pub(crate) chat: chat::Chat,
     /// Players the computer plays, in single player.
     ai: Vec<PlayerId>,
     /// Whether every player follows the benchmark battle's script.

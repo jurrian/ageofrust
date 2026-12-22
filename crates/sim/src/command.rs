@@ -203,6 +203,20 @@ pub enum CommandPayload {
         /// The emptied supplier.
         farm: UnitId,
     },
+    /// The player typed a cheat code. The game only issues it in a single-player
+    /// game after the cheats were enabled (`U-CHEAT-1`).
+    Cheat(Cheat),
+}
+
+/// What a cheat code does; the codes themselves are the game's (`cheats.rs`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Cheat {
+    /// The player gets 1000 of a resource.
+    Give(oar_data::ResourceKind),
+    /// Every other player is defeated.
+    Win,
+    /// All units and buildings of the other players die.
+    BlackDeath,
 }
 
 impl CommandPayload {

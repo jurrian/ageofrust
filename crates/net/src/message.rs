@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 /// what the simulation does: peers on different releases would start together
 /// and then drift apart. 2: `Reseed`, and gatherers keep to sites they may use.
 /// 3: `Garrison` and `Ungarrison`.
-pub const PROTOCOL_VERSION: u32 = 72;
+pub const PROTOCOL_VERSION: u32 = 73;
 
 /// A message between peers.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -95,6 +95,14 @@ pub enum Message {
     },
     /// One player's input for one tick.
     Tick(TickInput),
+    /// A chat line, which is no part of the simulation: it changes no state
+    /// and no checksum. A client sends it to the host, which forwards it.
+    Chat {
+        /// The sender.
+        player: PlayerId,
+        /// What they typed.
+        text: String,
+    },
 }
 
 /// One player's commands for one tick, sent for every tick, empty or not.

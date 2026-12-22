@@ -255,6 +255,7 @@ impl HostLobby {
             lockstep: Lockstep::starting_at(PlayerId(0), self.setup.players, self.delay, self.tick),
             links,
             host: true,
+            chat: Vec::new(),
             _listener: Some(self.listener),
         })
     }
@@ -472,6 +473,7 @@ impl ClientLobby {
             ),
             links: vec![(PlayerId(0), self.link)],
             host: false,
+            chat: Vec::new(),
             _listener: None,
         }
     }
@@ -485,6 +487,8 @@ pub struct Session {
     links: Vec<(PlayerId, Link)>,
     /// Whether this peer is the host, which forwards inputs between clients.
     host: bool,
+    /// Chat lines that arrived and have not been taken yet.
+    chat: Vec<(PlayerId, String)>,
     /// Keeps the host's connections open.
     _listener: Option<Listener>,
 }
@@ -493,6 +497,24 @@ impl Session {
     /// The local player.
     pub fn player(&self) -> PlayerId {
         self.lockstep.player()
+    }
+
+    /// Sends a chat line to every other peer; it is no command and changes
+    /// no simulation state.
+    pub fn say(&mut self, text: &str) -> Result<(), NetError> {
+        let message = Message::Chat {
+            player: self.lockstep.player(),
+            text: text.to_string(),
+        };
+        for (_, link) in &self.links {
+            link.send(&message)?;
+        }
+        Ok(())
+    }
+
+    /// The chat lines that arrived since the last call.
+    pub fn take_chat(&mut self) -> Vec<(PlayerId, String)> {
+        std::mem::take(&mut self.chat)
     }
 
     /// Gives a local command; it executes after the input delay.
@@ -511,7 +533,26 @@ impl Session {
         }
         for i in 0..self.links.len() {
             while let Some(message) = self.links[i].1.try_recv() {
-                let Message::Tick(input) = message? else {
+                let message = message?;
+                if let Message::Chat { player, text } = message {
+                    if self.host {
+                        let from = self.links[i].0;
+                        let line = Message::Chat {
+                            player: from,
+                            text: text.clone(),
+                        };
+                        for (j, (_, link)) in self.links.iter().enumerate() {
+                            if j != i {
+                                link.send(&line)?;
+                            }
+                        }
+                        self.chat.push((from, text));
+                    } else {
+                        self.chat.push((player, text));
+                    }
+                    continue;
+                }
+                let Message::Tick(input) = message else {
                     return Err(NetError::Malformed(
                         "a lobby message during the game".into(),
                     ));

@@ -537,3 +537,14 @@ Units, graphics and building sounds are found through the data file's sound tabl
 ## U-DELETE-1: deleting a foundation, a building or a unit
 
 AoK's Delete key kills the player's selected objects. The game sets their hit points to 0 and lets the tick's death clean-up remove them (carcass, garrison ejected, defeat check); no refund is paid, also for a foundation. Whether AoK refunds some of a foundation's cost, and whether the Wonder or other units are barred from deletion, is not read from the executable. Source to read: the executable's delete-object command.
+
+## U-CHEAT-1: the cheat codes and their enabler
+
+**Ours:** the chat line (`crates/game/src/chat.rs`) takes cheat codes only after the player has said `i am weak`; that enabler is the user's decision, not AoK's. Codes work in single-player games only (a multiplayer game refuses them with a message; no lobby option), and the gate is in the game, not the simulation: the simulation runs a `CommandPayload::Cheat` or `Resign` from any peer. Implemented: `cheese steak jimmy's` (+1000 food), `lumberjack` (+1000 wood), `robin hood` and `coinage` (+1000 gold), `rock on` (+1000 stone), `i r winner` (every other player defeated), `black death` (every unit and building of the other players dies), `resign` and `hari kari` (the player resigns). Not implemented: the codes whose effect the game lacks (cars and other units AoK's list has, `aegis`'s instant production, `marco` and `polo`'s map reveal, `steroids`, `photon man` and the rest).
+**Known:** the strings are not plain in `EMPIRES2.EXE` or `LANGUAGE.DLL` (only the AI's `ri-coinage` was found), so the list and amounts come from memory of the game.
+**Find it:** the executable's chat-line handler, where the codes are likely checked by a hash or an obfuscated table.
+
+## U-CHAT-1: who hears a chat line
+
+**Ours:** a chat line goes to every other player and shows as `Player N: text` for 8 seconds in the message area; the sender's colour and the allies-only prefix are not done, and the line is not saved or replayed.
+**Find it:** the executable's chat handler and its string table (the team chat prefix).

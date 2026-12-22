@@ -7,6 +7,14 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-22
+
+### Added
+
+- Chat: press Enter to open the chat line, Enter again to send, Esc to cancel. Everyone in a multiplayer game sees what you say, with your player number, for a few seconds.
+- Cheat codes, in a single-player game after saying "i am weak": `rock on`, `lumberjack`, `cheese steak jimmy's`, `robin hood` and `coinage` give 1000 of a resource, `i r winner` wins, `black death` kills every other player's units, and `resign` and `hari kari` give up.
+- **Compatibility:** the network protocol is 73 and the replay format 8.
+
 ## [0.45.1] - 2026-12-22
 
 ### Fixed

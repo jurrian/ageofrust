@@ -567,6 +567,28 @@ impl Sim {
         None
     }
 
+    fn cheat(&mut self, player: PlayerId, cheat: crate::command::Cheat) {
+        use crate::command::Cheat;
+        match cheat {
+            Cheat::Give(kind) => {
+                let stock = &mut self.stockpiles[usize::from(player.0)][kind.index()];
+                *stock = stock.saturating_add(1000);
+            }
+            Cheat::Win => {
+                for (p, defeated) in self.defeated.iter_mut().enumerate() {
+                    *defeated |= p != usize::from(player.0);
+                }
+            }
+            Cheat::BlackDeath => {
+                for u in &mut self.units {
+                    if u.owner.is_some_and(|o| o != player) {
+                        u.hp = 0;
+                    }
+                }
+            }
+        }
+    }
+
     fn apply(&mut self, c: &Command) {
         let player = c.player;
         // An order from the player ends a fight the unit picked itself.
@@ -590,6 +612,7 @@ impl Sim {
                 }
             }
             CommandPayload::Resign => self.defeated[usize::from(player.0)] = true,
+            CommandPayload::Cheat(cheat) => self.cheat(player, *cheat),
             CommandPayload::Move { units, target } => {
                 let units: Vec<usize> = units
                     .iter()
@@ -971,6 +994,25 @@ pub(crate) mod tests {
         assert!(a.is_defeated(PlayerId(1)));
         assert!(!a.is_defeated(PlayerId(0)));
         assert_ne!(with, without);
+    }
+
+    #[test]
+    fn cheats_give_resources_and_win() {
+        use crate::Cheat;
+        let cheat = |tick, cheat| Command {
+            tick,
+            player: PlayerId(0),
+            payload: CommandPayload::Cheat(cheat),
+        };
+        let mut s = sim(1);
+        let stone = oar_data::ResourceKind::Stone.index();
+        let before = s.stockpile(PlayerId(0))[stone];
+        s.step(&[cheat(0, Cheat::Give(oar_data::ResourceKind::Stone))])
+            .unwrap();
+        assert_eq!(s.stockpile(PlayerId(0))[stone], before + 1000);
+        s.step(&[cheat(1, Cheat::Win)]).unwrap();
+        assert!(s.is_defeated(PlayerId(1)));
+        assert!(!s.is_defeated(PlayerId(0)));
     }
 
     #[test]
