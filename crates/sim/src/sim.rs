@@ -619,6 +619,12 @@ impl Sim {
                 unit_type,
                 at,
             } => self.place(player, units, *unit_type, *at),
+            CommandPayload::BuildLine {
+                units,
+                unit_type,
+                from,
+                to,
+            } => self.place_line(player, units, *unit_type, *from, *to),
             CommandPayload::Reseed { farm } => self.reseed(player, *farm),
             CommandPayload::Garrison { units, building } => {
                 self.order_garrison(player, units, *building)

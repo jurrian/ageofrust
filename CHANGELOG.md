@@ -7,9 +7,33 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-22
+
 ### Added
 
 - **Builders go to work:** a villager who finishes a Lumber Camp, Mining Camp, Mill or Dock starts gathering the nearest tree, gold or stone, berries or fish.
+- **Multiplayer:** the protocol number is 62, so this version cannot play against older ones.
+
+## [0.38.0] - 2026-12-22
+
+### Added
+
+- **Walls are dragged out:** choose a palisade, stone or fortified wall, press where it starts, drag and let go where it ends: a line of wall segments is laid (only on free tiles, as many as you can pay for; the message line shows the count and cost), and your builders raise them one after the other. Right click or Esc cancels; Shift keeps placing. The message is also in the lobby's protocol: `PROTOCOL_VERSION` is 59.
+- **Multiplayer:** the protocol number is 61, so this version cannot play against older ones.
+
+## [0.37.2] - 2026-12-22
+
+### Fixed
+
+- **Every technology has its button:** a research building shows the technologies it researches as soon as their earlier technologies are done, as in The Age of Kings, and greys out the ones you cannot start yet, with the reason in the tooltip (the Feudal Age at the Town Center says "Requires 2 of: ..." buildings). Before, the Feudal, Castle and Imperial Age buttons only appeared once their buildings stood. The buttons follow the game's own order, and more than nine can show.
+- **Compatibility:** the converted data format is 47; the game converts your data again at the next start.
+
+## [0.37.1] - 2026-12-22
+
+### Fixed
+
+- **Training needs room:** a unit is only queued when the population has room for it, counting the units you already have and those waiting in training queues. Without room nothing is queued or paid, you get "You need more houses to continue unit production." (or "You have reached your population limit."), and the train button is greyed out.
+- **Multiplayer:** the protocol number is 60, so this version cannot play against older ones.
 
 ## [0.37.0] - 2026-12-22
 

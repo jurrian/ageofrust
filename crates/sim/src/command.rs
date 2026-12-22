@@ -51,6 +51,19 @@ pub enum CommandPayload {
         /// The west-corner tile of its footprint.
         at: Tile,
     },
+    /// The units lay a line of foundations (walls, which are dragged out) from
+    /// the tile `from` to the tile `to`, paying for as many as the stockpile
+    /// allows, and construct them in turn.
+    BuildLine {
+        /// The builders.
+        units: Vec<UnitId>,
+        /// What to build.
+        unit_type: UnitTypeId,
+        /// The tile of the first segment.
+        from: Tile,
+        /// The tile of the last segment.
+        to: Tile,
+    },
     /// The building queues a unit of `unit_type`, paying its cost.
     Train {
         /// The building.
@@ -184,6 +197,7 @@ impl CommandPayload {
         match self {
             CommandPayload::Gather { units, .. }
             | CommandPayload::Build { units, .. }
+            | CommandPayload::BuildLine { units, .. }
             | CommandPayload::Attack { units, .. }
             | CommandPayload::Move { units, .. }
             | CommandPayload::Garrison { units, .. }

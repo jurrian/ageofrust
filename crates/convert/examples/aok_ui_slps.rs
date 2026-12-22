@@ -15,9 +15,15 @@ fn main() {
         if !bytes.starts_with(b"2.0N") {
             continue;
         }
-        let Ok(frames) = slp::frames(bytes, &pal) else { continue };
+        let Ok(frames) = slp::frames(bytes, &pal) else {
+            continue;
+        };
         let first = frames.iter().flatten().next();
-        println!("{id}: {} frames, first {:?}", frames.len(), first.map(|f| (f.width, f.height)));
+        println!(
+            "{id}: {} frames, first {:?}",
+            frames.len(),
+            first.map(|f| (f.width, f.height))
+        );
         if want.contains(id) {
             for (i, f) in frames.iter().enumerate() {
                 let Some(f) = f else { continue };

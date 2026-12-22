@@ -12,6 +12,30 @@ use crate::grid::footprint_tiles;
 use crate::sim::Sim;
 use crate::unit::{Task, UnitId};
 
+/// The unit class of walls, the buildings AoK has the player drag out.
+pub const WALL_CLASS: i16 = 27;
+
+/// The tiles from `from` to `to` in a line (Bresenham), both ends included.
+pub fn line_tiles(from: Tile, to: Tile) -> Vec<Tile> {
+    let (dx, dy) = ((to.ne - from.ne).abs(), (to.se - from.se).abs());
+    let (sx, sy) = ((to.ne - from.ne).signum(), (to.se - from.se).signum());
+    let (mut x, mut y, mut err) = (from.ne, from.se, dx - dy);
+    let mut tiles = vec![Tile::new(x, y)];
+    while (x, y) != (to.ne, to.se) && tiles.len() < 256 {
+        let e2 = 2 * err;
+        if e2 > -dy {
+            err -= dy;
+            x += sx;
+        }
+        if e2 < dx {
+            err += dx;
+            y += sy;
+        }
+        tiles.push(Tile::new(x, y));
+    }
+    tiles
+}
+
 impl Sim {
     /// Whether a building of `unit_type` fits with its west corner at `at`:
     /// every footprint tile is on the map, passable and free of units, but
@@ -61,6 +85,73 @@ impl Sim {
         unit_type: UnitTypeId,
         at: Tile,
     ) {
+        let builders = self.builders_of(player, units, unit_type);
+        if builders.is_empty() {
+            return;
+        }
+        if let Some(site) = self.place_site(player, unit_type, at) {
+            for i in builders {
+                self.start_build(i, site);
+            }
+        }
+    }
+
+    /// Applies a line build command (walls, which AoK drags out): a foundation
+    /// on every tile of the line where one fits, as far as the stockpile pays.
+    /// The builders start at the first segment and, as AoK's unit AI does when
+    /// a building is done, go on to the nearest unfinished one of the same kind.
+    pub(crate) fn place_line(
+        &mut self,
+        player: PlayerId,
+        units: &[UnitId],
+        unit_type: UnitTypeId,
+        from: Tile,
+        to: Tile,
+    ) {
+        let builders = self.builders_of(player, units, unit_type);
+        if builders.is_empty() {
+            return;
+        }
+        let mut first = None;
+        for at in line_tiles(from, to) {
+            let form = self.current_form(player, unit_type);
+            if !self.can_place(form, at) {
+                continue;
+            }
+            let before = self.rejections.len();
+            match self.place_site(player, unit_type, at) {
+                Some(site) => {
+                    first.get_or_insert(site);
+                }
+                None => {
+                    // Out of money: AoK builds what it could pay for.
+                    if self.rejections[before..]
+                        .iter()
+                        .any(|r| r.reason == Rejection::CannotAfford)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+        match first {
+            Some(site) => {
+                for i in builders {
+                    self.start_build(i, site);
+                }
+            }
+            None if self.rejections.is_empty() => self.reject(player, Rejection::CannotBuildThere),
+            None => {}
+        }
+    }
+
+    /// The indices of the units that can build `unit_type`; rejects the others.
+    fn builders_of(
+        &mut self,
+        player: PlayerId,
+        units: &[UnitId],
+        unit_type: UnitTypeId,
+    ) -> Vec<usize> {
         let mut builders = Vec::new();
         for &id in units {
             let Some(i) = self.owned(player, id) else {
@@ -75,42 +166,32 @@ impl Sim {
                 });
             }
         }
-        if builders.is_empty() {
-            return;
-        }
+        builders
+    }
+
+    /// Checks, pays for and places one foundation; its id, or a rejection.
+    fn place_site(&mut self, player: PlayerId, unit_type: UnitTypeId, at: Tile) -> Option<UnitId> {
         // An upgraded building (the watch tower after Guard Tower) is built
         // as what it has become.
         let unit_type = self.current_form(player, unit_type);
         if !self.can_place(unit_type, at) {
-            self.rejections.push(Rejected {
-                player,
-                reason: Rejection::CannotBuildThere,
-            });
-            return;
+            self.reject(player, Rejection::CannotBuildThere);
+            return None;
         }
         if !self.is_available(player, unit_type) {
-            self.rejections.push(Rejected {
-                player,
-                reason: Rejection::NotAvailable,
-            });
-            return;
+            self.reject(player, Rejection::NotAvailable);
+            return None;
         }
         if !self.meets_requirements(player, unit_type) {
-            self.rejections.push(Rejected {
-                player,
-                reason: Rejection::NotResearched,
-            });
-            return;
+            self.reject(player, Rejection::NotResearched);
+            return None;
         }
         if !self.pay(
             player,
             self.unit_type(Some(player), unit_type).cost.as_array(),
         ) {
-            self.rejections.push(Rejected {
-                player,
-                reason: Rejection::CannotAfford,
-            });
-            return;
+            self.reject(player, Rejection::CannotAfford);
+            return None;
         }
 
         // What the building is placed over, such as a dead farm, goes.
@@ -127,9 +208,7 @@ impl Sim {
         self.units[site].construction = Some(Fixed::ZERO);
         let site = self.units[site].id;
         self.rebuild_blocked();
-        for i in builders {
-            self.start_build(i, site);
-        }
+        Some(site)
     }
 
     /// Sends unit `i` to construct `site`; idles it if the site cannot be reached.
@@ -195,6 +274,27 @@ impl Sim {
         let site = self.units[j].id;
         if self.units[j].supply_left.is_some_and(|n| n > 0) {
             self.start_gather(b, site);
+            return;
+        }
+        // Walls are laid in lines: on to the nearest segment still unbuilt.
+        if self.type_of(&self.units[j]).class == WALL_CLASS {
+            let (owner, kind, from) = (
+                self.units[j].owner,
+                self.units[j].unit_type,
+                self.units[b].pos.tile(),
+            );
+            let next = self
+                .units
+                .iter()
+                .filter(|u| u.owner == owner && u.unit_type == kind && u.construction.is_some())
+                .min_by_key(|u| {
+                    let t = u.pos.tile();
+                    ((t.ne - from.ne).pow(2) + (t.se - from.se).pow(2), u.id)
+                })
+                .map(|u| u.id);
+            if let Some(next) = next {
+                self.start_build(b, next);
+            }
             return;
         }
         let kinds = self.type_of(&self.units[j]).dropsite.clone();
@@ -518,5 +618,51 @@ mod tests {
         let (mut a, mut b) = (sim(), sim());
         let built = a.step(&build(&a, &[0], HOUSE, 4, 3)).unwrap();
         assert_ne!(built, b.step(&[]).unwrap());
+    }
+
+    #[test]
+    fn a_dragged_wall_is_laid_as_far_as_the_stockpile_pays_and_built_in_turn() {
+        let ron = include_str!("../../../assets/sandbox.ron")
+            .replacen(
+                "\"archery_range\", \"blacksmith\"],",
+                "\"archery_range\", \"blacksmith\", \"wall\"],",
+                1,
+            )
+            .replacen(
+                "requires: [\"feudal_age\"],\n        ),\n    ],",
+                "requires: [\"feudal_age\"],\n        ),\n        (name: \"wall\", hp: 300, radius: 0.5, footprint: 1, class: 27, cost: (wood: 2), create_time: 3,\n            armor: [(class: \"melee\", amount: 0)], line_of_sight: 1),\n    ],",
+                1,
+            );
+        let data = std::sync::Arc::new(oar_data::GameData::from_ron(&ron).unwrap());
+        let wall = data.unit_type_id("wall").unwrap();
+        // Wood for two of the four segments; the tile at (5, 3) is occupied.
+        let mut sim = sim_with_data(
+            data,
+            [0, 5, 0, 0],
+            vec![unit(Some(P0), VILLAGER, 3, 3), unit(None, TREE, 5, 3)],
+        );
+        let line = Command {
+            tick: sim.tick(),
+            player: P0,
+            payload: CommandPayload::BuildLine {
+                units: vec![UnitId(0)],
+                unit_type: wall,
+                from: Tile::new(4, 3),
+                to: Tile::new(7, 3),
+            },
+        };
+        sim.step(&[line]).unwrap();
+        // (4,3) and (6,3) are laid; (5,3) is skipped, (7,3) is unaffordable.
+        let sites = |sim: &Sim| sim.units().iter().filter(|u| u.unit_type == wall).count();
+        assert_eq!(sites(&sim), 2);
+        for _ in 0..600 {
+            sim.step(&[]).unwrap();
+        }
+        assert!(
+            sim.units()
+                .iter()
+                .filter(|u| u.unit_type == wall)
+                .all(|u| u.is_complete())
+        );
     }
 }

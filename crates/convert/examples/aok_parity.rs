@@ -191,6 +191,49 @@ fn main() {
                 .collect::<Vec<_>>()
         );
     }
+    // Every such technology gets a button: its research building is a unit
+    // type, and each technology before it is either researched somewhere,
+    // an automatic step, or a flag that a building gives when it is built
+    // (so the button, and the thing it waits for, can come to be).
+    let mut stuck = 0;
+    for i in &researchable {
+        let Some(name) = tech_names.get(i) else {
+            continue;
+        };
+        let Some(t) = data.techs.iter().find(|t| &t.name == name) else {
+            println!("  NO BUTTON: {name} is not in the converted data");
+            stuck += 1;
+            continue;
+        };
+        let at_ok = !t.researched_at.is_empty()
+            && t.researched_at
+                .iter()
+                .all(|b| data.unit_types.iter().any(|u| &u.name == b));
+        let reachable = |r: &String| {
+            data.techs.iter().find(|x| &x.name == r).is_some_and(|x| {
+                x.automatic
+                    || !x.researched_at.is_empty()
+                    || data
+                        .unit_types
+                        .iter()
+                        .any(|u| u.completes.as_ref() == Some(r))
+                    || x.requires.is_empty()
+            })
+        };
+        if !at_ok || !t.requires.iter().all(reachable) {
+            println!(
+                "  NO BUTTON: {name}: building {at_ok}, requires {:?}",
+                t.requires
+            );
+            stuck += 1;
+        }
+    }
+    println!(
+        "\n== research buttons: {} of {} researchable technologies cannot get one",
+        stuck,
+        researchable.len()
+    );
+    assert_eq!(stuck, 0, "a researchable technology without a button");
     println!("\n== per civ: what is disabled (units and techs)");
     for civ in &data.civs {
         let units = civ

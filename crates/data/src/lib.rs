@@ -1718,7 +1718,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 46;
+pub const DATA_FORMAT: u32 = 47;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {
