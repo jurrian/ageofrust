@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.41.1] - 2026-12-22
+
+### Fixed
+
+- **Buildings see only once they are built:** a foundation no longer reveals the map around it; its line of sight switches on when construction finishes.
+
 ## [0.41.0] - 2026-12-22
 
 ### Added
