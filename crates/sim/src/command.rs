@@ -100,6 +100,12 @@ pub enum CommandPayload {
         /// The building.
         building: UnitId,
     },
+    /// The player deletes their own units and buildings; each dies at once, as
+    /// from damage, but no one is credited with it (`U-DELETE-1`).
+    Delete {
+        /// The units and buildings to delete.
+        units: Vec<UnitId>,
+    },
     /// Everything inside `building` comes out next to it.
     Ungarrison {
         /// The building.

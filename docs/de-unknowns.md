@@ -514,3 +514,7 @@ Walls (unit class 27) are placed by dragging. The game lays a foundation on ever
 ## U-WALL-LINK-1: which wall graphic a segment shows
 
 AoK's wall graphics (`WALL1NNG` palisade, `WALL2NNW` stone, `WALL3NNW` fortified) have five angles that are not directions: the frames are 0 a run along the north-east tile axis, 1 along the south-east axis, 2 a tall post, 3 a run across the screen, 4 a run up the screen (read by looking at the exported frames). The executable's code that picks the frame from the neighbours is not read. The game (`wall_variant` in `crates/sim/src/build.rs`) looks at the eight tiles around a wall: a wall of the same type or a gate on one of the four lines (both ways of each line) shows that line's frame, an end piece too; two or more lines (a corner, a junction, a cross) or none at all show the post. Foundations count as neighbours, and so do other players' walls. Towers do not join walls. Source to read: the executable's wall-placement code.
+
+## U-DELETE-1: deleting a foundation, a building or a unit
+
+AoK's Delete key kills the player's selected objects. The game sets their hit points to 0 and lets the tick's death clean-up remove them (carcass, garrison ejected, defeat check); no refund is paid, also for a foundation. Whether AoK refunds some of a foundation's cost, and whether the Wonder or other units are barred from deletion, is not read from the executable. Source to read: the executable's delete-object command.

@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Added
+
+- The Delete key (and Backspace) deletes the selected units and buildings: they die at once, and a deleted building lets its garrison out. Online games need the same release (protocol 65).
+
 ## [0.40.2] - 2026-12-22
 
 ### Fixed
