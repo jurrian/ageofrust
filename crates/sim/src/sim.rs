@@ -625,6 +625,9 @@ impl Sim {
             CommandPayload::Research { building, tech } => {
                 self.order_research(player, *building, *tech)
             }
+            CommandPayload::CancelProduction { building, index } => {
+                self.cancel_production(player, *building, usize::from(*index))
+            }
             CommandPayload::Train {
                 building,
                 unit_type,

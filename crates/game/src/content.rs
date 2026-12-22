@@ -351,6 +351,56 @@ pub fn prepare(
     }
 }
 
+/// Whether the first start has to ask for The Age of Kings: its converted
+/// data is missing or out of date, and no copy of the game is known (no
+/// `OAR_AOK_PATH`, nothing remembered).
+pub fn needs_aok(ruleset: Ruleset) -> bool {
+    use oar_convert::pipeline::{Freshness, freshness};
+    let Some(dir) = default_dir(ruleset) else {
+        return false;
+    };
+    ruleset == Ruleset::Aok
+        && freshness(&dir) != Freshness::Current
+        && dir.parent().is_none_or(|root| {
+            oar_convert::paths::find_aok(root, std::env::var_os("OAR_AOK_PATH").map(PathBuf::from))
+                .is_none()
+        })
+}
+
+/// Checks that `chosen` (a folder or an `.iso` file) holds The Age of Kings,
+/// remembers it for the next starts, and converts it into the default data
+/// folder; progress lines go to `say`.
+pub fn convert_chosen_aok(chosen: &Path, say: &mut dyn FnMut(String)) -> Result<(), String> {
+    if !oar_convert::aok::source::has_game(chosen) {
+        return Err(format!(
+            "{} does not hold The Age of Kings: it has no {}. Choose the folder the game is installed in, the CD's folder, or an ISO file of the disc.",
+            chosen.display(),
+            oar_convert::aok::DAT_PATH
+        ));
+    }
+    let dir = default_dir(Ruleset::Aok).ok_or("no data folder found for the converted game")?;
+    if let Some(root) = dir.parent() {
+        oar_convert::paths::remember_aok(root, chosen)
+            .map_err(|e| format!("cannot remember the choice in {}: {e}", root.display()))?;
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    let de = home.and_then(|h| oar_convert::game::find(&h)).ok_or(
+        "The Age of Kings was found, but the converter still needs the art of an installed Age of Empires II: Definitive Edition, which was not found",
+    )?;
+    let install = oar_convert::pipeline::Install {
+        ruleset: Ruleset::Aok,
+        de: &de,
+        aok: Some(chosen),
+    };
+    oar_convert::pipeline::convert_install(&install, &dir, true, true, say)?;
+    if let Some(root) = dir.parent() {
+        oar_convert::paths::tidy(root, oar_data::DATA_FORMAT, Ruleset::Aok);
+    }
+    Ok(())
+}
+
 /// Makes the default data folder current before the game starts, converting
 /// the installed game again if it is out of date; progress goes to the
 /// console, since the window is not open yet. `None` when the folder is

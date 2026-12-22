@@ -30,11 +30,11 @@ pub fn remember_aok(root: &Path, aok: &Path) -> std::io::Result<()> {
     std::fs::write(root.join(AOK_PATH_FILE), aok.to_string_lossy().as_bytes())
 }
 
-/// Where The Age of Kings is installed: the folder in `from_env` (the
+/// Where The Age of Kings is (a folder or an `.iso` file): the path in `from_env` (the
 /// `OAR_AOK_PATH` variable) if it holds the game, else the one remembered in
 /// the data folder `root`.
 pub fn find_aok(root: &Path, from_env: Option<PathBuf>) -> Option<PathBuf> {
-    let has_game = |p: &PathBuf| p.join(crate::aok::DAT_PATH).is_file();
+    let has_game = |p: &PathBuf| crate::aok::source::has_game(p);
     from_env.filter(has_game).or_else(|| {
         std::fs::read_to_string(root.join(AOK_PATH_FILE))
             .ok()
