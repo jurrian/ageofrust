@@ -33,6 +33,10 @@ pub struct Tech {
     /// of the ages ("any two of these buildings are built").
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub automatic: bool,
+    /// Its button's place in the research building's panel (the data's
+    /// button number): the buttons are in this order.
+    #[serde(default)]
+    pub research_button: u8,
     /// What it changes once researched.
     #[serde(default)]
     pub effects: Vec<Effect>,

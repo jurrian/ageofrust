@@ -47,6 +47,33 @@ impl Sim {
         (used, (space + extra).min(MAX_POPULATION))
     }
 
+    /// Population already promised to the units waiting in `player`'s training queues.
+    fn queued_population(&self, player: PlayerId) -> u32 {
+        self.units
+            .iter()
+            .filter(|b| b.owner == Some(player))
+            .flat_map(|b| b.queue.iter())
+            .filter_map(|p| match p {
+                Production::Unit(t) => Some(u32::from(self.unit_type(Some(player), *t).pop_cost)),
+                Production::Tech(_) => None,
+            })
+            .sum()
+    }
+
+    /// Why `player` has no room for one more `unit_type` (alive and queued units
+    /// count against the space of all buildings), or `None` when it fits.
+    pub fn population_refusal(&self, player: PlayerId, unit_type: UnitTypeId) -> Option<Rejection> {
+        let (used, space) = self.population(player);
+        let cost = u32::from(self.unit_type(Some(player), unit_type).pop_cost);
+        (used + self.queued_population(player) + cost > space).then_some(
+            if space >= MAX_POPULATION {
+                Rejection::PopulationLimit
+            } else {
+                Rejection::NeedHouses
+            },
+        )
+    }
+
     /// Applies a train command: pays and queues the unit type.
     pub(crate) fn enqueue(&mut self, player: PlayerId, building: UnitId, unit_type: UnitTypeId) {
         let Some(i) = self.owned(player, building) else {
@@ -77,6 +104,10 @@ impl Sim {
             });
             return;
         }
+        if let Some(reason) = self.population_refusal(player, unit_type) {
+            self.rejections.push(Rejected { player, reason });
+            return;
+        }
         if !self.pay(
             player,
             self.unit_type(Some(player), unit_type).cost.as_array(),
@@ -103,6 +134,16 @@ impl Sim {
         let t = self.unit_type(self.units[i].owner, unit_type);
         let needed = t.create_time_at(building).expect("validated create_time");
         let pop_cost = t.pop_cost;
+        let owner = self.units[i]
+            .owner
+            .expect("buildings that train have an owner");
+        let (used, space) = self.population(owner);
+        let full = used + u32::from(pop_cost) > space;
+        if full && self.units[i].progress == Fixed::ZERO {
+            // Houses were lost after queuing: the unit waits before it starts.
+            self.tell_population_full(owner, space);
+            return;
+        }
         if self.units[i].progress < needed {
             let ticks = Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
             let rate = self.type_of(&self.units[i]).work_rate;
@@ -112,24 +153,8 @@ impl Sim {
             return;
         }
 
-        let owner = self.units[i]
-            .owner
-            .expect("buildings that train have an owner");
-        let (used, space) = self.population(owner);
-        if used + u32::from(pop_cost) > space {
-            // The queue waits, and the player is told once a second, as
-            // The Age of Kings does (`U-POP-1`).
-            if self.tick().is_multiple_of(u64::from(TICKS_PER_SECOND)) {
-                let reason = if space >= MAX_POPULATION {
-                    Rejection::PopulationLimit
-                } else {
-                    Rejection::NeedHouses
-                };
-                self.rejections.push(Rejected {
-                    player: owner,
-                    reason,
-                });
-            }
+        if full {
+            self.tell_population_full(owner, space);
             return;
         }
         let Some(tile) = self.free_tile_around(i, self.unit_type(Some(owner), unit_type).naval)
@@ -189,6 +214,22 @@ impl Sim {
             .find_map(|t| crate::pathfinding::find_path(&grid, from, t.center()))
     }
 
+    /// Tells the player once a second that there is no room, as The Age of Kings
+    /// does (`U-POP-1`).
+    fn tell_population_full(&mut self, owner: PlayerId, space: u32) {
+        if self.tick().is_multiple_of(u64::from(TICKS_PER_SECOND)) {
+            let reason = if space >= MAX_POPULATION {
+                Rejection::PopulationLimit
+            } else {
+                Rejection::NeedHouses
+            };
+            self.rejections.push(Rejected {
+                player: owner,
+                reason,
+            });
+        }
+    }
+
     /// The first free, passable tile in the rings around unit `i`'s footprint.
     /// Stand-in, see U-PROD-4 in `docs/de-unknowns.md`.
     pub(crate) fn free_tile_around(&self, i: usize, naval: bool) -> Option<Tile> {
@@ -222,7 +263,6 @@ mod tests {
     const MILITIA: UnitTypeId = UnitTypeId(1);
     const TREE: UnitTypeId = UnitTypeId(3);
     const TOWN_CENTER: UnitTypeId = UnitTypeId(7);
-    const HOUSE: UnitTypeId = UnitTypeId(8);
     const P0: PlayerId = PlayerId(0);
     const TC: UnitId = UnitId(0);
     const WATER: TerrainId = TerrainId(4);
@@ -380,41 +420,25 @@ mod tests {
     }
 
     #[test]
-    fn full_population_holds_training_until_a_house_is_built() {
-        let villagers = (0..5)
+    fn a_unit_is_refused_when_the_population_has_no_room() {
+        // Room for 5, 3 villagers alive: two more fit, the third queued does not.
+        let villagers = (0..3)
             .map(|i| unit(Some(P0), VILLAGER, 10, 2 + i))
             .collect();
         let mut sim = sim_with(grass(), villagers);
-        assert_eq!(sim.population(P0), (5, 5));
+        let food = sim.stockpile(P0)[0];
+        sim.step(&[train(&sim, TC, VILLAGER), train(&sim, TC, VILLAGER)])
+            .unwrap();
+        assert_eq!(sim.unit(TC).unwrap().queue().len(), 2);
+        let paid = sim.stockpile(P0)[0];
         sim.step(&[train(&sim, TC, VILLAGER)]).unwrap();
-        for _ in 0..700 {
-            sim.step(&[]).unwrap();
-        }
-        assert_eq!(sim.units().len(), 6, "held by the population limit");
-        assert_eq!(sim.unit(TC).unwrap().queue(), [Production::Unit(VILLAGER)]);
-
-        let build = Command {
-            tick: sim.tick(),
+        assert_eq!(sim.unit(TC).unwrap().queue().len(), 2, "no queue entry");
+        assert_eq!(sim.stockpile(P0)[0], paid, "nothing taken");
+        assert!(paid < food);
+        assert!(sim.rejections().contains(&Rejected {
             player: P0,
-            payload: CommandPayload::Build {
-                units: vec![UnitId(1)],
-                unit_type: HOUSE,
-                at: Tile::new(11, 2),
-            },
-        };
-        sim.step(&[build]).unwrap();
-        let house = UnitId(6);
-        while !sim.unit(house).unwrap().is_complete() {
-            assert_eq!(
-                sim.units().len(),
-                7,
-                "still held while the house is a foundation"
-            );
-            sim.step(&[]).unwrap();
-        }
-        // Construction runs before training, so the villager appears in the same tick.
-        assert_eq!(sim.unit(UnitId(7)).map(|u| u.unit_type), Some(VILLAGER));
-        assert_eq!(sim.population(P0), (6, 10));
+            reason: Rejection::NeedHouses,
+        }));
     }
 
     #[test]
@@ -463,7 +487,12 @@ mod tests {
 
     #[test]
     fn queues_hold_fifteen() {
-        let mut sim = sim_with(grass(), vec![]);
+        // Three town centres: room for 15.
+        let others = vec![
+            unit(Some(P0), TOWN_CENTER, 10, 4),
+            unit(Some(P0), TOWN_CENTER, 4, 10),
+        ];
+        let mut sim = sim_with(grass(), others);
         sim.stockpiles[0] = [5000; 4];
         let orders: Vec<Command> = (0..16).map(|_| train(&sim, TC, VILLAGER)).collect();
         sim.step(&orders).unwrap();

@@ -202,6 +202,12 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** the gold formula by distance (leads on wikis).
 - **Find it:** the executable, task type 111; measure in DE.
 
+### U-ECO-14 Builders of a drop site start working
+- **Known:** AoK's unit AI (`00417a40`, a finished action) looks for the nearest object of the type it just worked (`00414f00`); the builders of a farm farm it.
+- **Ours:** the builders of a drop site that is not the Town Center go to the nearest site of a resource it takes (Lumber Camp trees, Mining Camp gold or stone, Mill and Dock berries or fish), within the villager's search radius (`retarget_kinds`, `gather.rs`); with none, they idle. Units have no order queue yet, so nothing queued is overridden.
+- **Unknown:** AoK's exact rule for a camp's builders (data's auto-target fields) and its radius.
+- **Find it:** the unit AI after a finished Build action in the executable.
+
 ### U-ECO-13 Resource slots whose meaning is unknown
 - Raiding Productivity 50 (slot 213), Building Housing Rate 20 (slot 62), Tax Gather Rate 32000 (slot 63), Salvage Decay Rate 5 (slot 65). Research Cost and Time Modifiers (slots 85, 86) are written by the game's code.
 - **Find it:** the executable: the code that reads each slot.
@@ -219,13 +225,14 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** DE's lobby settings.
 
 ### U-PROD-3 Training when the population is full
-- **Ours:** the unit trains to the end and then waits until there is room.
-- **Unknown:** whether DE stops before the training starts, or at the end.
-- **Find it:** measure in DE.
+- **Ours:** a unit whose population does not fit is refused when ordered (alive plus queued units against the houses' space; nothing paid, see `U-POP-1`).
+- **Unknown:** whether AoK refuses at the order or lets it queue and wait.
+- **Find it:** where `EMPIRES2.EXE` uses strings 3075 and 3046 (the train command handler).
 
 ### U-POP-1 How often the full-population message repeats
 - **Known:** `LANGUAGE.DLL` has "You need more houses to continue unit production." (3075), "You have reached your population limit." (3046) and "You need to build more houses." (3005); the population indicator flashes when houses are needed (string 43205).
 - **Ours:** a building whose unit is done but has no room tells its player once a second with 3075, or with 3046 at the limit of 200; the population number in the top bar turns red while that message shows (`Rejection::NeedHouses`, `PopulationLimit`).
+- **Ours, ordering:** training is refused at the order with the same message (no queue entry, nothing paid; queued units count as used). If houses are lost later, a queued unit that has not started waits without progress and the message repeats; one already in progress finishes and waits at the end.
 - **Find it:** where `EMPIRES2.EXE` uses these strings, for when and how often; whether a sound plays.
 
 ### U-PROD-4 Where a trained unit appears
@@ -499,3 +506,7 @@ Probed the protection to judge whether to crack it. Findings:
 ## U-FELLED-TREE-HOLD: how long a felled trunk lies
 
 AoK's tree has a dying graphic (the trunk, `TREEA_SN`, two still variants) and a dead unit (the stump). The data holds no time for the trunk's life. The game shows the trunk for 5 seconds (`STILL_CORPSE_HOLD`), then fades it over 2 seconds, with the stump already placed. Source to read: the executable's dying-unit decay code.
+
+## U-BUILD-LINE-1: how a dragged wall is laid out
+
+Walls (unit class 27) are placed by dragging. The game lays a foundation on every tile of a Bresenham line between the tile where the drag starts and the tile where it ends (`line_tiles` in `crates/sim/src/build.rs`), skips tiles where nothing fits without a message, and stops at the first segment the stockpile cannot pay for, so as many segments as are affordable get built. Whether AoK's drag is a straight or diagonal line, whether it snaps to the axes, how it treats a tile that does not fit, and what it does when the money runs out part-way are not read from the executable. The palisade gate is assumed to be class 39 like the other gates (not checked in the data file). Source to read: the executable's wall-placement code. Also open: wall sprites are not chosen by their neighbours yet.

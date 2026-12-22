@@ -71,14 +71,21 @@ pub fn label(b: &ActionButton) -> String {
 /// The tooltip of a button: its label, and for a technology that the game
 /// does not carry out in full yet, that it is not implemented yet. Such a
 /// technology can still be researched, for what of it the game does.
-fn tooltip(sim: &oar_sim::Sim, b: &ActionButton) -> String {
-    let text = label(b);
-    match b.kind {
-        ActionKind::Research(_, tech) if sim.data().tech(tech).unimplemented => {
-            format!("{text} ({})", crate::de_hud::NOT_IMPLEMENTED.to_lowercase())
+fn tooltip(sim: &oar_sim::Sim, player: oar_sim::PlayerId, b: &ActionButton) -> String {
+    let mut text = label(b);
+    if let ActionKind::Research(_, tech) = b.kind {
+        if !b.unlocked {
+            let why = sim.missing_requirements(player, tech);
+            text = text.replace(" (not available yet)", "");
+            if let Some(why) = why {
+                text = format!("{text} ({why})");
+            }
         }
-        _ => text,
+        if sim.data().tech(tech).unimplemented {
+            text = format!("{text} ({})", crate::de_hud::NOT_IMPLEMENTED.to_lowercase());
+        }
     }
+    text
 }
 
 /// The grid the buttons were built in and what they offered, with whether
@@ -157,7 +164,7 @@ fn sync_buttons(
             };
             grid.spawn((
                 ActionNode { kind: b.kind },
-                crate::de_hud::Tooltip(tooltip(&game.sim, b)),
+                crate::de_hud::Tooltip(tooltip(&game.sim, game.player, b)),
                 Button,
                 Hovered::default(),
                 IconFrame,
