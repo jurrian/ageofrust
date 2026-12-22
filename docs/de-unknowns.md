@@ -154,7 +154,7 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** the executable; measure in DE.
 
 ### U-ECO-4 Finding the next site and the drop-off
-- **Ours:** when a site runs out, the gatherer looks for the nearest site of the same kind within 10 tiles (`RETARGET_RANGE`). It delivers to the nearest own drop-off that is reachable, by straight-line distance.
+- **Ours:** when a site is gone (used up, rotted, decayed), the gatherer looks, around where the site was, for the nearest site of the same resource, gather group and sort (farm, hunted or herded carcass, other) within its `search_radius` (the villager's is 4 tiles in AoK's data; 10 tiles, `RETARGET_RANGE`, where a unit has none), ties to the lower ID; a hunter or shepherd of a carcass takes the nearest live animal that leaves that carcass type, and kills it. Whether AoK's search (`00414f00`) measures from the unit or from the lost target is not settled; ours measures from the lost site. A gatherer not yet full goes on to the new site without delivering; a full one delivers first. It delivers to the nearest own drop-off that is reachable, by straight-line distance.
 - **Known:** every gather task in the `.dat` has search mode 1 and search time 3.0, and a work range of 0 (0.1 for hunting); the converter drops them. What they mean is not known (lead: seconds between searches for a new site).
 - **Find it:** the executable, where the task's search fields are read; measure in DE.
 
@@ -519,3 +519,7 @@ Walls (unit class 27) are placed by dragging. The game lays a foundation on ever
 ## U-WALL-LINK-1: which wall graphic a segment shows
 
 AoK's wall graphics (`WALL1NNG` palisade, `WALL2NNW` stone, `WALL3NNW` fortified) have five angles that are not directions: the frames are 0 a run along the north-east tile axis, 1 along the south-east axis, 2 a tall post, 3 a run across the screen, 4 a run up the screen (read by looking at the exported frames). The executable's code that picks the frame from the neighbours is not read. The game (`wall_variant` in `crates/sim/src/build.rs`) looks at the eight tiles around a wall: a wall of the same type or a gate on one of the four lines (both ways of each line) shows that line's frame, an end piece too; two or more lines (a corner, a junction, a cross) or none at all show the post. Foundations count as neighbours, and so do other players' walls. Towers do not join walls. Source to read: the executable's wall-placement code.
+
+## U-DELETE-1: deleting a foundation, a building or a unit
+
+AoK's Delete key kills the player's selected objects. The game sets their hit points to 0 and lets the tick's death clean-up remove them (carcass, garrison ejected, defeat check); no refund is paid, also for a foundation. Whether AoK refunds some of a foundation's cost, and whether the Wonder or other units are barred from deletion, is not read from the executable. Source to read: the executable's delete-object command.

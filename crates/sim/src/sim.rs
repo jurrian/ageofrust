@@ -647,6 +647,15 @@ impl Sim {
             CommandPayload::Garrison { units, building } => {
                 self.order_garrison(player, units, *building)
             }
+            CommandPayload::Delete { units } => {
+                for &id in units {
+                    // Dying units and other players' units are ignored; the
+                    // tick's death clean-up does the rest.
+                    if let Some(i) = self.owned(player, id) {
+                        self.units[i].hp = 0;
+                    }
+                }
+            }
             CommandPayload::Ungarrison { building } => self.order_ungarrison(player, *building),
             CommandPayload::Gather { units, target } => {
                 let Some(site) = self.unit(*target) else {

@@ -17,6 +17,26 @@ use crate::unit::{Task, UnitId};
 /// Stand-in, see U-ECO-4 in `docs/de-unknowns.md`.
 const RETARGET_RANGE: i32 = 10;
 
+/// A site that is gone, as far as its gatherers need to know.
+pub(crate) struct Lost {
+    id: UnitId,
+    unit_type: oar_data::UnitTypeId,
+    pos: Phys2,
+    kind: ResourceKind,
+    group: Option<u8>,
+    /// Whether it was a carcass, and if so, of livestock.
+    herded: Option<bool>,
+    /// Whether it was meat, a carcass or what lies for a time.
+    meat: bool,
+    farm: bool,
+}
+
+/// What a gatherer goes on to.
+enum Like {
+    Site(UnitId, Vec<Phys2>),
+    Prey(UnitId),
+}
+
 /// AoK's class of farms and fish traps: one gatherer works each.
 pub(crate) const FARM_CLASS: i16 = 49;
 
@@ -132,18 +152,11 @@ impl Sim {
     /// AoK's farm its dead farm, is replaced by it; one that does not stays,
     /// so that it can be reseeded. Their gatherers move on too.
     pub(crate) fn remove_exhausted_sites(&mut self) {
-        let exhausted: Vec<(UnitId, ResourceKind, Option<u8>)> = self
+        let exhausted: Vec<Lost> = self
             .units
             .iter()
             .filter(|u| u.supply_left == Some(0))
-            .map(|u| {
-                let t = self.type_of(u);
-                (
-                    u.id,
-                    t.supply.expect("site has supply").kind,
-                    t.gather_group,
-                )
-            })
+            .map(|u| self.lost(u))
             .collect();
         if exhausted.is_empty() {
             return;
@@ -172,13 +185,137 @@ impl Sim {
         if !gone.is_empty() {
             self.rebuild_blocked();
         }
+        self.move_on(&exhausted);
+    }
+
+    /// What a site was, kept for finding its like once it is gone.
+    fn lost(&self, u: &crate::unit::Unit) -> Lost {
+        let t = self.type_of(u);
+        Lost {
+            id: u.id,
+            unit_type: u.unit_type,
+            pos: u.pos,
+            kind: t.supply.expect("site has supply").kind,
+            group: t.gather_group,
+            herded: t.carcass.map(|c| c.herded),
+            meat: t.carcass.is_some() || t.lifetime.is_some(),
+            farm: t.class == FARM_CLASS,
+        }
+    }
+
+    /// Moves the gatherers of the sites in `lost` on, as AoK's unit AI does
+    /// when an action ends (`00417a40`): to the nearest object of the same
+    /// type as the target within the unit's search radius of where it
+    /// worked (`00414f00`; the villager's is 4 tiles, as the data says),
+    /// ties to the lower ID. "Of the same type" here is a site of the same
+    /// resource and gather group, and of the same sort: a farm, a hunted or
+    /// a herded carcass, or neither. A hunter or shepherd of a carcass that
+    /// is gone goes after the nearest live animal of the same type, its own
+    /// or gaia's, and kills it. A gatherer that is carrying its load to a
+    /// dropsite takes it there first and returns to the new site. Without
+    /// one nearby, it delivers what it carries and idles.
+    pub(crate) fn move_on(&mut self, lost: &[Lost]) {
+        if lost.is_empty() {
+            return;
+        }
+        // The units moved, and some went: the buckets are made again.
+        self.index_units();
         for i in 0..self.units.len() {
-            if let Task::Gather { site } = self.units[i].task
-                && let Some(&(_, kind, group)) = exhausted.iter().find(|(id, ..)| *id == site)
-            {
-                self.retarget(i, kind, group);
+            let (site, delivering) = match self.units[i].task {
+                Task::Gather { site } => (site, false),
+                Task::Deliver { site, .. } => (site, true),
+                _ => continue,
+            };
+            let Some(gone) = lost.iter().find(|l| l.id == site) else {
+                continue;
+            };
+            match self.find_like(i, gone, !delivering) {
+                Some(Like::Site(new, _)) if delivering => {
+                    if let Task::Deliver { dropsite, .. } = self.units[i].task {
+                        self.units[i].task = Task::Deliver {
+                            site: new,
+                            dropsite,
+                        };
+                    }
+                }
+                Some(Like::Site(new, path)) => {
+                    self.units[i].task = Task::Gather { site: new };
+                    self.units[i].path = path;
+                }
+                Some(Like::Prey(target)) => {
+                    self.units[i].task = Task::Attack { target };
+                    self.units[i].path.clear();
+                }
+                None if delivering => {}
+                None => match self.units[i].carrying {
+                    // What it carries goes to a dropsite, or it idles.
+                    Some((kind, _)) => self.go_deliver(i, site, kind),
+                    None => {
+                        self.units[i].task = Task::Idle;
+                        self.units[i].path.clear();
+                    }
+                },
             }
         }
+    }
+
+    /// The nearest like of `lost` for unit `i`, around where `lost` was.
+    fn find_like(&self, i: usize, lost: &Lost, prey: bool) -> Option<Like> {
+        let me = &self.units[i];
+        let owner = me.owner;
+        let gatherer = self.type_of(me).gatherer.as_ref()?;
+        let hunts = prey && lost.meat && gatherer.hunt.is_some();
+        let reach = self.type_of(me).search_radius;
+        let reach = if reach > Fixed::ZERO {
+            reach
+        } else {
+            Fixed::from_int(RETARGET_RANGE)
+        };
+        let range = reach * reach;
+        let near = |j: usize| {
+            let u = &self.units[j];
+            let t = self.type_of(u);
+            let theirs = u.owner.is_none() || u.owner == owner;
+            if u.supply_left.is_some_and(|n| n > 0) {
+                let like = t.supply.is_some_and(|s| s.kind == lost.kind)
+                    && t.gather_group == lost.group
+                    && t.carcass.map(|c| c.herded) == lost.herded
+                    && (t.class == FARM_CLASS) == lost.farm
+                    && (u.owner.is_none() || (u.owner == owner && u.is_complete()))
+                    && !self.worked_by_another(u.id, i);
+                return like.then_some((u.id, false));
+            }
+            // A live animal of the type that leaves the lost carcass.
+            let prey = hunts && u.hp > 0 && theirs && t.leaves_id == Some(lost.unit_type);
+            prey.then_some((u.id, true))
+        };
+        let mut found: Vec<(Fixed, UnitId, bool)> = if self.buckets.hold(self.units.len()) {
+            let tiles = crate::buckets::tiles_up(reach) + self.buckets.extent + 1;
+            self.buckets
+                .near(lost.pos.tile(), tiles)
+                .filter_map(|j| {
+                    near(j).map(|(id, p)| (distance_squared(lost.pos, self.units[j].pos), id, p))
+                })
+                .filter(|&(d, ..)| d <= range)
+                .collect()
+        } else {
+            (0..self.units.len())
+                .filter_map(|j| {
+                    near(j).map(|(id, p)| (distance_squared(lost.pos, self.units[j].pos), id, p))
+                })
+                .filter(|&(d, ..)| d <= range)
+                .collect()
+        };
+        found.sort();
+        for (_, id, is_prey) in found {
+            if is_prey {
+                return Some(Like::Prey(id));
+            }
+            if let Some(path) = self.path_to_site(me.pos, id, i) {
+                return Some(Like::Site(id, path));
+            }
+        }
+        None
     }
 
     /// Counts down the lifetime of stumps, carcasses and the like, and removes
@@ -192,8 +329,16 @@ impl Sim {
             }
         }
         if gone {
+            // A carcass that lies too long goes with a gatherer on it.
+            let lost: Vec<Lost> = self
+                .units
+                .iter()
+                .filter(|u| u.decay == Some(0) && self.type_of(u).supply.is_some())
+                .map(|u| self.lost(u))
+                .collect();
             self.units.retain(|u| u.decay != Some(0));
             self.rebuild_blocked();
+            self.move_on(&lost);
         }
     }
 
@@ -257,9 +402,10 @@ impl Sim {
         self.units[j].supply_left = Some(left - taken);
         self.units[i].carrying = Some((kind, new));
 
-        // A gatherer that got nothing from an emptied site waits for the
-        // site's removal, which moves it on.
-        if (new >= capacity || left == taken) && whole(new) > 0 {
+        // A gatherer is full and delivers; at a site it emptied it waits
+        // for the site's removal, which moves it on to the like of it, or
+        // to deliver what it carries.
+        if new >= capacity && whole(new) > 0 {
             self.go_deliver(i, site, kind);
         }
     }
@@ -541,7 +687,6 @@ mod tests {
         assert!(sim.unit(UnitId(1)).is_none(), "tree 1 was never exhausted");
         assert_eq!(sim.unit(UnitId(2)).unwrap().unit_type, TOWN_CENTER);
         assert!(sim.units().windows(2).all(|w| w[0].id < w[1].id));
-        run(&mut sim, 200);
         for v in [0, 5] {
             assert!(
                 matches!(

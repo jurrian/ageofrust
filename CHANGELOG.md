@@ -7,6 +7,20 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-22
+
+### Added
+
+- The Delete key (and Backspace) deletes the selected units and buildings: they die at once, and a deleted building lets its garrison out. Online games need the same release (protocol 65).
+- **Multiplayer:** the protocol number is 68, so this version cannot play against older ones.
+
+## [0.42.3] - 2026-12-22
+
+### Fixed
+
+- **Gatherers carry on when their resource runs out:** a villager whose sheep, deer, tree, bush, mine, fish or farm is used up or has rotted away goes on to the nearest one of the same kind within its search radius (4 tiles) of where it worked, and picks up a half-full load there instead of delivering first. A shepherd or hunter whose carcass is gone kills the nearest live animal of the same kind. A full villager delivers first and returns to the new one; only with nothing near does it deliver and go idle.
+- **Multiplayer:** the protocol number is 67, so this version cannot play against older ones.
+
 ## [0.42.2] - 2026-12-22
 
 ### Changed
