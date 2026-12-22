@@ -242,9 +242,9 @@ fn write_icons(
 /// frames keep it transparent, and the button frame wants a solid square.
 fn opaque(rgba: &[u8]) -> Vec<u8> {
     let mut out = rgba.to_vec();
-    for p in out.chunks_exact_mut(4) {
+    for p in out.as_chunks_mut::<4>().0.iter_mut() {
         if p[3] == 0 {
-            p.copy_from_slice(&[0, 0, 0, 255]);
+            *p = [0, 0, 0, 255];
         }
     }
     out

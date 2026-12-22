@@ -97,8 +97,10 @@ pub fn read_strings(pe: &[u8]) -> Result<BTreeMap<u32, String>, String> {
                 let units: Vec<u16> = bytes
                     .get(at..end)
                     .ok_or_else(bad)?
-                    .chunks_exact(2)
-                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| u16::from_le_bytes(*c))
                     .collect();
                 at = end;
                 if len > 0 {
