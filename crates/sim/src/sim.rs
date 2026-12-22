@@ -300,7 +300,7 @@ impl Sim {
             } else {
                 0
             };
-            if let Some(size) = t.footprint.filter(|_| !t.passable) {
+            if let Some(size) = t.footprint.filter(|_| !t.passable && !self.felled(unit)) {
                 let gate_of = t
                     .gate
                     .then(|| unit.owner.filter(|_| unit.is_complete()))
