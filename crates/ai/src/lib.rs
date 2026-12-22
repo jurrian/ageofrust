@@ -101,10 +101,11 @@ impl<'a> Mind<'a> {
     }
 
     /// Whether this player's villagers may gather `u`: Gaia's resources and
-    /// its own finished farms.
+    /// its own finished farms that nobody works.
     fn gatherable(&self, u: &Unit) -> bool {
         u.supply_left.is_some_and(|n| n > 0)
             && (u.owner.is_none() || (u.owner == Some(self.player) && u.is_complete()))
+            && !self.sim.is_worked_farm(u.id)
     }
 
     /// Whether `u` is live prey that flees: food a villager can hunt without a

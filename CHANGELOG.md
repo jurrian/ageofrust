@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Farms work as in The Age of Kings:** only one villager works a farm; a second one sent to it stands idle. The farmer stands in the field, and units walk across farms. An exhausted farm becomes a dead farm, drawn as AoK's fallow field, which lasts three minutes; right-click it with a villager to rebuild the farm, or place any building over it.
+- **Meat as in The Age of Kings:** the food in a carcass (sheep, deer, boar) rots away while it lies, gathered or not, at each animal's own rate (a sheep or deer loses 1 food every 4 seconds, a boar 2 every 5), and the carcass stays until its food is gone. A hunter carries up to 35 food a trip, a shepherd gathers sheep at 0.33 food a second and a villager fishing from the shore at 0.43, all from AoK's data.
+- **Compatibility:** the converted data format is 44; the game converts your data again at the next start. The protocol number is 57, so this version cannot play against older ones.
+
 ## [0.34.0] - 2026-12-20
 
 ### Changed

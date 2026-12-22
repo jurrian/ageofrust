@@ -9,7 +9,7 @@ use oar_core::{Fixed, Phys2};
 use oar_data::ResourceKind;
 
 use crate::command::{PlayerId, Rejection, TICKS_PER_SECOND};
-use crate::pathfinding::find_path_next_to;
+use crate::pathfinding::{find_path, find_path_next_to};
 use crate::sim::Sim;
 use crate::unit::{Task, UnitId};
 
@@ -17,10 +17,26 @@ use crate::unit::{Task, UnitId};
 /// Stand-in, see U-ECO-4 in `docs/de-unknowns.md`.
 const RETARGET_RANGE: i32 = 10;
 
+/// AoK's class of farms and fish traps: one gatherer works each.
+pub(crate) const FARM_CLASS: i16 = 49;
+
+/// AoK's classes of fish (deep, shore and others) that a villager gathers
+/// as a fisherman.
+const FISH_CLASSES: [i16; 3] = [5, 31, 33];
+
 impl Sim {
-    /// Sends unit `i` to gather from `site`; idles it if the site cannot be reached.
+    /// Sends unit `i` to gather from `site`; idles it if the site cannot be
+    /// reached, or if it is a farm someone else works: AoK's gather action
+    /// fails on a farm that has a worker (`00403fc0`), and a farm's worker
+    /// keeps it while taking the food away. That the failed villager then
+    /// idles is a stand-in, `U-ECO-5`.
     pub(crate) fn start_gather(&mut self, i: usize, site: UnitId) {
-        match self.path_next_to_unit(self.units[i].pos, site, i) {
+        if self.worked_by_another(site, i) {
+            self.units[i].task = Task::Idle;
+            self.units[i].path.clear();
+            return;
+        }
+        match self.path_to_site(self.units[i].pos, site, i) {
             Some(path) => {
                 self.units[i].task = Task::Gather { site };
                 self.units[i].path = path;
@@ -56,9 +72,65 @@ impl Sim {
         self.units[i].supply_left = supply.map(|s| s.amount);
     }
 
+    /// Whether `site` is a farm that someone works, which nobody else may.
+    pub fn is_worked_farm(&self, site: UnitId) -> bool {
+        self.worked_by_another(site, usize::MAX)
+    }
+
+    /// Whether `site` is a farm that a unit other than `i` works or carries
+    /// food from.
+    fn worked_by_another(&self, site: UnitId, i: usize) -> bool {
+        let farm = self
+            .unit(site)
+            .is_some_and(|s| self.type_of(s).class == FARM_CLASS);
+        farm && self.units.iter().enumerate().any(|(k, u)| {
+            k != i
+                && matches!(u.task, Task::Gather { site: s } | Task::Deliver { site: s, .. } if s == site)
+        })
+    }
+
+    /// Path to where unit `i` gathers from `site`: onto a site units walk
+    /// across, such as a farm, whose worker stands on it; next to any other.
+    fn path_to_site(&self, from: Phys2, site: UnitId, i: usize) -> Option<Vec<Phys2>> {
+        let s = self.unit(site)?;
+        let t = self.type_of(s);
+        match t.footprint.filter(|_| t.passable) {
+            Some(size) => {
+                let anchor = s.pos.tile();
+                let half = i32::from(size) / 2;
+                let middle = oar_core::Tile::new(anchor.ne + half, anchor.se + half).center();
+                find_path(&self.grid_of(i), from, middle)
+            }
+            None => self.path_next_to_unit(from, site, i),
+        }
+    }
+
+    /// Takes the food a carcass loses each second while it lies, gathered
+    /// or not, in whole units as the rot reaches them (AoK takes it off in
+    /// the dead states of `00529640`).
+    pub(crate) fn rot_carcasses(&mut self) {
+        let tick = i64::try_from(self.tick).expect("tick fits i64");
+        let ticks = i64::from(TICKS_PER_SECOND);
+        for k in 0..self.units.len() {
+            let Some(rot) = self.type_of(&self.units[k]).carcass.map(|c| c.rot) else {
+                continue;
+            };
+            let whole = |t: i64| {
+                (i128::from(rot.raw()) * i128::from(t) / i128::from(ticks)) >> Fixed::FRAC_BITS
+            };
+            let lost = whole(tick) - whole(tick - 1);
+            if let Some(left) = &mut self.units[k].supply_left
+                && lost > 0
+            {
+                *left = left.saturating_sub(u32::try_from(lost).unwrap_or(u32::MAX));
+            }
+        }
+    }
+
     /// Removes the sites of gaia without resources left, and moves their
-    /// gatherers on. A player's emptied site, such as a farm, stays so that it
-    /// can be reseeded; its gatherers move on too.
+    /// gatherers on. A player's emptied site that leaves something, such as
+    /// AoK's farm its dead farm, is replaced by it; one that does not stays,
+    /// so that it can be reseeded. Their gatherers move on too.
     pub(crate) fn remove_exhausted_sites(&mut self) {
         let exhausted: Vec<(UnitId, ResourceKind, Option<u8>)> = self
             .units
@@ -76,23 +148,28 @@ impl Sim {
         if exhausted.is_empty() {
             return;
         }
-        // What a used-up site of gaia leaves behind, such as a tree's stump.
+        // What a used-up site leaves behind, such as a tree's stump or a
+        // dead farm, which stays its owner's.
+        let goes = |u: &crate::unit::Unit| {
+            u.supply_left == Some(0) && (u.owner.is_none() || self.type_of(u).leaves_id.is_some())
+        };
         let leftovers: Vec<_> = self
             .units
             .iter()
-            .filter(|u| u.supply_left == Some(0) && u.owner.is_none())
-            .filter_map(|u| Some((self.type_of(u).leaves_id?, u.pos)))
+            .filter(|u| goes(u))
+            .filter_map(|u| Some((u.owner, self.type_of(u).leaves_id?, u.pos)))
             .collect();
-        let gaia_goes = self
+        let gone: Vec<UnitId> = self
             .units
             .iter()
-            .any(|u| u.supply_left == Some(0) && u.owner.is_none());
-        self.units
-            .retain(|u| u.supply_left != Some(0) || u.owner.is_some());
-        for (unit_type, pos) in leftovers {
-            self.spawn(None, unit_type, pos);
+            .filter(|u| goes(u))
+            .map(|u| u.id)
+            .collect();
+        self.units.retain(|u| !gone.contains(&u.id));
+        for (owner, unit_type, pos) in leftovers {
+            self.spawn(owner, unit_type, pos);
         }
-        if gaia_goes {
+        if !gone.is_empty() {
             self.rebuild_blocked();
         }
         for i in 0..self.units.len() {
@@ -134,16 +211,27 @@ impl Sim {
             .as_ref()
             .expect("validated gatherer");
         let site_type = self.type_of(&self.units[j]);
-        // Meat from a carcass comes at the hunter's rate.
-        let carcass = site_type.lifetime.is_some();
+        // Meat from a carcass comes at the hunter's rate, and a hunter
+        // carries its own load; livestock at the shepherd's, fish at the
+        // fisherman's (each a villager variant of its own in AoK).
+        let carcass = site_type.carcass.is_some() || site_type.lifetime.is_some();
+        let herded = site_type.carcass.is_some_and(|c| c.herded);
+        let hunted = carcass && !herded;
         let rate = gatherer
-            .hunt_rate
-            .filter(|_| carcass)
+            .herd_rate
+            .filter(|_| herded)
+            .or(gatherer.hunt_rate.filter(|_| carcass))
+            .or(gatherer
+                .fish_rate
+                .filter(|_| FISH_CLASSES.contains(&site_type.class)))
             .or(gatherer.farm_rate.filter(|_| self.units[j].owner.is_some()))
             .or_else(|| gatherer.rate(kind))
             .expect("validated gather rate");
-        let capacity =
-            Fixed::from_int(i32::try_from(gatherer.capacity).expect("capacity fits i32"));
+        let capacity = gatherer
+            .hunt_capacity
+            .filter(|_| hunted)
+            .unwrap_or(gatherer.capacity);
+        let capacity = Fixed::from_int(i32::try_from(capacity).expect("capacity fits i32"));
         let per_tick =
             rate / Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
 
@@ -244,6 +332,7 @@ impl Sim {
             .filter(|u| u.supply_left.is_some_and(|n| n > 0))
             // Only gaia's sites and one's own finished ones, as for a command.
             .filter(|u| u.owner.is_none() || (u.owner == owner && u.is_complete()))
+            .filter(|u| !self.worked_by_another(u.id, i))
             .filter(|u| self.type_of(u).supply.is_some_and(|s| s.kind == kind))
             .filter(|u| {
                 let g = self.type_of(u).gather_group;
@@ -254,7 +343,7 @@ impl Sim {
             .collect();
         sites.sort();
         for (_, site) in sites {
-            if let Some(path) = self.path_next_to_unit(from, site, i) {
+            if let Some(path) = self.path_to_site(from, site, i) {
                 self.units[i].task = Task::Gather { site };
                 self.units[i].path = path;
                 return;
@@ -890,5 +979,92 @@ mod tests {
             assert_eq!(restored.checksum(), sim.checksum());
         }
         assert!(stumps(&sim).is_empty() && stumps(&restored).is_empty());
+    }
+
+    /// The sandbox with AoK's farm (class 49, walked across, 175 food) that
+    /// leaves a dead farm a building may stand on.
+    fn farm_data() -> Arc<GameData> {
+        let farms = "        (name: \"farm\", hp: 480, default_armor: 0, radius: 1.5, footprint: 3, passable: true,
+            class: 49, supply: (kind: Food, amount: 175), cost: (wood: 60), create_time: 15,
+            leaves: \"dead_farm\"),
+        (name: \"dead_farm\", hp: 1, default_armor: 0, radius: 1.5, footprint: 3, passable: true, built_on: true,
+            lifetime: 100),
+    ],\n    techs: [";
+        let text = include_str!("../../../assets/sandbox.ron")
+            .replacen("    ],\n    techs: [", farms, 1)
+            .replacen("builds: [\"house\",", "builds: [\"farm\", \"house\",", 1);
+        Arc::new(GameData::from_ron(&text).unwrap())
+    }
+
+    /// Villagers 0 and 1, a town centre (2), a farm (3) at (8, 8) and the
+    /// farm's type.
+    fn farm_sim(wood: u32) -> (Sim, UnitTypeId) {
+        let data = farm_data();
+        let farm = data.unit_type_id("farm").unwrap();
+        let setup = GameSetup {
+            seed: 3,
+            players: 1,
+            resources: [0, wood, 0, 0],
+            civs: vec![CivId(0)],
+            map: Map::new(20, 20, TerrainId(0)),
+            units: vec![
+                unit(Some(P0), VILLAGER, 4, 9),
+                unit(Some(P0), VILLAGER, 4, 10),
+                unit(Some(P0), TOWN_CENTER, 12, 12),
+                unit(Some(P0), farm, 8, 8),
+            ],
+        };
+        (Sim::new(data, &setup).unwrap(), farm)
+    }
+
+    #[test]
+    fn one_villager_works_a_farm_standing_on_it() {
+        let (mut sim, _) = farm_sim(0);
+        sim.step(&gather(&[0, 1], 3)).unwrap();
+        run(&mut sim, 200);
+        let farmer = sim.unit(UnitId(0)).unwrap();
+        assert_eq!(farmer.task(), Task::Gather { site: UnitId(3) });
+        assert_eq!(
+            farmer.pos.tile(),
+            Tile::new(9, 9),
+            "in the middle of the field"
+        );
+        assert_eq!(sim.unit(UnitId(1)).unwrap().task(), Task::Idle);
+        // Units walk across a farm.
+        assert!(sim.grid().cost(Tile::new(8, 8)).is_some());
+    }
+
+    #[test]
+    fn an_emptied_farm_becomes_a_dead_farm_that_a_new_farm_replaces() {
+        let (mut sim, farm) = farm_sim(60);
+        sim.units[3].supply_left = Some(1);
+        sim.step(&gather(&[0], 3)).unwrap();
+        run(&mut sim, 300);
+        let dead_type = sim.data().unit_type_id("dead_farm").unwrap();
+        let dead: Vec<_> = sim
+            .units()
+            .iter()
+            .filter(|u| u.unit_type == dead_type)
+            .collect();
+        assert_eq!(dead.len(), 1, "the farm left its dead farm");
+        assert_eq!((dead[0].owner, dead[0].pos), (Some(P0), c(8, 8)));
+        assert!(sim.units().iter().all(|u| u.unit_type != farm));
+        let tick = sim.tick();
+        sim.step(&[Command {
+            tick,
+            player: P0,
+            payload: CommandPayload::Build {
+                units: vec![UnitId(0)],
+                unit_type: farm,
+                at: Tile::new(8, 8),
+            },
+        }])
+        .unwrap();
+        assert!(sim.rejections().is_empty(), "{:?}", sim.rejections());
+        assert!(
+            sim.units().iter().all(|u| u.unit_type != dead_type),
+            "built over"
+        );
+        assert_eq!(sim.stockpile(P0)[WOOD], 0);
     }
 }

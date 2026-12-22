@@ -188,6 +188,18 @@ pub struct UnitType {
     /// carcass; `None` for units that stay.
     #[serde(default)]
     pub lifetime: Option<Fixed>,
+    /// For a carcass: how its food rots and who gathers it. `None` for
+    /// everything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carcass: Option<Carcass>,
+    /// Whether units walk across its tiles though it has a footprint (AoK's
+    /// obstruction type 0: farms, fish traps and dead farms).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub passable: bool,
+    /// Whether a building may be placed over it, which removes it (AoK's
+    /// `can_be_built_on`: a dead farm, a stump).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub built_on: bool,
     /// Ability to convert enemy units, as a monk does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub converter: Option<Converter>,
@@ -442,6 +454,19 @@ pub enum Animal {
     FightsBack,
     /// It neither runs nor fights, like a sheep or a goose.
     Stands,
+}
+
+/// A carcass: the body of a killed animal, which holds its food.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Carcass {
+    /// Food it loses each second while it lies, gathered or not (the
+    /// animal's `resource_decay` in AoK, taken off in its dead states by
+    /// `00529640`).
+    pub rot: Fixed,
+    /// Whether it was livestock, which a villager gathers as a shepherd, not
+    /// as a hunter.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub herded: bool,
 }
 
 /// What a building can hold: how many units, and which types.
@@ -713,6 +738,18 @@ pub struct Gatherer {
     /// it the food rate applies.
     #[serde(default)]
     pub farm_rate: Option<Fixed>,
+    /// Most food carried from a carcass of hunted game (AoK's hunter carries
+    /// 35); without it [`Gatherer::capacity`] applies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hunt_capacity: Option<u32>,
+    /// Food per second from the carcass of livestock (AoK's shepherd);
+    /// without it the hunting rate applies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub herd_rate: Option<Fixed>,
+    /// Food per second from fish (AoK's fisherman); without it the food
+    /// rate applies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fish_rate: Option<Fixed>,
 }
 
 impl Gatherer {
@@ -1410,6 +1447,17 @@ impl GameData {
             if let Some(f) = u.gatherer.as_ref().and_then(|g| g.farm_rate) {
                 (0x30E2u16, f).hash_state(&mut h);
             }
+            if let Some(g) = u.gatherer.as_ref().filter(|g| {
+                g.hunt_capacity.is_some() || g.herd_rate.is_some() || g.fish_rate.is_some()
+            }) {
+                (0x30E3u16, (g.hunt_capacity, (g.herd_rate, g.fish_rate))).hash_state(&mut h);
+            }
+            if let Some(c) = u.carcass {
+                (0xCA2Cu16, (c.rot, c.herded)).hash_state(&mut h);
+            }
+            if u.passable || u.built_on {
+                (0x0B57u16, (u.passable, u.built_on)).hash_state(&mut h);
+            }
             if u.class != -1 || !u.tasks.is_empty() {
                 (0x7A5Cu16, u.class as u16).hash_state(&mut h);
                 u16::from(u.combat_level).hash_state(&mut h);
@@ -1555,6 +1603,7 @@ fn hash_effects(effects: &[Effect], h: &mut Hasher) {
             Attribute::FarmRate => (18, 0),
             Attribute::SearchRadius => (20, 0),
             Attribute::HuntRate => (19, 0),
+            Attribute::HerdRate => (21, 0),
             Attribute::AllGatherRates => (17, 0),
         };
         (attribute, kind).hash_state(h);
@@ -1620,7 +1669,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 43;
+pub const DATA_FORMAT: u32 = 44;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {
