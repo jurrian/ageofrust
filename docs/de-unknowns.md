@@ -475,3 +475,7 @@ Probed the protection to judge whether to crack it. Findings:
 - **Found so far:** the code behind DE's XS functions is at `0x141815000` to `0x141820000` (138 functions, decompiled to `~/.cache/oar-re/out/xs_range.c`), found through their error messages such as "Unit ID %d is of the incorrect master type" (`0x143311b40`). Unit lookup: `FUN_141616cf0(FUN_140d6c9e0(_DAT_1443552b8), id)`. A unit's type record is `*(unit + 0x10) - 0x4ef290fb1bb31c56`, with the master type at `+8` (70 creatable, 80 building).
 - **What makes it slow:** no symbols and no game class names, encrypted fields (`field ^ K1 ^ K2`, `pointer + K`), virtual calls, and functions split into chunks. Count on hours per rule.
 - **A good way in:** start from an XS function that reads the value (the 190 XS signatures are in `~/.cache/oar-re/xs_signatures.txt`), or from a resource slot number or task type number used as a constant, then follow the field to the code that uses it.
+
+## U-FELLED-TREE-HOLD: how long a felled trunk lies
+
+AoK's tree has a dying graphic (the trunk, `TREEA_SN`, two still variants) and a dead unit (the stump). The data holds no time for the trunk's life. The game shows the trunk for 5 seconds (`STILL_CORPSE_HOLD`), then fades it over 2 seconds, with the stump already placed. Source to read: the executable's dying-unit decay code.

@@ -7,10 +7,20 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.34.2] - 2026-12-22
+
 ### Fixed
 
 - **Units no longer stand on top of each other:** a group sent to one point spreads out around it, and idle units that overlap step apart, each keeping the room its size in The Age of Kings' data gives it. They are never pushed into buildings, trees or water. Walking units still pass through each other for now.
 - **Multiplayer:** the protocol number is 57 and the replay format 6, so this version cannot play against older ones or play back older replays.
+
+## [0.34.1] - 2026-12-22
+
+### Fixed
+
+- **Units face the way they walk:** The Age of Kings' sprites start at south, the game at east, so units walked sideways; the angles are now reordered when converting (sprite stage version 7: the game converts your sprites again at the next start).
+- **Villagers use the right animations:** each job takes its working and carrying animations from The Age of Kings' own task data. Farmers get their own, repairers and builders hammer, and a gatherer without a working animation no longer shows the fighting one.
+- **Felled trees:** the trunk now lies for a few seconds, left or right, before fading, with the stump beneath it.
 
 ## [0.34.0] - 2026-12-20
 

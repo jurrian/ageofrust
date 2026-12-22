@@ -1401,6 +1401,7 @@ fn animate_sprites(
             .is_some_and(|(_, amount)| amount > oar_core::Fixed::ZERO);
         let job = match unit.task() {
             Task::Build { .. } => Some("build"),
+            Task::Repair { .. } => Some("repair"),
             // A hunter shoots prey and butchers a carcass in its own animations.
             Task::Attack { target }
                 if sim
@@ -1415,6 +1416,16 @@ fn animate_sprites(
                     .is_some_and(|s| sim.type_of(s).lifetime.is_some()) =>
             {
                 Some("butcher")
+            }
+            // A player's own supplier is a farm, worked by the farmer.
+            Task::Gather { site } | Task::Deliver { site, .. }
+                if sim.unit(site).is_some_and(|s| {
+                    s.owner.is_some() && sim.type_of(s).supply.is_some_and(|s| {
+                        s.kind == ResourceKind::Food
+                    })
+                }) =>
+            {
+                Some("farm")
             }
             Task::Gather { site } => sim
                 .unit(site)
@@ -1550,15 +1561,32 @@ fn animate_corpses(
             commands.entity(entity).despawn();
             continue;
         };
-        let length = graphic.frame_time.to_f32() * f32::from(graphic.frames_per_angle);
+        // A still death graphic, such as a felled tree's trunk, stays a while
+        // before it fades (U-FELLED-TREE-HOLD in docs/de-unknowns.md).
+        let length = if graphic.frame_time.to_f32() > 0.0 {
+            graphic.frame_time.to_f32() * f32::from(graphic.frames_per_angle)
+        } else {
+            sprites::STILL_CORPSE_HOLD
+        };
         let Some(alpha) = sprites::corpse_alpha(elapsed, length) else {
             commands.entity(entity).despawn();
             continue;
         };
-        let angle = corpse.facing.map_or(graphic.angles / 4, |a| {
-            let v = Vec2::from_angle(a);
-            sprites::facing(v.x, v.y, graphic.angles)
-        });
+        // Without a facing, a death graphic of a few angles has variants (a
+        // trunk lying to the left or the right): each corpse shows its own.
+        let angle = corpse.facing.map_or_else(
+            || {
+                if graphic.angles < 4 {
+                    (entity.index_u32() % u32::from(graphic.angles.max(1))) as u16
+                } else {
+                    graphic.angles / 4
+                }
+            },
+            |a| {
+                let v = Vec2::from_angle(a);
+                sprites::facing(v.x, v.y, graphic.angles)
+            },
+        );
         let index = sprites::death_frame(graphic, angle, elapsed);
         let frame = graphic.frames.get(index).copied();
         let local = (index % usize::from(graphic.frames_per_angle.max(1))) as u16;
