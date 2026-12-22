@@ -675,7 +675,9 @@ pub fn action_buttons(
             name: t.name.clone(),
             key,
             cost: cost_text(&t.cost),
-            affordable: affordable(&t.cost),
+            // Greyed out too while the population has no room; the click
+            // still goes to the sim, which says why.
+            affordable: affordable(&t.cost) && sim.population_refusal(player, id).is_none(),
             unlocked: true,
         });
     }
@@ -1130,8 +1132,13 @@ mod tests {
     }
 
     fn sim() -> Sim {
-        let data =
-            Arc::new(GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap());
+        // Room for the units the tests queue.
+        let ron = include_str!("../../../assets/sandbox.ron").replacen(
+            "pop_space: 5, trains: [\"villager\"]",
+            "pop_space: 25, trains: [\"villager\"]",
+            1,
+        );
+        let data = Arc::new(GameData::from_ron(&ron).unwrap());
         Sim::new(data.clone(), &sandbox::setup(&data)).unwrap()
     }
 
@@ -1377,7 +1384,7 @@ mod tests {
             v.stockpile,
             ["1000", "1000", "1000", "1000"].map(String::from)
         );
-        assert_eq!(v.population, "5/5");
+        assert_eq!(v.population, "5/25");
         assert_eq!(v.civ_age, "Britons, Dark Age");
     }
 
@@ -1399,7 +1406,7 @@ mod tests {
             "Wood 1000",
             "Gold 1000",
             "Stone 1000",
-            "Pop 5/5",
+            "Pop 5/25",
             "Britons",
             "Dark Age",
         ] {

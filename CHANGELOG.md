@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Training needs room:** a unit is only queued when the population has room for it, counting the units you already have and those waiting in training queues. Without room nothing is queued or paid, you get "You need more houses to continue unit production." (or "You have reached your population limit."), and the train button is greyed out.
+
 ## [0.35.0] - 2026-12-22
 
 ### Fixed
