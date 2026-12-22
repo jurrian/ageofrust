@@ -7,6 +7,8 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.34.1] - 2026-12-22
+
 ### Fixed
 
 - **Units face the way they walk:** The Age of Kings' sprites start at south, the game at east, so units walked sideways; the angles are now reordered when converting (sprite stage version 7: the game converts your sprites again at the next start).
