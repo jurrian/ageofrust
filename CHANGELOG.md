@@ -7,9 +7,31 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.40.2] - 2026-12-22
+
 ### Fixed
 
 - **Walls join up:** palisades, stone and fortified walls now show the piece that fits their neighbours (a straight run, or a post at corners, junctions and loose ends), and gates join walls too; they change as neighbours are built or destroyed.
+
+## [0.40.1] - 2026-12-22
+
+### Fixed
+
+- **Fishing ships gather at each target's own rate:** as in The Age of Kings' data, a fishing ship takes 0.49 food a second from deep fish, 0.28 from shore fish and 0.21 from a fish trap (it took 0.49 from all of them). The villagers' rates and every resource amount were checked against the game's data and are right.
+- **Compatibility:** the converted data format is 48 and the protocol number 64, so this version cannot play against older ones; the game converts your data again at the next start.
+
+## [0.40.0] - 2026-12-22
+
+### Added
+
+- **Mouse cursors as in The Age of Kings:** the mouse shows what a right click would do: the sword over an enemy (or an animal) your fighters can attack, the hand over something your villagers can gather or hunt, the hammer over a building to build or repair, the stairs over a building your units can enter, and the pointer elsewhere, over the interface and while nothing is selected. AoK has no separate pick or axe cursors, so every resource shows the hand. Your data is converted again at the next start.
+
+## [0.39.1] - 2026-12-22
+
+### Fixed
+
+- **New units no longer stand still at a blocked gather point:** a unit trained at a building whose gather point lies on a tree, a building or a wall now walks to the nearest tile it can reach, instead of staying where it appeared. Network protocol raised to 60.
+- **Multiplayer:** the protocol number is 63, so this version cannot play against older ones.
 
 ## [0.39.0] - 2026-12-22
 

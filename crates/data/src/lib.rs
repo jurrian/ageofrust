@@ -758,6 +758,11 @@ pub struct Gatherer {
     /// [`Gatherer::capacity`] (Heavy Plow).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub farm_capacity: Option<u32>,
+    /// Food per second from a site of one unit class, where the gatherer's
+    /// tasks give each its own rate (AoK's fishing ship: deep fish, shore
+    /// fish and the fish trap); a class not listed takes the food rate.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub class_rates: Vec<(i16, Fixed)>,
 }
 
 impl Gatherer {
@@ -1482,6 +1487,12 @@ impl GameData {
             }) {
                 (0x30E3u16, (g.hunt_capacity, (g.herd_rate, g.fish_rate))).hash_state(&mut h);
             }
+            if let Some(g) = u.gatherer.as_ref().filter(|g| !g.class_rates.is_empty()) {
+                0x30E4u16.hash_state(&mut h);
+                for (class, rate) in &g.class_rates {
+                    (i32::from(*class), *rate).hash_state(&mut h);
+                }
+            }
             if let Some(c) = u.carcass {
                 (0xCA2Cu16, (c.rot, c.herded)).hash_state(&mut h);
             }
@@ -1718,7 +1729,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 47;
+pub const DATA_FORMAT: u32 = 48;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

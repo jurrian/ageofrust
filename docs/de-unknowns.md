@@ -237,7 +237,8 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 
 ### U-PROD-4 Where a trained unit appears
 - **Ours:** on the first free tile in up to 3 rings around the building (`free_tile_around`).
-- **Unknown:** DE's side of the building, its order, and the gather point.
+- **Ours, gather point:** a point that cannot be entered (tree, building, wall) sends the unit to the nearest reachable tile within 6 rings of it.
+- **Unknown:** DE's side of the building, its order, and what the gather point does exactly when it lies on a resource.
 - **Find it:** measure in DE.
 
 ### U-ECO-7 Sheep joining

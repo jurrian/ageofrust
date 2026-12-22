@@ -263,6 +263,9 @@ impl Effect {
                     for r in &mut g.rates {
                         r.rate = op.on(r.rate, v);
                     }
+                    for (_, rate) in &mut g.class_rates {
+                        *rate = op.on(*rate, v);
+                    }
                 }
             }
             Attribute::SupplyAmount => {

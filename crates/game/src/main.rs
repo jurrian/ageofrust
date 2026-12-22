@@ -5,6 +5,7 @@ mod arrows;
 mod audio;
 mod bench;
 mod content;
+mod cursors;
 mod de_hud;
 mod enemies;
 mod fog;
@@ -176,6 +177,14 @@ fn main() -> AppExit {
     if let Some(skin) = skin {
         app.insert_resource(skin);
     }
+    if let content::Origin::Converted(dir) = &content.origin
+        && let Some(cursors) = cursors::Cursors::load(
+            &dir.join("ui"),
+            &mut app.world_mut().resource_mut::<Assets<Image>>(),
+        )
+    {
+        app.insert_resource(cursors);
+    }
     app.insert_resource(content)
         .insert_resource(MapChoice {
             name: options.map.clone(),
@@ -223,6 +232,7 @@ fn add_game_systems(app: &mut App) {
                 )
                     .chain()
                     .run_if(|game: Option<Res<Game>>| game.is_some_and(|g| !g.menu_open)),
+                cursors::update,
                 update_fog,
                 draw_fog,
                 (sync_views, draw_foundations).chain(),

@@ -463,6 +463,115 @@ pub fn order(
     }
 }
 
+/// What the mouse cursor shows over the world: the picture of what a right
+/// click there would do for the selected units.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum CursorKind {
+    #[default]
+    Pointer,
+    Attack,
+    Gather,
+    Build,
+    Garrison,
+}
+
+impl CursorKind {
+    /// The name of the converted cursor image.
+    pub fn file(self) -> &'static str {
+        match self {
+            CursorKind::Pointer => "pointer",
+            CursorKind::Attack => "attack",
+            CursorKind::Gather => "gather",
+            CursorKind::Build => "build",
+            CursorKind::Garrison => "garrison",
+        }
+    }
+}
+
+/// The cursor for the screen position `pos`, deciding by the rules of
+/// [`order`]: the same pickers, so the cursor shows what a right click does.
+/// Nothing selected shows the pointer, as in The Age of Kings.
+pub fn cursor_kind(
+    sim: &Sim,
+    fog: &Fog,
+    player: PlayerId,
+    selected: &BTreeSet<UnitId>,
+    pos: Vec2,
+) -> CursorKind {
+    if selected.is_empty() {
+        return CursorKind::Pointer;
+    }
+    let at = view::phys_of(pos);
+    let under = pick_any(sim, fog, player, pos);
+    if pick_garrison(sim, player, at, selected).is_some_and(|b| under.is_none_or(|u| u == b)) {
+        return CursorKind::Garrison;
+    }
+    let tasked = selected.iter().all(|&id| {
+        sim.unit(id)
+            .is_some_and(|u| !sim.type_of(u).tasks.is_empty())
+    });
+    let builders = || {
+        selected
+            .iter()
+            .filter_map(|&id| sim.unit(id))
+            .any(|u| !sim.type_of(u).build_ids.is_empty())
+    };
+    if let Some(clicked) = under.filter(|_| tasked) {
+        let damaged_own = sim.unit(clicked).is_some_and(|b| {
+            let t = sim.type_of(b);
+            b.owner == Some(player) && t.footprint.is_some() && (!b.is_complete() || b.hp < t.hp)
+        });
+        let kinds = selected
+            .iter()
+            .filter_map(|&id| sim.task_for(id, clicked))
+            .map(|r| r.kind);
+        let mut best = CursorKind::Pointer;
+        for k in kinds {
+            let kind = match k {
+                5 | 110 | 21 | 121 => CursorKind::Gather,
+                7..=9 | 125 => CursorKind::Attack,
+                101 | 106 => CursorKind::Build,
+                _ => CursorKind::Pointer,
+            };
+            // Fighting wins over working when the selection mixes both.
+            if best == CursorKind::Pointer || kind == CursorKind::Attack {
+                best = kind;
+            }
+        }
+        if best == CursorKind::Pointer && damaged_own && builders() {
+            best = CursorKind::Build;
+        }
+        return best;
+    }
+    if let Some(animal) = pick_animal(sim, fog, player, at) {
+        let (hunters, attack, _) = animal_orders(sim, selected, animal);
+        return if !hunters.is_empty() {
+            CursorKind::Gather
+        } else if !attack.is_empty() {
+            CursorKind::Attack
+        } else {
+            CursorKind::Pointer
+        };
+    }
+    if pick_enemy(sim, fog, player, at).is_some() {
+        let (attack, _) = split_attackers(sim, selected);
+        return if attack.is_empty() {
+            CursorKind::Pointer
+        } else {
+            CursorKind::Attack
+        };
+    }
+    if pick_damaged_building(sim, player, at).is_some() && builders() {
+        return CursorKind::Build;
+    }
+    if let Some(site) = pick_target(sim, fog, player, at)
+        && !split_gatherers(sim, selected, site).0.is_empty()
+    {
+        return CursorKind::Gather;
+    }
+    CursorKind::Pointer
+}
+
 /// The resource site the player sees whose footprint contains `at`, if any.
 pub fn pick_target(sim: &Sim, fog: &Fog, player: PlayerId, at: Phys2) -> Option<UnitId> {
     let tile = at.tile();
@@ -1288,6 +1397,7 @@ impl Cursor<'_, '_> {
 
 #[cfg(test)]
 mod tests {
+    use super::{CursorKind, cursor_kind};
     use std::collections::BTreeSet;
     use std::sync::Arc;
 
@@ -1789,6 +1899,30 @@ mod tests {
             pick_enemy(&sim, &revealed(&sim), sandbox::LOCAL_PLAYER, tree),
             None
         );
+    }
+
+    #[test]
+    fn cursor_shows_what_a_right_click_would_do() {
+        let sim = sim();
+        let fog = revealed(&sim);
+        let over = |selected: &[&str], name: &str| {
+            let selected: BTreeSet<_> = selected.iter().map(|n| named(&sim, n)).collect();
+            let at = sim.unit(named(&sim, name)).unwrap().pos;
+            cursor_kind(
+                &sim,
+                &fog,
+                sandbox::LOCAL_PLAYER,
+                &selected,
+                view::screen_of(at),
+            )
+        };
+        assert_eq!(
+            over(&[], "militia"),
+            CursorKind::Pointer,
+            "nothing selected"
+        );
+        assert_eq!(over(&["villager"], "tree"), CursorKind::Gather);
+        assert_eq!(over(&["scout"], "militia"), CursorKind::Attack);
     }
 
     #[test]

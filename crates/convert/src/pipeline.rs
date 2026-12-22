@@ -27,7 +27,7 @@ macro_rules! say {
 /// it are made again.
 const SPRITES_VERSION: u32 = 7;
 const SOUNDS_VERSION: u32 = 1;
-const UI_VERSION: u32 = 2;
+const UI_VERSION: u32 = 3;
 
 /// What a conversion reads: the rules of one game, and the art of DE.
 #[derive(Clone, Copy, Debug)]
@@ -338,6 +338,8 @@ pub fn convert_install(
         if let (Ruleset::Aok, Some(aok)) = (install.ruleset, install.aok) {
             let n = crate::aok::art::export_command_icons(aok, &out.join("ui/icons"), report)?;
             say!(say, "wrote {n} command button icons");
+            let n = crate::aok::art::export_cursors(aok, &out.join("ui/cursors"), report)?;
+            say!(say, "wrote {n} mouse cursors");
         }
         Ok(())
     })?;
