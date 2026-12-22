@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Town Center arrows show:** the Town Center now shoots its arrows at enemies in range (in the Age of Kings rules it shot none, because its arrow was missing from the converted data); the arrows grow with the villagers inside, as before. Simulation and converted data changed: the lobby refuses older releases and the data is converted again.
+
 ## [0.41.0] - 2026-12-22
 
 ### Added
