@@ -7,6 +7,9 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Changed
+- **Training at the population limit:** you can order a unit when there is no room; it is paid and queued, but does not start until population is available, and you are told what is needed (houses, or the limit of 200). This replaces the refusal of 0.37.1, and the train buttons are no longer greyed out for lack of room.
+
 ## [0.40.2] - 2026-12-22
 
 ### Fixed

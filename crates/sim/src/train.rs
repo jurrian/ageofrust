@@ -47,31 +47,20 @@ impl Sim {
         (used, (space + extra).min(MAX_POPULATION))
     }
 
-    /// Population already promised to the units waiting in `player`'s training queues.
-    fn queued_population(&self, player: PlayerId) -> u32 {
+    /// Population already promised to units in production: the head of each
+    /// queue that has started (its progress is above zero). Items still waiting
+    /// do not count, so a halted item reserves nothing (`U-POP-1`).
+    fn admitted_population(&self, player: PlayerId) -> u32 {
         self.units
             .iter()
-            .filter(|b| b.owner == Some(player))
-            .flat_map(|b| b.queue.iter())
-            .filter_map(|p| match p {
-                Production::Unit(t) => Some(u32::from(self.unit_type(Some(player), *t).pop_cost)),
-                Production::Tech(_) => None,
+            .filter(|b| b.owner == Some(player) && b.progress > Fixed::ZERO)
+            .filter_map(|b| match b.queue.first() {
+                Some(Production::Unit(t)) => {
+                    Some(u32::from(self.unit_type(Some(player), *t).pop_cost))
+                }
+                _ => None,
             })
             .sum()
-    }
-
-    /// Why `player` has no room for one more `unit_type` (alive and queued units
-    /// count against the space of all buildings), or `None` when it fits.
-    pub fn population_refusal(&self, player: PlayerId, unit_type: UnitTypeId) -> Option<Rejection> {
-        let (used, space) = self.population(player);
-        let cost = u32::from(self.unit_type(Some(player), unit_type).pop_cost);
-        (used + self.queued_population(player) + cost > space).then_some(
-            if space >= MAX_POPULATION {
-                Rejection::PopulationLimit
-            } else {
-                Rejection::NeedHouses
-            },
-        )
     }
 
     /// Applies a train command: pays and queues the unit type.
@@ -102,10 +91,6 @@ impl Sim {
                 player,
                 reason: Rejection::NotResearched,
             });
-            return;
-        }
-        if let Some(reason) = self.population_refusal(player, unit_type) {
-            self.rejections.push(Rejected { player, reason });
             return;
         }
         if !self.pay(
@@ -139,8 +124,11 @@ impl Sim {
             .expect("buildings that train have an owner");
         let (used, space) = self.population(owner);
         let full = used + u32::from(pop_cost) > space;
-        if full && self.units[i].progress == Fixed::ZERO {
-            // Houses were lost after queuing: the unit waits before it starts.
+        if self.units[i].progress == Fixed::ZERO
+            && used + self.admitted_population(owner) + u32::from(pop_cost) > space
+        {
+            // No room for the next unit: it is paid for but halted until there is
+            // room. Each start counts the units admitted before it (`U-POP-1`).
             self.tell_population_full(owner, space);
             return;
         }
@@ -420,25 +408,37 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_is_refused_when_the_population_has_no_room() {
-        // Room for 5, 3 villagers alive: two more fit, the third queued does not.
+    fn a_unit_waits_without_room_and_starts_when_room_appears() {
+        // Room for 5, 3 villagers alive: two more fit, the third waits.
         let villagers = (0..3)
             .map(|i| unit(Some(P0), VILLAGER, 10, 2 + i))
             .collect();
         let mut sim = sim_with(grass(), villagers);
         let food = sim.stockpile(P0)[0];
-        sim.step(&[train(&sim, TC, VILLAGER), train(&sim, TC, VILLAGER)])
-            .unwrap();
-        assert_eq!(sim.unit(TC).unwrap().queue().len(), 2);
-        let paid = sim.stockpile(P0)[0];
-        sim.step(&[train(&sim, TC, VILLAGER)]).unwrap();
-        assert_eq!(sim.unit(TC).unwrap().queue().len(), 2, "no queue entry");
-        assert_eq!(sim.stockpile(P0)[0], paid, "nothing taken");
-        assert!(paid < food);
-        assert!(sim.rejections().contains(&Rejected {
-            player: P0,
-            reason: Rejection::NeedHouses,
-        }));
+        sim.step(&[
+            train(&sim, TC, VILLAGER),
+            train(&sim, TC, VILLAGER),
+            train(&sim, TC, VILLAGER),
+        ])
+        .unwrap();
+        assert_eq!(sim.stockpile(P0)[0], food - 150, "all three paid");
+        let mut told = false;
+        for _ in 0..1200 {
+            sim.step(&[]).unwrap();
+            told |= sim.rejections().contains(&Rejected {
+                player: P0,
+                reason: Rejection::NeedHouses,
+            });
+        }
+        assert!(told);
+        assert_eq!(sim.unit(TC).unwrap().queue().len(), 1, "third is halted");
+        assert_eq!(sim.unit(TC).unwrap().progress, Fixed::ZERO);
+        // A villager dies: room, and the third starts.
+        sim.units.retain(|u| u.id != UnitId(1));
+        for _ in 0..600 {
+            sim.step(&[]).unwrap();
+        }
+        assert!(sim.unit(TC).unwrap().queue().is_empty());
     }
 
     #[test]

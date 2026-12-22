@@ -681,9 +681,7 @@ pub fn action_buttons(
             name: t.name.clone(),
             key,
             cost: cost_text(cost),
-            // Greyed out too while the population has no room; the click
-            // still goes to the sim, which says why.
-            affordable: affordable(cost) && sim.population_refusal(player, id).is_none(),
+            affordable: affordable(cost),
             unlocked: true,
         });
     }
