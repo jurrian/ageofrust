@@ -652,21 +652,31 @@ pub fn action_buttons(
             unlocked: sim.meets_requirements(player, id),
         });
     }
-    for &(key, name) in &TRAIN_KEYS {
-        let Some(id) = data.unit_type_id(name) else {
-            continue;
-        };
-        if !sim.is_available(player, id) || able_to(sim, selected, Ability::Train(id)).is_empty() {
-            continue;
-        }
-        let cost = &data.unit_type(id).cost;
+    // Everything the selected buildings train that the player's civ has and
+    // the researched techs enable, in the order of the data's train buttons
+    // (as The Age of Kings hides what is not enabled yet, so do we).
+    let mut trains: Vec<oar_data::UnitTypeId> = selected
+        .iter()
+        .filter_map(|&id| sim.unit(id))
+        .filter(|u| u.owner == Some(player) && u.is_complete())
+        .flat_map(|u| sim.type_of(u).train_ids.iter().copied())
+        .filter(|&t| sim.is_available(player, t) && sim.meets_requirements(player, t))
+        .collect();
+    trains.sort_by_key(|&t| (data.unit_type(t).train_button, t));
+    trains.dedup();
+    for id in trains {
+        let t = data.unit_type(id);
+        let key = TRAIN_KEYS
+            .iter()
+            .find(|(_, name)| *name == t.name)
+            .map_or(String::new(), |&(key, _)| key_name(key));
         buttons.push(ActionButton {
             kind: ActionKind::Train(id),
-            name: name.to_string(),
-            key: key_name(key),
-            cost: cost_text(cost),
-            affordable: affordable(cost),
-            unlocked: sim.meets_requirements(player, id),
+            name: t.name.clone(),
+            key,
+            cost: cost_text(&t.cost),
+            affordable: affordable(&t.cost),
+            unlocked: true,
         });
     }
     // A building with units inside can let them out.
@@ -1771,6 +1781,28 @@ mod tests {
             action_buttons(&sim, sandbox::LOCAL_PLAYER, &BTreeSet::new()).is_empty(),
             "nothing selected, nothing offered"
         );
+    }
+
+    #[test]
+    fn a_building_offers_what_it_trains_once_the_age_enables_it() {
+        let data =
+            Arc::new(GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap());
+        let mut setup = sandbox::setup(&data);
+        setup.units.push(oar_sim::StartUnit {
+            owner: Some(sandbox::LOCAL_PLAYER),
+            unit_type: data.unit_type_id("barracks").unwrap(),
+            pos: oar_core::Tile::new(20, 20).center(),
+        });
+        let sim = Sim::new(data, &setup).unwrap();
+        let buttons = action_buttons(&sim, sandbox::LOCAL_PLAYER, &one(&sim, "barracks"));
+        let names: Vec<&str> = buttons
+            .iter()
+            .filter(|b| matches!(b.kind, ActionKind::Train(_)))
+            .map(|b| b.name.as_str())
+            .collect();
+        // The Spearman waits for the Feudal Age; the Archer (not a keyed
+        // unit of this building) shows where it is trained.
+        assert_eq!(names, ["militia"]);
     }
 
     #[test]

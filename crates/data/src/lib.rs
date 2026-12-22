@@ -120,6 +120,10 @@ pub struct UnitType {
     /// each train location its own time).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub train_times: Vec<TrainTime>,
+    /// The place of its train button in its building's panel (the data's
+    /// button id; 0 when unknown), which orders the buttons.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub train_button: u8,
     /// Population taken.
     #[serde(default)]
     pub pop_cost: u8,
@@ -1351,6 +1355,7 @@ impl GameData {
             u.bonus_damage_resistance.hash_state(&mut h);
             u.line_of_sight.hash_state(&mut h);
             u.create_time.hash_state(&mut h);
+            u.train_button.hash_state(&mut h);
             for t in &u.train_times {
                 self.unit_type_id(&t.building)
                     .map(|b| b.0)
@@ -1620,7 +1625,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 43;
+pub const DATA_FORMAT: u32 = 44;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

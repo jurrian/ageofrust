@@ -35,8 +35,8 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 ## Movement
 
 ### U-MOVE-1 Units colliding and pushing
-- **Ours:** only building footprints block the way; units walk through each other and stand on top of each other (`Sim::grid`, `crates/sim/src/sim.rs`).
-- **Known:** DE units keep apart and push each other; the rules are not in the data.
+- **Ours:** building footprints block the way. Each unit takes room of its AoK collision size (`radius`, from the data's `collision_size`): a group ordered to one point gets spots around it on a square lattice one collision diameter (of the group's largest unit) apart, nearest spots first, in the order the command lists the units, bent onto the end of the one route to the point; an idle unit that overlaps another standing unit (idle or working, land with land, ships with ships) steps away from it each tick, at most its walking step, never onto a tile it cannot enter (of two on one spot, the later unit steps off, in a direction set by its id). Walking units pass through each other and do not push working units (`crates/sim/src/collision.rs`).
+- **Known:** DE units keep apart and push each other; the rules are not in the data. AoK has formations for groups (U-MOVE-2) and, by forum reports, units that block each other rather than make room; its obstruction code is not read yet.
 - **Find it:** the executable (the movement code), or measure in DE.
 
 ### U-MOVE-2 Group movement and formations
@@ -222,6 +222,11 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** whether DE stops before the training starts, or at the end.
 - **Find it:** measure in DE.
 
+### U-POP-1 How often the full-population message repeats
+- **Known:** `LANGUAGE.DLL` has "You need more houses to continue unit production." (3075), "You have reached your population limit." (3046) and "You need to build more houses." (3005); the population indicator flashes when houses are needed (string 43205).
+- **Ours:** a building whose unit is done but has no room tells its player once a second with 3075, or with 3046 at the limit of 200; the population number in the top bar turns red while that message shows (`Rejection::NeedHouses`, `PopulationLimit`).
+- **Find it:** where `EMPIRES2.EXE` uses these strings, for when and how often; whether a sound plays.
+
 ### U-PROD-4 Where a trained unit appears
 - **Ours:** on the first free tile in up to 3 rings around the building (`free_tile_around`).
 - **Unknown:** DE's side of the building, its order, and the gather point.
@@ -377,6 +382,13 @@ The open questions about random maps (areas, elevation, cliffs, connections and 
 - **Ours:** the foundation is drawn over the building's tiles from the start, and taken away with it; the map's tiles do not change. The construction terrains (Farm Cnst1 to 3) and the exhausted farm (Farm2) are not shown.
 - **Find it:** where `EMPIRES2.EXE` sets a tile's terrain when a building is placed, built or exhausted.
 
+## Interface
+
+### U-HUD-1 Which frame of the command icons is which button
+- **Known:** `interfac.drs` resource 50721 holds the command buttons' icons (69 frames of 36 by 36).
+- **Ours:** the build menus' buttons use frames 30 (hammer and purse: economic) and 31 (hammer and sword: military), Back 0, Unload 2 and the four stances 11, 10, 9 and 50, matched by looking at the pictures (`COMMAND_ICONS`, `crates/convert/src/aok/art.rs`).
+- **Find it:** the command button table in `EMPIRES2.EXE`, which gives each button its frame.
+
 ## The data itself
 
 ### U-DATA-1 Task kind 109
@@ -475,3 +487,7 @@ Probed the protection to judge whether to crack it. Findings:
 - **Found so far:** the code behind DE's XS functions is at `0x141815000` to `0x141820000` (138 functions, decompiled to `~/.cache/oar-re/out/xs_range.c`), found through their error messages such as "Unit ID %d is of the incorrect master type" (`0x143311b40`). Unit lookup: `FUN_141616cf0(FUN_140d6c9e0(_DAT_1443552b8), id)`. A unit's type record is `*(unit + 0x10) - 0x4ef290fb1bb31c56`, with the master type at `+8` (70 creatable, 80 building).
 - **What makes it slow:** no symbols and no game class names, encrypted fields (`field ^ K1 ^ K2`, `pointer + K`), virtual calls, and functions split into chunks. Count on hours per rule.
 - **A good way in:** start from an XS function that reads the value (the 190 XS signatures are in `~/.cache/oar-re/xs_signatures.txt`), or from a resource slot number or task type number used as a constant, then follow the field to the code that uses it.
+
+## U-FELLED-TREE-HOLD: how long a felled trunk lies
+
+AoK's tree has a dying graphic (the trunk, `TREEA_SN`, two still variants) and a dead unit (the stump). The data holds no time for the trunk's life. The game shows the trunk for 5 seconds (`STILL_CORPSE_HOLD`), then fades it over 2 seconds, with the stump already placed. Source to read: the executable's dying-unit decay code.

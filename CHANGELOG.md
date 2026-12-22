@@ -7,10 +7,39 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.35.1] - 2026-12-22
+
 ### Fixed
 
 - **Multiplayer lobby:** while players wait in the lobby, the game is not shown, heard or simulated behind it; the lobby is a plain screen until the host starts the match.
 - **Multiplayer start:** the lobby offers every converted Age of Kings map (Arabia first) and starts on one; a map that cannot start shows its reason in the lobby instead of ending the game.
+
+## [0.35.0] - 2026-12-22
+
+### Fixed
+
+- **Every building trains its units:** a selected building now offers everything The Age of Kings lets it train for your civilisation, such as the Spearman at the Barracks, the siege weapons, the monks, the ships and the unique units at the Castle, in AoK's button order. A unit shows once the technology that enables it is researched, as in AoK.
+- **The build menus have their icons:** the villager's Economic and Military building buttons, Back, Unload and the stance buttons show The Age of Kings' own button pictures.
+- **A full population is made clear:** when a building has a unit ready but no room for it, the game says "You need more houses to continue unit production." (or "You have reached your population limit." at 200), and the population number in the top bar turns red while the message shows, as in The Age of Kings.
+
+### Changed
+
+- **Compatibility:** the converted data format is 44 (train button order), and the interface is converted again for the new icons; the game converts your data again at the next start.
+
+## [0.34.2] - 2026-12-22
+
+### Fixed
+
+- **Units no longer stand on top of each other:** a group sent to one point spreads out around it, and idle units that overlap step apart, each keeping the room its size in The Age of Kings' data gives it. They are never pushed into buildings, trees or water. Walking units still pass through each other for now.
+- **Multiplayer:** the protocol number is 57 and the replay format 6, so this version cannot play against older ones or play back older replays.
+
+## [0.34.1] - 2026-12-22
+
+### Fixed
+
+- **Units face the way they walk:** The Age of Kings' sprites start at south, the game at east, so units walked sideways; the angles are now reordered when converting (sprite stage version 7: the game converts your sprites again at the next start).
+- **Villagers use the right animations:** each job takes its working and carrying animations from The Age of Kings' own task data. Farmers get their own, repairers and builders hammer, and a gatherer without a working animation no longer shows the fighting one.
+- **Felled trees:** the trunk now lies for a few seconds, left or right, before fading, with the stump beneath it.
 
 ## [0.34.0] - 2026-12-20
 
