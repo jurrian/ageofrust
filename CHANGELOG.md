@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- **New units no longer stand still at a blocked gather point:** a unit trained at a building whose gather point lies on a tree, a building or a wall now walks to the nearest tile it can reach, instead of staying where it appeared. Network protocol raised to 60.
+
 ## [0.37.0] - 2026-12-22
 
 ### Fixed

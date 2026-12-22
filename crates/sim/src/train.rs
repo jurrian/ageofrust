@@ -4,7 +4,7 @@
 //! second per second; a finished unit waits while the population is full or no
 //! tile around the building is free.
 
-use oar_core::{Fixed, Tile};
+use oar_core::{Fixed, Phys2, Tile};
 use oar_data::UnitTypeId;
 
 use crate::command::{PlayerId, Rejected, Rejection, TICKS_PER_SECOND};
@@ -21,6 +21,9 @@ pub const MAX_POPULATION: u32 = 200;
 
 /// How many rings of tiles around a building are searched for a free tile.
 const SPAWN_RINGS: i32 = 3;
+
+/// How far from a blocked gather point a new unit looks for a tile to walk to.
+const GATHER_POINT_RINGS: i32 = 6;
 
 impl Sim {
     /// A player's population: (used by its units, space of its complete buildings).
@@ -158,13 +161,32 @@ impl Sim {
             let new_id = self.units[new].id;
             self.order_garrison(owner, &[new_id], house);
         } else if let Some(point) = point
-            && let Some(path) =
-                crate::pathfinding::find_path(&self.grid_of(new), tile.center(), point)
+            && let Some(path) = self.path_to_gather_point(new, tile.center(), point)
             && !path.is_empty()
         {
             self.units[new].path = path;
             self.units[new].task = crate::unit::Task::Move;
         }
+    }
+
+    /// The way for the new unit `i` from `from` to a gather point. A point on a
+    /// tree, a building or a wall cannot be entered, so the unit walks to the
+    /// nearest tile it can reach instead of staying where it appeared
+    /// (stand-in, `U-PROD-4`).
+    fn path_to_gather_point(&self, i: usize, from: Phys2, point: Phys2) -> Option<Vec<Phys2>> {
+        let grid = self.grid_of(i);
+        if let Some(path) = crate::pathfinding::find_path(&grid, from, point) {
+            return Some(path);
+        }
+        let centre = point.tile();
+        (1..=GATHER_POINT_RINGS)
+            .flat_map(|r| {
+                let ring = (-r..=r).flat_map(move |se| (-r..=r).map(move |ne| (ne, se)));
+                ring.filter(move |&(ne, se)| ne.abs() == r || se.abs() == r)
+            })
+            .map(|(ne, se)| Tile::new(centre.ne + ne, centre.se + se))
+            .filter(|&t| grid.cost(t).is_some())
+            .find_map(|t| crate::pathfinding::find_path(&grid, from, t.center()))
     }
 
     /// The first free, passable tile in the rings around unit `i`'s footprint.
@@ -187,7 +209,7 @@ impl Sim {
 
 #[cfg(test)]
 mod tests {
-    use oar_core::{Phys2, Tile};
+    use oar_core::{Fixed, Phys2, Tile};
     use oar_data::{CivId, TerrainId, UnitTypeId};
 
     use crate::command::{Command, CommandPayload, PlayerId, Rejected, Rejection};
@@ -287,6 +309,34 @@ mod tests {
         );
         assert!(sim.unit(TC).unwrap().queue().is_empty());
         assert_eq!(sim.population(P0), (1, 5));
+    }
+
+    #[test]
+    fn a_unit_sent_to_a_gather_point_on_a_tree_walks_to_the_tree() {
+        // The player set the gather point on a tree: its tile cannot be
+        // entered, and the new villager used to stand where it appeared.
+        let tree = Tile::new(12, 5);
+        let mut sim = sim_with(grass(), vec![unit(None, TREE, tree.ne, tree.se)]);
+        let set = Command {
+            tick: sim.tick(),
+            player: P0,
+            payload: CommandPayload::SetGatherPoint {
+                buildings: vec![TC],
+                at: tree.center(),
+            },
+        };
+        sim.step(&[set, train(&sim, TC, VILLAGER)]).unwrap();
+        ticks_to_next_unit(&mut sim, 600);
+        let id = sim.units().last().unwrap().id;
+        for _ in 0..400 {
+            sim.step(&[]).unwrap();
+        }
+        let at = sim.unit(id).unwrap().pos;
+        assert!(
+            (at - tree.center()).length() < Fixed::from_int(3),
+            "the villager stayed at {:?}",
+            at.tile()
+        );
     }
 
     #[test]
