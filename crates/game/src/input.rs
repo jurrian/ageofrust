@@ -961,6 +961,14 @@ pub fn hotkeys(
         return;
     }
     let game = &mut *game;
+    // Delete (or Backspace) deletes the selection, with no question asked.
+    if (keys.just_pressed(KeyCode::Delete) || keys.just_pressed(KeyCode::Backspace))
+        && !game.selected.is_empty()
+    {
+        let units = game.selected.iter().copied().collect();
+        game.pending.push(CommandPayload::Delete { units });
+        return;
+    }
     if let Some(table) = content.hotkeys.as_deref() {
         // DE's keys: the buttons on show, with their own keys.
         let held = Modifiers {

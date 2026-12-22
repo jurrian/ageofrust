@@ -677,6 +677,7 @@ mod tests {
                 | CommandPayload::Repair { units, .. }
                 | CommandPayload::PickUp { units, .. }
                 | CommandPayload::Deposit { units, .. }
+                | CommandPayload::Delete { units }
                 | CommandPayload::Move { units, .. } => {
                     assert!(units.iter().all(own), "{c:?}")
                 }

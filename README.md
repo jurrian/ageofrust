@@ -53,6 +53,14 @@ Edition, so the units, civilisations, technologies, maps and sounds come from th
 It is early software: version 0.x. Expect missing features and rough edges. The full list of what is
 done and what waits is in [CHANGELOG.md](CHANGELOG.md) and [docs/TODO.md](docs/TODO.md).
 
+## Downloads
+
+Every push to `main` builds the game (`oar-game`) and the converter (`oar-convert`) for Windows, macOS
+(Apple silicon and Intel) and Ubuntu. Open the latest run of **Build executables** under the
+repository's *Actions* tab and download the archive for your system from its *Artifacts* (kept 30 days;
+a signed-in GitHub account is needed). The archives hold no game assets: the game asks for your own
+copy of The Age of Kings on first start (see below).
+
 ## Getting The Age of Kings
 
 The game plays by the rules of *Age of Empires II: The Age of Kings* and needs **your own copy** of it:

@@ -316,6 +316,32 @@ mod tests {
     }
 
     #[test]
+    fn a_gatherer_whose_carcass_is_gone_goes_on_to_the_next_animal_nearby() {
+        let data = data("300");
+        let (sheep, carcass) = (id(&data, "sheep"), id(&data, "deer_carcass"));
+        let mut sim = sim_of(
+            &data,
+            &[
+                (Some(P0), VILLAGER, 5, 5),
+                (Some(P0), sheep, 8, 5),
+                (None, carcass, 6, 5),
+                (None, sheep, 20, 20),
+            ],
+        );
+        sim.units[2].supply_left = Some(1);
+        sim.step(&gather(&[0], 2)).unwrap();
+        run(&mut sim, 600);
+        assert!(sim.unit(UnitId(1)).is_none(), "the sheep nearby was killed");
+        assert!(sim.unit(UnitId(3)).is_some(), "the one far away was left");
+        let carried = sim
+            .unit(UnitId(0))
+            .unwrap()
+            .carrying
+            .map_or(0, |c| c.1.raw());
+        assert!(carried > 1 << 16, "it gathered on from the second carcass");
+    }
+
+    #[test]
     fn a_carcass_rots_while_it_lies_and_goes_when_its_food_is_gone() {
         let data = rotting_data();
         let game = id(&data, "game");
