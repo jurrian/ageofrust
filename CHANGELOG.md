@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Every building trains its units:** a selected building now offers everything The Age of Kings lets it train for your civilisation, such as the Spearman at the Barracks, the siege weapons, the monks, the ships and the unique units at the Castle, in AoK's button order. A unit shows once the technology that enables it is researched, as in AoK.
+- **The build menus have their icons:** the villager's Economic and Military building buttons, Back, Unload and the stance buttons show The Age of Kings' own button pictures.
+- **A full population is made clear:** when a building has a unit ready but no room for it, the game says "You need more houses to continue unit production." (or "You have reached your population limit." at 200), and the population number in the top bar turns red while the message shows, as in The Age of Kings.
+
+### Changed
+
+- **Compatibility:** the converted data format is 44 (train button order), and the interface is converted again for the new icons; the game converts your data again at the next start.
+
 ## [0.34.0] - 2026-12-20
 
 ### Changed

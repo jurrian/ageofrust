@@ -397,6 +397,9 @@ pub fn convert_units_with(
         let Some(&(_, first_time)) = kept.first() else {
             continue;
         };
+        if let Some(l) = c.first_location() {
+            types[me].train_button = u8::try_from(l.button_id).unwrap_or(0);
+        }
         if Some(first_time) != c.first_location().map(|l| l.train_time) {
             types[me].create_time = Some(at_least(
                 Fixed::from_int(i32::from(first_time)),
@@ -741,6 +744,7 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         cost,
         create_time,
         train_times: Vec::new(),
+        train_button: 0,
         pop_cost: storage(POP_COST).map_or(0, |n| u8::try_from(n).unwrap_or(u8::MAX)),
         pop_space: storage(POP_SPACE).map_or(0, |n| u8::try_from(n).unwrap_or(u8::MAX)),
         trains: Vec::new(),

@@ -124,3 +124,54 @@ pub fn export_terrains(
     std::fs::write(out.join("textures.ron"), ron).map_err(|e| e.to_string())?;
     Ok(tiles.len())
 }
+
+/// The resource id of the command buttons' icons in `interfac.drs`.
+const COMMAND_ICONS_ID: i32 = 50721;
+
+/// The command buttons the panel names, with their frame in
+/// [`COMMAND_ICONS_ID`] (`U-HUD-1`: frames matched by looking at them).
+const COMMAND_ICONS: [(&str, usize); 8] = [
+    ("economic", 30),
+    ("military", 31),
+    ("back", 0),
+    ("unload", 2),
+    ("Aggressive stance", 11),
+    ("Defensive stance", 10),
+    ("Stand ground stance", 9),
+    ("No attack stance", 50),
+];
+
+/// Writes the command buttons' icons as `<out>/units/<name>.png`, where the
+/// panel looks for the icon of a button by its name; returns how many.
+pub fn export_command_icons(aok: &Path, out: &Path, report: &mut Report) -> Result<usize, String> {
+    let interfac = drs::files(&drs::read(aok, "interfac.drs")?)?;
+    let palette = slp::palette(
+        interfac
+            .get(&PALETTE_ID)
+            .ok_or("interfac.drs has no palette")?,
+    )?;
+    let frames = slp::frames(
+        interfac
+            .get(&COMMAND_ICONS_ID)
+            .ok_or("interfac.drs has no command icons")?,
+        &palette,
+    )?;
+    let dir = out.join("units");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let mut written = 0;
+    for (name, frame) in COMMAND_ICONS {
+        let Some(Some(f)) = frames.get(frame) else {
+            report.note("command icons missing");
+            continue;
+        };
+        crate::sprites::write_png(
+            &dir.join(format!("{name}.png")),
+            f.width,
+            f.height,
+            png::ColorType::Rgba,
+            &f.rgba,
+        )?;
+        written += 1;
+    }
+    Ok(written)
+}

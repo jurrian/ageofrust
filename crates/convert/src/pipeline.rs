@@ -27,7 +27,7 @@ macro_rules! say {
 /// it are made again.
 const SPRITES_VERSION: u32 = 6;
 const SOUNDS_VERSION: u32 = 1;
-const UI_VERSION: u32 = 1;
+const UI_VERSION: u32 = 2;
 
 /// What a conversion reads: the rules of one game, and the art of DE.
 #[derive(Clone, Copy, Debug)]
@@ -313,6 +313,7 @@ pub fn convert_install(
     let fp = Fingerprint::default()
         .with(&game_fp.to_le_bytes())
         .with(&UI_VERSION.to_le_bytes())
+        .with(&[u8::from(install.aok.is_some() && install.ruleset == Ruleset::Aok)])
         .with_debug(&styles)
         .with_debug(&rules.civ_art)
         .with_debug(&wanted)
@@ -331,6 +332,11 @@ pub fn convert_install(
         );
         let icons = crate::icons::export(game_path, &out.join("ui/icons"), &wanted, report)?;
         say!(say, "wrote {icons} unit, building and technology icons");
+        // The Age of Kings' rules put its own command buttons on top.
+        if let (Ruleset::Aok, Some(aok)) = (install.ruleset, install.aok) {
+            let n = crate::aok::art::export_command_icons(aok, &out.join("ui/icons"), report)?;
+            say!(say, "wrote {n} command button icons");
+        }
         Ok(())
     })?;
     tell("interface", outcome, say);

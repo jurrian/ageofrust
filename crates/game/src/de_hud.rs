@@ -6,7 +6,7 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use bevy::ui_widgets::Button;
-use oar_sim::{PlayerId, Sim};
+use oar_sim::{PlayerId, Rejection, Sim};
 
 use crate::skin::{ArtButton, ButtonArt, ButtonState, Skin, StyleArt};
 use crate::{AppState, Game, HudNode};
@@ -348,7 +348,7 @@ fn skin_art_button(art: ButtonArt) -> impl Bundle {
 pub fn update_top_bar(
     game: Res<Game>,
     style: Option<Res<DeStyle>>,
-    mut numbers: Query<(&BarNumber, &mut Text)>,
+    mut numbers: Query<(&BarNumber, &mut Text, &mut TextColor)>,
     mut shield: Query<&mut ArtButton, With<AgeShield>>,
 ) {
     if numbers.is_empty() {
@@ -364,7 +364,21 @@ pub fn update_top_bar(
             .position(|&(s, _)| s == stock)
             .map_or(0, |slot| counts.gatherers[slot])
     };
-    for (number, mut text) in &mut numbers {
+    // The population number flashes red while the game says houses are needed.
+    let full = game.feedback.as_ref().is_some_and(|(m, _)| {
+        [Rejection::NeedHouses, Rejection::PopulationLimit]
+            .iter()
+            .any(|r| *m == r.to_string())
+    });
+    for (number, mut text, mut color) in &mut numbers {
+        let wanted = if full && *number == BarNumber::Population {
+            Color::srgb(1.0, 0.2, 0.2)
+        } else {
+            Color::WHITE
+        };
+        if color.0 != wanted {
+            color.0 = wanted;
+        }
         let new = match *number {
             BarNumber::Stock(i) => values.stockpile[i].clone(),
             BarNumber::Gatherers(i) => gatherers(i).to_string(),
