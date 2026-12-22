@@ -817,6 +817,8 @@ mod tests {
                 unit(Some(P0), barracks, 4, 4),
                 unit(Some(P0), militia, 10, 10),
                 unit(Some(P1), militia, 12, 12),
+                // Room for the unit the last step trains.
+                unit(Some(P0), data.unit_type_id("house").unwrap(), 15, 15),
             ],
         };
         let mut sim = Sim::new(data, &setup).unwrap();

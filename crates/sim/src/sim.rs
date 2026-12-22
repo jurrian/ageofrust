@@ -287,7 +287,7 @@ impl Sim {
         let mut gates = vec![0u8; tiles];
         for unit in &self.units {
             let t = self.type_of(unit);
-            if let Some(size) = t.footprint {
+            if let Some(size) = t.footprint.filter(|_| !t.passable) {
                 let gate_of = t
                     .gate
                     .then(|| unit.owner.filter(|_| unit.is_complete()))
@@ -716,6 +716,7 @@ impl Sim {
         self.step_shots();
         self.relic_income();
         self.convert_livestock();
+        self.rot_carcasses();
         self.remove_exhausted_sites();
         self.decay_units();
         self.remove_dead();

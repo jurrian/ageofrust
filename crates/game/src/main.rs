@@ -1186,6 +1186,18 @@ fn sync_views(
             ));
             continue;
         }
+        // A field without a sprite, such as AoK's dead farm, is only its
+        // foundation terrain.
+        if unit_type.passable && unit_type.foundation.is_some() {
+            commands.spawn((
+                UnitView(unit.id, unit.is_complete()),
+                voice,
+                DespawnOnExit(AppState::Playing),
+                Transform::from_translation(Vec3::new(0.0, 0.0, -10.0)),
+                Visibility::default(),
+            ));
+            continue;
+        }
         let shape = match unit_type.footprint {
             Some(size) => {
                 // Slightly smaller than the footprint, so neighbouring trees stay distinguishable.

@@ -618,11 +618,13 @@ pub(crate) fn effect_in(
             .is_some_and(|u| {
                 ["VMBLD", "VFBLD", "VMREP", "VFREP"].contains(&u.object.tail.name.as_str())
             });
-    // The farmer's and the hunter's rates are the villager's, for farms and carcasses.
+    // The farmer's, the hunter's and the shepherd's rates are the
+    // villager's, for farms, carcasses and livestock.
     let attribute = match (e.attr_c, e.attr_a) {
         (13, 259) => Some(Attribute::FarmRate),
         (14, 259) => Some(Attribute::FarmCapacity),
         (13, 122) => Some(Attribute::HuntRate),
+        (13, 592) => Some(Attribute::HerdRate),
         _ => None,
     };
     if let (Some(attribute), Some(villager), true) = (

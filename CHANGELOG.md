@@ -7,10 +7,27 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.37.2] - 2026-12-22
+
 ### Fixed
 
 - **Every technology has its button:** a research building shows the technologies it researches as soon as their earlier technologies are done, as in The Age of Kings, and greys out the ones you cannot start yet, with the reason in the tooltip (the Feudal Age at the Town Center says "Requires 2 of: ..." buildings). Before, the Feudal, Castle and Imperial Age buttons only appeared once their buildings stood. The buttons follow the game's own order, and more than nine can show.
-- **Compatibility:** the converted data format is 46; the game converts your data again at the next start.
+- **Compatibility:** the converted data format is 47; the game converts your data again at the next start.
+
+## [0.37.1] - 2026-12-22
+
+### Fixed
+
+- **Training needs room:** a unit is only queued when the population has room for it, counting the units you already have and those waiting in training queues. Without room nothing is queued or paid, you get "You need more houses to continue unit production." (or "You have reached your population limit."), and the train button is greyed out.
+- **Multiplayer:** the protocol number is 60, so this version cannot play against older ones.
+
+## [0.37.0] - 2026-12-22
+
+### Fixed
+
+- **Farms work as in The Age of Kings:** only one villager works a farm; a second one sent to it stands idle. The farmer stands in the field, and units walk across farms. An exhausted farm becomes a dead farm, drawn as AoK's fallow field, which lasts three minutes; right-click it with a villager to rebuild the farm, or place any building over it.
+- **Meat as in The Age of Kings:** the food in a carcass (sheep, deer, boar) rots away while it lies, gathered or not, at each animal's own rate (a sheep or deer loses 1 food every 4 seconds, a boar 2 every 5), and the carcass stays until its food is gone. A hunter carries up to 35 food a trip, a shepherd gathers sheep at 0.33 food a second and a villager fishing from the shore at 0.43, all from AoK's data.
+- **Compatibility:** the converted data format is 46 and the protocol number 59, so this version cannot play against older ones; the game converts your data again at the next start.
 
 ## [0.36.0] - 2026-12-22
 
