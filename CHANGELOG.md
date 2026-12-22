@@ -7,6 +7,11 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Gatherers carry on when their resource runs out:** a villager whose sheep, deer, tree, bush, mine, fish or farm is used up or has rotted away goes on to the nearest one of the same kind within its search radius (4 tiles) of where it worked, and picks up a half-full load there instead of delivering first. A shepherd or hunter whose carcass is gone kills the nearest live animal of the same kind. A full villager delivers first and returns to the new one; only with nothing near does it deliver and go idle.
+- **Compatibility:** the protocol number is 65, so this version cannot play against older ones.
+
 ## [0.40.2] - 2026-12-22
 
 ### Fixed
