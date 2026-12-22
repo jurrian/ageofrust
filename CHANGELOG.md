@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.45.1] - 2026-12-22
+
+### Fixed
+
+- A farm can now be placed where units are standing, as in The Age of Kings; they simply walk on across it.
+
 ## [0.45.0] - 2026-12-22
 
 ### Changed

@@ -93,10 +93,14 @@ impl Sim {
             return false;
         };
         let tiles: Vec<Tile> = footprint_tiles(at, size).collect();
-        let free = !self
-            .units
-            .iter()
-            .any(|u| !self.built_over(u) && self.covers(u, &tiles));
+        // A passable building (a farm) may be laid under walking units, which
+        // AoK lets stand on it; everything else must be clear of them.
+        let passable = self.unit_type(None, unit_type).passable;
+        let free = !self.units.iter().any(|u| {
+            !self.built_over(u)
+                && !(passable && self.type_of(u).speed.is_some())
+                && self.covers(u, &tiles)
+        });
         if self.unit_type(None, unit_type).shore {
             // A dock stands half on land, half on water.
             let (land, sea) = (self.grid_for(false), self.grid_for(true));
@@ -646,6 +650,21 @@ mod tests {
         assert!(sim.can_place(HOUSE, Tile::new(6, 6)));
         assert!(!sim.can_place(HOUSE, Tile::new(9, 9)));
         assert!(!sim.can_place(HOUSE, Tile::new(15, 15)));
+    }
+
+    #[test]
+    fn a_passable_building_may_be_placed_under_walking_units() {
+        let ron = include_str!("../../../assets/sandbox.ron").replacen(
+            "(name: \"house\", hp: 550,",
+            "(name: \"house\", passable: true, hp: 550,",
+            1,
+        );
+        let farm = std::sync::Arc::new(oar_data::GameData::from_ron(&ron).unwrap());
+        let units = vec![unit(Some(P0), VILLAGER, 6, 6)];
+        let sim = sim_with_data(farm, [500; 4], units.clone());
+        assert!(sim.can_place(HOUSE, Tile::new(6, 6)));
+        // A solid building is still kept off the tile a villager stands on.
+        assert!(!sim_with([500; 4], units).can_place(HOUSE, Tile::new(6, 6)));
     }
 
     #[test]
