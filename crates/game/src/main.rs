@@ -330,6 +330,7 @@ fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
     menu::add(app);
     action_ui::add(app);
     app.add_observer(de_hud::on_panel_button);
+    app.add_observer(de_hud::on_queue_click);
     audio::add(app);
 }
 

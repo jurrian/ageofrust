@@ -474,6 +474,45 @@ mod tests {
     }
 
     #[test]
+    fn cancelling_refunds_the_price_and_the_next_item_starts_from_zero() {
+        let mut sim = sim();
+        let cancel = |sim: &Sim, index| {
+            command(
+                sim,
+                CommandPayload::CancelProduction {
+                    building: TC,
+                    index,
+                },
+            )
+        };
+        sim.step(&research(&sim, TC, LOOM)).unwrap();
+        sim.step(&command(
+            &sim,
+            CommandPayload::Train {
+                building: TC,
+                unit_type: VILLAGER,
+            },
+        ))
+        .unwrap();
+        let after_both = sim.stockpile(P0);
+        for _ in 0..40 {
+            sim.step(&[]).unwrap();
+        }
+        // Nonsense is ignored.
+        sim.step(&cancel(&sim, 9)).unwrap();
+        assert_eq!(sim.unit(TC).unwrap().queue().len(), 2);
+        // The villager behind loom goes back first: its food returns.
+        sim.step(&cancel(&sim, 1)).unwrap();
+        assert_eq!(sim.stockpile(P0)[0], after_both[0] + 50);
+        // Cancelling loom in progress gives back its price, and it can be chosen again.
+        sim.step(&cancel(&sim, 0)).unwrap();
+        assert_eq!(sim.stockpile(P0), [1000; 4]);
+        assert!(sim.unit(TC).unwrap().queue().is_empty());
+        assert_eq!(sim.unit(TC).unwrap().progress(), Fixed::ZERO);
+        assert!(sim.can_research(P0, TC, LOOM));
+    }
+
+    #[test]
     fn effects_change_only_the_researching_player() {
         let mut sim = sim();
         sim.complete_research(P0, LOOM);

@@ -229,6 +229,11 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** whether AoK refuses at the order or lets it queue and wait.
 - **Find it:** where `EMPIRES2.EXE` uses strings 3075 and 3046 (the train command handler).
 
+### U-PROD-5 Cancelling a queued item
+- **Ours:** clicking a queue icon cancels that item (`CancelProduction`): the whole price comes back, including for the item in progress, whose progress is lost; later items move up. A unit is refunded at the cost of its type now (an upgrade may have changed it since); a technology at its price for the civilisation. AoK's Delete key destroys the building, so there is no cancel hotkey.
+- **Unknown:** the exact refund in the executable (known from play to be the full cost).
+- **Find it:** the cancel handler of the queue in `EMPIRES2.EXE`.
+
 ### U-POP-1 How often the full-population message repeats
 - **Known:** `LANGUAGE.DLL` has "You need more houses to continue unit production." (3075), "You have reached your population limit." (3046) and "You need to build more houses." (3005); the population indicator flashes when houses are needed (string 43205).
 - **Ours:** a building whose unit is done but has no room tells its player once a second with 3075, or with 3046 at the limit of 200; the population number in the top bar turns red while that message shows (`Rejection::NeedHouses`, `PopulationLimit`).

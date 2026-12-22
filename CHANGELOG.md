@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Added
+
+- **Cancel training and research:** click an icon in a building's queue to cancel it. The whole price comes back, the next item moves up and starts from zero, and a cancelled technology can be chosen again.
+
 ## [0.40.2] - 2026-12-22
 
 ### Fixed
