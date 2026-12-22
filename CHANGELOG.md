@@ -7,6 +7,11 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Every technology has its button:** a research building shows the technologies it researches as soon as their earlier technologies are done, as in The Age of Kings, and greys out the ones you cannot start yet, with the reason in the tooltip (the Feudal Age at the Town Center says "Requires 2 of: ..." buildings). Before, the Feudal, Castle and Imperial Age buttons only appeared once their buildings stood. The buttons follow the game's own order, and more than nine can show.
+- **Compatibility:** the converted data format is 46; the game converts your data again at the next start.
+
 ## [0.36.0] - 2026-12-22
 
 ### Fixed

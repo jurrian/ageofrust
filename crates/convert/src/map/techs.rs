@@ -323,6 +323,7 @@ fn tech(
         automatic: pseudo && !requires.is_empty(),
         requires,
         requires_count,
+        research_button: u8::try_from(source.location.button_id).unwrap_or(0),
         effects,
         slot_effects: crate::map::monks::slot_effects(dat, source.head.tech_effect_id),
         upgrades: upgrades.upgrades,

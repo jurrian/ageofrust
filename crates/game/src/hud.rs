@@ -781,17 +781,27 @@ pub fn action_buttons(
     }
     for (n, (building, tech)) in research_options(sim, player, selected)
         .into_iter()
-        .take(9)
         .enumerate()
     {
         let t = data.tech(tech);
+        let [food, wood, gold, stone] = sim.tech_price(player, tech);
+        let price = Cost {
+            food,
+            wood,
+            gold,
+            stone,
+        };
         buttons.push(ActionButton {
             kind: ActionKind::Research(building, tech),
             name: t.name.clone(),
-            key: (n + 1).to_string(),
-            cost: cost_text(&t.cost),
-            affordable: affordable(&t.cost),
-            unlocked: true,
+            key: if n < 9 {
+                (n + 1).to_string()
+            } else {
+                String::new()
+            },
+            cost: cost_text(&price),
+            affordable: affordable(&price),
+            unlocked: sim.requirements_met(player, tech),
         });
     }
     buttons

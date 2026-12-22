@@ -1433,9 +1433,11 @@ fn animate_sprites(
             // A player's own supplier is a farm, worked by the farmer.
             Task::Gather { site } | Task::Deliver { site, .. }
                 if sim.unit(site).is_some_and(|s| {
-                    s.owner.is_some() && sim.type_of(s).supply.is_some_and(|s| {
-                        s.kind == ResourceKind::Food
-                    })
+                    s.owner.is_some()
+                        && sim
+                            .type_of(s)
+                            .supply
+                            .is_some_and(|s| s.kind == ResourceKind::Food)
                 }) =>
             {
                 Some("farm")

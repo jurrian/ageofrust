@@ -237,7 +237,11 @@ impl Art<'_> {
                 if graphic.head.mirroring_mode == 0 {
                     return Ok(stored.into_iter().take(wanted).collect());
                 }
-                Ok(east_first(all_angles(stored, angles, per_angle), angles, per_angle))
+                Ok(east_first(
+                    all_angles(stored, angles, per_angle),
+                    angles,
+                    per_angle,
+                ))
             }
         }
     }
@@ -600,4 +604,3 @@ mod tests {
         );
     }
 }
-

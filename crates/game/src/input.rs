@@ -837,15 +837,18 @@ pub fn research_options(
 ) -> Vec<(UnitId, TechId)> {
     let techs =
         (0..sim.data().techs.len()).map(|t| TechId(u16::try_from(t).expect("tech IDs fit u16")));
-    selected
+    let mut options: Vec<(UnitId, TechId)> = selected
         .iter()
         .flat_map(|&b| {
             techs
                 .clone()
-                .filter(move |&t| sim.can_research(player, b, t))
+                .filter(move |&t| sim.research_listed(player, b, t))
                 .map(move |t| (b, t))
         })
-        .collect()
+        .collect();
+    // The data's own order of the panel's buttons.
+    options.sort_by_key(|&(_, t)| sim.data().tech(t).research_button);
+    options
 }
 
 /// While placing, shows the footprint under the cursor (green where it fits);
