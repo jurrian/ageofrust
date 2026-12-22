@@ -152,6 +152,7 @@ impl Sim {
     /// AoK's farm its dead farm, is replaced by it; one that does not stays,
     /// so that it can be reseeded. Their gatherers move on too.
     pub(crate) fn remove_exhausted_sites(&mut self) {
+        self.renew_empty_farms();
         let exhausted: Vec<Lost> = self
             .units
             .iter()
@@ -186,6 +187,26 @@ impl Sim {
             self.rebuild_blocked();
         }
         self.move_on(&exhausted);
+    }
+
+    /// Renews each emptied farm of a player who can pay for a new one, in
+    /// place and with its farmers still on it (a departure from AoK, which
+    /// leaves a dead farm: `docs/aok-vs-de.md`, `U-FARM-RENEW-1`).
+    fn renew_empty_farms(&mut self) {
+        for i in 0..self.units.len() {
+            let u = &self.units[i];
+            let (Some(owner), Some(supply)) = (u.owner, self.type_of(u).supply) else {
+                continue;
+            };
+            if u.supply_left != Some(0) || !u.is_complete() || self.type_of(u).class != FARM_CLASS {
+                continue;
+            }
+            let form = self.current_form(owner, u.unit_type);
+            let cost = self.unit_type(Some(owner), form).cost.as_array();
+            if self.pay(owner, cost) {
+                self.units[i].supply_left = Some(supply.amount);
+            }
+        }
     }
 
     /// What a site was, kept for finding its like once it is gone.
@@ -1239,10 +1260,12 @@ mod tests {
 
     #[test]
     fn an_emptied_farm_becomes_a_dead_farm_that_a_new_farm_replaces() {
-        let (mut sim, farm) = farm_sim(60);
+        let (mut sim, farm) = farm_sim(0);
+        sim.stockpiles[0][WOOD] = 0;
         sim.units[3].supply_left = Some(1);
         sim.step(&gather(&[0], 3)).unwrap();
         run(&mut sim, 300);
+        sim.stockpiles[0][WOOD] = 60;
         let dead_type = sim.data().unit_type_id("dead_farm").unwrap();
         let dead: Vec<_> = sim
             .units()
@@ -1269,5 +1292,19 @@ mod tests {
             "built over"
         );
         assert_eq!(sim.stockpile(P0)[WOOD], 0);
+    }
+
+    #[test]
+    fn an_emptied_farm_is_renewed_in_place_when_its_owner_has_the_wood() {
+        let (mut sim, farm) = farm_sim(60);
+        sim.units[3].supply_left = Some(1);
+        sim.step(&gather(&[0], 3)).unwrap();
+        run(&mut sim, 300);
+        let farms: Vec<_> = sim.units().iter().filter(|u| u.unit_type == farm).collect();
+        assert_eq!(farms.len(), 1);
+        assert_eq!(farms[0].pos, c(8, 8));
+        assert!(farms[0].supply_left.unwrap() > 100, "full again");
+        assert_eq!(sim.stockpile(P0)[WOOD], 0, "paid for once");
+        assert_eq!(sim.unit(UnitId(0)).unwrap().task(), Task::Gather { site: farms[0].id });
     }
 }

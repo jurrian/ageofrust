@@ -537,3 +537,7 @@ Units, graphics and building sounds are found through the data file's sound tabl
 ## U-DELETE-1: deleting a foundation, a building or a unit
 
 AoK's Delete key kills the player's selected objects. The game sets their hit points to 0 and lets the tick's death clean-up remove them (carcass, garrison ejected, defeat check); no refund is paid, also for a foundation. Whether AoK refunds some of a foundation's cost, and whether the Wonder or other units are barred from deletion, is not read from the executable. Source to read: the executable's delete-object command.
+
+## U-FARM-RENEW-1: automatic renewal of an emptied farm
+
+Ordered by the user; AoK has no such rule. The game renews a farm at the tick it empties when its owner can pay the farm's whole cost at that moment; the farm takes its full food at once. There is no per-player toggle, and no queue for an owner who lacks the wood later (the farm is dead, as in AoK). DE's exact rule (when it pays, whether it waits for wood) is not read.

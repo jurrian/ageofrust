@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.45.2] - 2026-12-22
+
+### Added
+
+- A farm that runs empty is renewed by itself when you have the wood for a new one; the farmer keeps working it.
+
+### Changed
+
+- Network protocol 73: older releases cannot join.
+
 ## [0.45.1] - 2026-12-22
 
 ### Fixed
