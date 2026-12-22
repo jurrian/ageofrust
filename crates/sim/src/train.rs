@@ -51,6 +51,8 @@ impl Sim {
         };
         let b = &self.units[i];
         let trains = self.type_of(b).train_ids.contains(&unit_type);
+        // An upgraded unit's button trains what it has become.
+        let unit_type = self.current_form(player, unit_type);
         if !trains || !b.is_complete() || b.queue.len() >= MAX_QUEUE {
             self.rejections.push(Rejected {
                 player,

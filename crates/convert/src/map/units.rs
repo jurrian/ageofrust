@@ -330,6 +330,9 @@ pub fn convert_units_with(
                     .and_then(|u| u.action.as_ref())
                     .map(|a| fixed(a.head.work_rate))
                     .filter(|&r| r > Fixed::ZERO),
+                farm_capacity: source(dat, FARMER)
+                    .and_then(|u| u32::try_from(u.object.head.resource_capacity).ok())
+                    .filter(|&c| c > 0 && c != capacity),
             });
         }
     }
@@ -363,6 +366,7 @@ pub fn convert_units_with(
                 hunt: None,
                 hunt_rate: None,
                 farm_rate: None,
+                farm_capacity: None,
             });
             for &site in &action.drop_sites {
                 if let Some(&b) = usize::try_from(site).ok().and_then(|s| index.get(&s))

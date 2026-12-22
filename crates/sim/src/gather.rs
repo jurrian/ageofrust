@@ -142,8 +142,12 @@ impl Sim {
             .or(gatherer.farm_rate.filter(|_| self.units[j].owner.is_some()))
             .or_else(|| gatherer.rate(kind))
             .expect("validated gather rate");
-        let capacity =
-            Fixed::from_int(i32::try_from(gatherer.capacity).expect("capacity fits i32"));
+        let farming = self.units[j].owner.is_some() && !carcass;
+        let capacity = gatherer
+            .farm_capacity
+            .filter(|_| farming)
+            .unwrap_or(gatherer.capacity);
+        let capacity = Fixed::from_int(i32::try_from(capacity).expect("capacity fits i32"));
         let per_tick =
             rate / Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
 

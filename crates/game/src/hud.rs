@@ -633,6 +633,8 @@ pub fn action_buttons(
         .iter()
         .filter_map(|&id| sim.unit(id))
         .flat_map(|u| sim.type_of(u).build_ids.iter().copied())
+        // A building an upgrade has replaced shows what it became.
+        .map(|b| sim.current_form(player, b))
         .filter(|&b| sim.is_available(player, b))
         .collect();
     builds.sort_by_key(|&b| (build_rank(&data.unit_type(b).name), b));
@@ -659,10 +661,13 @@ pub fn action_buttons(
         if !sim.is_available(player, id) || able_to(sim, selected, Ability::Train(id)).is_empty() {
             continue;
         }
-        let cost = &data.unit_type(id).cost;
+        // A unit an upgrade has replaced shows what it became (militia:
+        // the man-at-arms), which the same button trains.
+        let id = sim.current_form(player, id);
+        let cost = &sim.unit_type(Some(player), id).cost;
         buttons.push(ActionButton {
             kind: ActionKind::Train(id),
-            name: name.to_string(),
+            name: data.unit_type(id).name.clone(),
             key: key_name(key),
             cost: cost_text(cost),
             affordable: affordable(cost),

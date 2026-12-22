@@ -7,6 +7,15 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Unit upgrades take effect:** researching Man-at-Arms, Long Swordsman, Crossbowman, Guard Tower, Keep, Fortified Wall and every other unit upgrade of The Age of Kings turns your units of the old kind into the new one (on the map, inside buildings and in training queues), keeping their share of hit points. The train and build buttons show the new unit, with its own icon, name and cost.
+- **Ages strengthen buildings:** each age gives your buildings the armour of their new look, and the barracks, archery range and stable its extra hit points, as in The Age of Kings; Fortified Wall does the same for gates.
+- **Ballistics, Guard Tower and Keep work:** Ballistics makes archers, towers and ships aim ahead, and the Guard Tower and Keep make the arrows of a tower's garrison stronger.
+- **Heavy Plow, Careening, Dry Dock:** farmers carry one more food; transport ships hold 5 and 10 more units; the Chinese town centre houses 10.
+- **Technologies not done yet are labelled:** a technology the game does not carry out in full yet (Cartography, Spies/Treason) still can be researched, and its button says "not implemented yet".
+- **Compatibility:** the converted data format is 44; the game converts your data again at the next start. The protocol number is 57, so this version cannot play against older ones.
+
 ## [0.34.0] - 2026-12-20
 
 ### Changed

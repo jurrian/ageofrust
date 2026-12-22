@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use oar_core::Fixed;
-use oar_data::{Attribute, Cost, Effect, Op, ResourceKind, Tech};
+use oar_data::{Attribute, Cost, Effect, Op, ResourceKind, Tech, Upgrade};
 
 use crate::dat::Dat;
 use crate::dat::world::Effect as DatEffect;
@@ -22,6 +22,8 @@ const ADD: u8 = 4;
 const MULTIPLY: u8 = 5;
 /// Effect type that upgrades unit a to unit b.
 const UPGRADE: u8 = 3;
+/// What the report counts for an effect on units that are not converted.
+const NOT_CONVERTED: &str = "effects on units that are not converted left out";
 
 /// The converted technologies, and the name given to each source tech id.
 pub struct Techs {
@@ -133,9 +135,21 @@ pub fn convert_techs(
             )
         })
         .collect();
+    let mut upgrades = unit_upgrades(dat, &ids, units, report);
     let techs = ids
         .iter()
-        .map(|&id| tech(dat, id, &name_of, units, steps.contains(&id), report))
+        .map(|&id| {
+            let upgrades = upgrades.remove(&id).unwrap_or_default();
+            tech(
+                dat,
+                id,
+                &name_of,
+                units,
+                steps.contains(&id),
+                upgrades,
+                report,
+            )
+        })
         .collect();
     unit_requirements(dat, &name_of, units);
     completions(dat, &name_of, units);
@@ -265,6 +279,7 @@ fn tech(
     name_of: &BTreeMap<usize, String>,
     units: &Units,
     pseudo: bool,
+    upgrades: Upgrades,
     report: &mut Report,
 ) -> Tech {
     let source = &dat.techs[id];
@@ -287,6 +302,19 @@ fn tech(
         Fixed::ONE
     };
     let (requires, requires_count) = requirements(dat, id, name_of, report);
+    let before = report.counts().clone();
+    let mut effects = effects(dat, source.head.tech_effect_id, units, report);
+    effects.extend(upgrades.effects);
+    // Whether this technology's effects lost something just now. An effect
+    // on units that are not converted changes nothing in play: every unit
+    // that can be in a game is converted, and the copies that stand for one
+    // (projectiles, villager tasks, a building's looks) are mapped above.
+    let left_out = report.counts().iter().any(|(what, n)| {
+        what.contains("left out")
+            && what != NOT_CONVERTED
+            && before.get(what).is_none_or(|b| b != n)
+    });
+    let unimplemented = left_out || upgrades.left_out;
     Tech {
         name: name_of[&id].clone(),
         cost,
@@ -295,8 +323,10 @@ fn tech(
         automatic: pseudo && !requires.is_empty(),
         requires,
         requires_count,
-        effects: effects(dat, source.head.tech_effect_id, units, report),
+        effects,
         slot_effects: crate::map::monks::slot_effects(dat, source.head.tech_effect_id),
+        upgrades: upgrades.upgrades,
+        unimplemented,
         researched_at_ids: Vec::new(),
         requires_ids: Vec::new(),
     }
@@ -347,6 +377,171 @@ pub fn effects(dat: &Dat, bundle: i16, units: &Units, report: &mut Report) -> Ve
         .filter(|e| !crate::map::monks::is_known_slot_effect(dat, e.type_id, e.attr_a))
         .filter_map(|e| effect_in(dat, e, units, report))
         .collect()
+}
+
+/// The converted unit id that `id` stands for: itself, the head of its
+/// family (a building's rotations), or the building whose look for a later
+/// age it is (`variants`).
+fn head_id(units: &Units, variants: &BTreeMap<usize, usize>, id: i16) -> Option<usize> {
+    let id = usize::try_from(id).ok()?;
+    if units.names.contains_key(&id) {
+        return Some(id);
+    }
+    units
+        .families
+        .get(&id)
+        .or_else(|| variants.get(&id))
+        .copied()
+        .filter(|h| units.names.contains_key(h))
+}
+
+/// What one technology's unit upgrades (effect type 3: unit a becomes unit
+/// b) come to: upgrades between converted units, the changes a building's
+/// look for the next age brings (its barracks of the Feudal Age has more hit
+/// points), and whether some of them were left out.
+#[derive(Default)]
+struct Upgrades {
+    upgrades: Vec<Upgrade>,
+    effects: Vec<Effect>,
+    left_out: bool,
+}
+
+/// The unit upgrades of every technology in `ids`, taken in id order (the
+/// ages first come before the towers' and walls' upgrades).
+///
+/// In The Age of Kings an age replaces each building with its look for that
+/// age, a unit that is not converted: such a look takes the place of the
+/// building, and what differs from the look before it (hit points, line of
+/// sight, armour) becomes effects on the building. An upgrade between two
+/// looks of one building, or between two units neither converted nor
+/// standing for one (Chemistry's flaming projectiles), is only drawn.
+fn unit_upgrades(
+    dat: &Dat,
+    ids: &[usize],
+    units: &Units,
+    report: &mut Report,
+) -> BTreeMap<usize, Upgrades> {
+    let mut variants: BTreeMap<usize, usize> = BTreeMap::new();
+    // The look each building has now, by head id.
+    let mut look: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut out = BTreeMap::new();
+    for &id in ids {
+        let Some(bundle) = usize::try_from(dat.techs[id].head.tech_effect_id)
+            .ok()
+            .and_then(|b| dat.effect_bundles.get(b))
+        else {
+            continue;
+        };
+        let mut found = Upgrades::default();
+        let edges: Vec<(i16, i16)> = bundle
+            .effects
+            .iter()
+            .filter(|e| e.type_id == UPGRADE)
+            .map(|e| (e.attr_a, e.attr_b))
+            .collect();
+        // The new looks: per building, the step from the look it has now.
+        let mut steps: BTreeMap<usize, usize> = BTreeMap::new();
+        for &(a, b) in &edges {
+            let (from, to) = (head_id(units, &variants, a), head_id(units, &variants, b));
+            match (from, to) {
+                (Some(f), Some(t)) if f != t => {
+                    let upgrade = Upgrade {
+                        from: units.names[&f].clone(),
+                        to: units.names[&t].clone(),
+                        from_id: None,
+                        to_id: None,
+                    };
+                    if !found.upgrades.contains(&upgrade) {
+                        found.upgrades.push(upgrade);
+                    }
+                }
+                (Some(_), Some(_)) | (None, None) => {}
+                (Some(f), None) => {
+                    let (Ok(a), Ok(b)) = (usize::try_from(a), usize::try_from(b)) else {
+                        continue;
+                    };
+                    let now = look.get(&f).copied().unwrap_or(f);
+                    if a == now || (a == f && !steps.contains_key(&f)) {
+                        steps.insert(f, b);
+                    }
+                }
+                (None, Some(_)) => {
+                    report.note("unit upgrades from a unit that is not converted left out");
+                    found.left_out = true;
+                }
+            }
+        }
+        for (head, to) in steps {
+            let now = look.get(&head).copied().unwrap_or(head);
+            found
+                .effects
+                .extend(look_changes(dat, now, to, &units.names[&head]));
+            variants.insert(to, head);
+            look.insert(head, to);
+        }
+        if !found.upgrades.is_empty() || !found.effects.is_empty() || found.left_out {
+            out.insert(id, found);
+        }
+    }
+    out
+}
+
+/// The effects that turn unit `now` of the file into unit `to` for the
+/// converted unit `name`: hit points in proportion, line of sight, armour
+/// and attack by their difference.
+fn look_changes(dat: &Dat, now: usize, to: usize, name: &str) -> Vec<Effect> {
+    let (Some(a), Some(b)) = (
+        crate::map::units::source(dat, now),
+        crate::map::units::source(dat, to),
+    ) else {
+        return Vec::new();
+    };
+    let effect = |attribute, op, value, class| Effect {
+        units: vec![name.to_owned()],
+        attribute,
+        op,
+        value,
+        class,
+        class_id: Default::default(),
+        unit_ids: Vec::new(),
+    };
+    let mut out = Vec::new();
+    let (hp_a, hp_b) = (a.object.head.hit_points, b.object.head.hit_points);
+    if hp_a > 0 && hp_b > 0 && hp_a != hp_b {
+        out.push(effect(
+            Attribute::Hp,
+            Op::Multiply,
+            Fixed::from_ratio(i64::from(hp_b), i64::from(hp_a)),
+            None,
+        ));
+    }
+    let los = fixed(b.object.head.line_of_sight) - fixed(a.object.head.line_of_sight);
+    if los != Fixed::ZERO {
+        out.push(effect(Attribute::LineOfSight, Op::Add, los, None));
+    }
+    if let (Some(ca), Some(cb)) = (&a.combat, &b.combat) {
+        let lists = [
+            (Attribute::Armor, &ca.armors, &cb.armors),
+            (Attribute::Attack, &ca.attacks, &cb.attacks),
+        ];
+        for (attribute, before, after) in lists {
+            for h in after {
+                let Some(old) = before.iter().find(|o| o.class == h.class) else {
+                    continue;
+                };
+                let (Ok(class), true) = (u16::try_from(h.class), h.amount != old.amount) else {
+                    continue;
+                };
+                out.push(effect(
+                    attribute,
+                    Op::Add,
+                    Fixed::from_int(i32::from(h.amount) - i32::from(old.amount)),
+                    Some(armor::class_name(class)),
+                ));
+            }
+        }
+    }
+    out
 }
 
 /// Splits an armour or attack value into its class and signed amount: the
@@ -425,6 +620,7 @@ pub(crate) fn effect_in(
     // The farmer's and the hunter's rates are the villager's, for farms and carcasses.
     let attribute = match (e.attr_c, e.attr_a) {
         (13, 259) => Some(Attribute::FarmRate),
+        (14, 259) => Some(Attribute::FarmCapacity),
         (13, 122) => Some(Attribute::HuntRate),
         _ => None,
     };
@@ -477,11 +673,103 @@ pub(crate) fn effect_in(
             return None;
         }
     }
+    if let Some(mapped) = projectile_effect(dat, e, units) {
+        return mapped;
+    }
     effect(e, units, report)
+}
+
+/// An effect on a projectile unit, carried over to the units that shoot it:
+/// smart aiming (Ballistics) to all of them, attack (the Keep's and Guard
+/// Tower's arrows) to those that shoot it as a volley's extra projectile.
+/// The first projectile hits with its shooter's own attack (`shots.rs`), so
+/// an attack effect on it changes nothing, like one on any other attribute
+/// of a projectile. `None` when `e` is not on a projectile anyone shoots.
+fn projectile_effect(dat: &Dat, e: &DatEffect, units: &Units) -> Option<Option<Effect>> {
+    let p = usize::try_from(e.attr_a)
+        .ok()
+        .filter(|p| !units.names.contains_key(p))?;
+    if !matches!(e.type_id, SET | ADD | MULTIPLY) {
+        return None;
+    }
+    let shoots = |id: &usize, extra: bool| {
+        crate::map::units::source(dat, *id).is_some_and(|u| {
+            if extra {
+                u.creatable
+                    .as_ref()
+                    .is_some_and(|c| usize::try_from(c.tail.projectile_id1).ok() == Some(p))
+            } else {
+                u.combat
+                    .as_ref()
+                    .is_some_and(|c| usize::try_from(c.tail.projectile_id0).ok() == Some(p))
+            }
+        })
+    };
+    let first: Vec<String> = units
+        .names
+        .iter()
+        .filter(|(id, _)| shoots(id, false))
+        .map(|(_, n)| n.clone())
+        .collect();
+    let extra: Vec<String> = units
+        .names
+        .iter()
+        .filter(|(id, _)| shoots(id, true))
+        .map(|(_, n)| n.clone())
+        .collect();
+    if first.is_empty() && extra.is_empty() {
+        return None;
+    }
+    let op = match e.type_id {
+        SET => Op::Set,
+        ADD => Op::Add,
+        _ => Op::Multiply,
+    };
+    let mapped = match e.attr_c {
+        19 => {
+            let mut names = first;
+            names.extend(extra);
+            names.sort();
+            names.dedup();
+            Some(Effect {
+                units: names,
+                attribute: Attribute::SmartProjectile,
+                op,
+                value: fixed(e.attr_d),
+                class: None,
+                class_id: Default::default(),
+                unit_ids: Vec::new(),
+            })
+        }
+        9 if !extra.is_empty() => {
+            let (class, amount) = class_and_amount(e.attr_d);
+            let class = u16::try_from(class).ok()?;
+            Some(Effect {
+                units: extra,
+                attribute: Attribute::SecondaryAttack,
+                op,
+                value: if op == Op::Multiply {
+                    Fixed::from_ratio(i64::from(amount.abs()), 100)
+                } else {
+                    Fixed::from_int(amount)
+                },
+                class: Some(armor::class_name(class)),
+                class_id: Default::default(),
+                unit_ids: Vec::new(),
+            })
+        }
+        _ => None,
+    };
+    Some(mapped)
 }
 
 pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Option<Effect> {
     if e.type_id == UPGRADE {
+        return None;
+    }
+    // The player's current age (resource 6), which the ages set: the game
+    // follows it by the age technologies themselves.
+    if e.type_id == 1 && e.attr_a == 6 {
         return None;
     }
     if e.type_id == 1 && e.attr_a == 36 {
@@ -590,8 +878,12 @@ pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Optio
             (attribute, value)
         }
         23 => (Attribute::SearchRadius, fixed(e.attr_d)),
-        // Icon angle: only drawn.
-        17 => return None,
+        2 => (Attribute::GarrisonCapacity, fixed(e.attr_d)),
+        // The first resource a unit stores: the population space it gives.
+        21 => (Attribute::PopSpace, fixed(e.attr_d)),
+        107 => (Attribute::MaxVolley, fixed(e.attr_d)),
+        // Icon angle: only drawn. No attribute (-1): changes nothing.
+        17 | -1 => return None,
         other => {
             report.note(format!("effects on attribute {other} left out"));
             return None;
@@ -607,7 +899,7 @@ pub(crate) fn effect(e: &DatEffect, units: &Units, report: &mut Report) -> Optio
             .collect(),
     };
     if targets.is_empty() {
-        report.note("effects on units that are not converted left out");
+        report.note(NOT_CONVERTED);
         return None;
     }
     Some(Effect {
@@ -1128,6 +1420,29 @@ mod tests {
             maa.requires,
             vec!["man_at_arms_222"],
             "names are shared with units"
+        );
+        // Effect type 3: the militia becomes the man-at-arms; the barracks'
+        // look for the Feudal Age brings its hit points.
+        let upgrade = &get(&techs, "man_at_arms_222").upgrades[0];
+        assert_eq!(
+            (upgrade.from.as_str(), upgrade.to.as_str()),
+            ("militia", "man_at_arms")
+        );
+        let feudal = get(&techs, "feudal_age");
+        assert!(feudal.upgrades.is_empty());
+        let hp: Vec<_> = feudal
+            .effects
+            .iter()
+            .map(|e| (e.units.clone(), e.attribute, e.op, e.value))
+            .collect();
+        assert_eq!(
+            hp,
+            [(
+                vec!["barracks".to_owned()],
+                Attribute::Hp,
+                Op::Multiply,
+                Fixed::from_ratio(5, 4)
+            )]
         );
     }
 
