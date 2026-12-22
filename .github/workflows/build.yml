@@ -35,7 +35,7 @@ jobs:
           - os: macos-latest # Apple silicon
             label: macos-arm64
             target: aarch64-apple-darwin
-          - os: macos-latest # Intel binary, cross-built on the arm64 runner (macos-13 runners are retired)
+          - os: macos-15-intel # Intel binary, built natively on GitHub's Intel macOS runner
             label: macos-x86_64
             target: x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
