@@ -7,9 +7,38 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.37.1] - 2026-12-22
+
 ### Fixed
 
 - **Training needs room:** a unit is only queued when the population has room for it, counting the units you already have and those waiting in training queues. Without room nothing is queued or paid, you get "You need more houses to continue unit production." (or "You have reached your population limit."), and the train button is greyed out.
+- **Multiplayer:** the protocol number is 60, so this version cannot play against older ones.
+
+## [0.37.0] - 2026-12-22
+
+### Fixed
+
+- **Farms work as in The Age of Kings:** only one villager works a farm; a second one sent to it stands idle. The farmer stands in the field, and units walk across farms. An exhausted farm becomes a dead farm, drawn as AoK's fallow field, which lasts three minutes; right-click it with a villager to rebuild the farm, or place any building over it.
+- **Meat as in The Age of Kings:** the food in a carcass (sheep, deer, boar) rots away while it lies, gathered or not, at each animal's own rate (a sheep or deer loses 1 food every 4 seconds, a boar 2 every 5), and the carcass stays until its food is gone. A hunter carries up to 35 food a trip, a shepherd gathers sheep at 0.33 food a second and a villager fishing from the shore at 0.43, all from AoK's data.
+- **Compatibility:** the converted data format is 46 and the protocol number 59, so this version cannot play against older ones; the game converts your data again at the next start.
+
+## [0.36.0] - 2026-12-22
+
+### Fixed
+
+- **Unit upgrades take effect:** researching Man-at-Arms, Long Swordsman, Crossbowman, Guard Tower, Keep, Fortified Wall and every other unit upgrade of The Age of Kings turns your units of the old kind into the new one (on the map, inside buildings and in training queues), keeping their share of hit points. The train and build buttons show the new unit, with its own icon, name and cost.
+- **Ages strengthen buildings:** each age gives your buildings the armour of their new look, and the barracks, archery range and stable its extra hit points, as in The Age of Kings; Fortified Wall does the same for gates.
+- **Ballistics, Guard Tower and Keep work:** Ballistics makes archers, towers and ships aim ahead, and the Guard Tower and Keep make the arrows of a tower's garrison stronger.
+- **Heavy Plow, Careening, Dry Dock:** farmers carry one more food; transport ships hold 5 and 10 more units; the Chinese town centre houses 10.
+- **Technologies not done yet are labelled:** a technology the game does not carry out in full yet (Cartography, Spies/Treason) still can be researched, and its button says "not implemented yet".
+- **Compatibility:** the converted data format is 45 and the protocol number 58, so this version cannot play against older ones; the game converts your data again at the next start.
+
+## [0.35.1] - 2026-12-22
+
+### Fixed
+
+- **Multiplayer lobby:** while players wait in the lobby, the game is not shown, heard or simulated behind it; the lobby is a plain screen until the host starts the match.
+- **Multiplayer start:** the lobby offers every converted Age of Kings map (Arabia first) and starts on one; a map that cannot start shows its reason in the lobby instead of ending the game.
 
 ## [0.35.0] - 2026-12-22
 

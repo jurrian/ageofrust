@@ -82,7 +82,11 @@ The converter handles set, add and multiply effects on hit points, line of sight
 | effect type 101 | 26 | change a technology's cost | **done in 0.22.2** (per civilisation, `Civ.tech_costs`); the ones with no amount only remove a technology, which the tech tree does |
 | effect type 103 | 8 | change a technology's time | all 8 only remove a technology: nothing to do |
 | attribute 20 | 5 | minimum range (Murder Holes) | **done in 0.22.3** (`U-COMBAT-14`) |
-| attributes 21, 2, 107, 17 | 4, 4, 1, 1 | storage, garrison capacity, most projectiles, icon angle | |
+| attributes 21, 2, 107, 17 | 4, 4, 1, 1 | storage, garrison capacity, most projectiles, icon angle | **done:** population space, garrison capacity and most projectiles; the icon angle is only drawn |
+| effect type 3 | 120 | upgrade unit a to unit b | **done:** unit lines turn into the new unit, on the map, in buildings and queues (`U-UPGRADE-1`); a building's looks for each age become effects on it; Chemistry's flaming projectiles are only drawn |
+| effects on projectile units | about 120 | Ballistics, the Keep's and Guard Tower's arrows | **done:** carried over to the units that shoot them (smart aiming; the attack of a volley's extra projectiles) |
+| capacity of the farmer | 2 | Heavy Plow's +1 food carried from a farm | **done** (`farm_capacity`) |
+| effect type 1, resources 50 and the map reveal | 2 | Cartography's shared vision, Spies/Treason | **open:** their buttons say "not implemented yet" |
 | work rates of units other than the villager | 49 | | **done in 0.22.4** for builders, buildings and ships; farmer and hunter rates **done in 0.25.4** (`farm_rate`, `hunt_rate`); **open:** the shepherd's (a few uses) |
 
 Each of these changes what some technology or bonus does, so 1.0.0 is not complete until they are mapped or listed here as known differences.

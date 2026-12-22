@@ -633,6 +633,8 @@ pub fn action_buttons(
         .iter()
         .filter_map(|&id| sim.unit(id))
         .flat_map(|u| sim.type_of(u).build_ids.iter().copied())
+        // A building an upgrade has replaced shows what it became.
+        .map(|b| sim.current_form(player, b))
         .filter(|&b| sim.is_available(player, b))
         .collect();
     builds.sort_by_key(|&b| (build_rank(&data.unit_type(b).name), b));
@@ -661,11 +663,15 @@ pub fn action_buttons(
         .filter(|u| u.owner == Some(player) && u.is_complete())
         .flat_map(|u| sim.type_of(u).train_ids.iter().copied())
         .filter(|&t| sim.is_available(player, t) && sim.meets_requirements(player, t))
+        // A unit an upgrade has replaced shows what it became (militia:
+        // the man-at-arms), which the same button trains.
+        .map(|t| sim.current_form(player, t))
         .collect();
     trains.sort_by_key(|&t| (data.unit_type(t).train_button, t));
     trains.dedup();
     for id in trains {
         let t = data.unit_type(id);
+        let cost = &sim.unit_type(Some(player), id).cost;
         let key = TRAIN_KEYS
             .iter()
             .find(|(_, name)| *name == t.name)
@@ -674,10 +680,10 @@ pub fn action_buttons(
             kind: ActionKind::Train(id),
             name: t.name.clone(),
             key,
-            cost: cost_text(&t.cost),
+            cost: cost_text(cost),
             // Greyed out too while the population has no room; the click
             // still goes to the sim, which says why.
-            affordable: affordable(&t.cost) && sim.population_refusal(player, id).is_none(),
+            affordable: affordable(cost) && sim.population_refusal(player, id).is_none(),
             unlocked: true,
         });
     }

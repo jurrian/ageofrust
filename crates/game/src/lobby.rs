@@ -4,7 +4,6 @@
 
 use bevy::prelude::*;
 use oar_data::CivId;
-use oar_net::NetError;
 use oar_sim::Sim;
 
 use crate::content::Content;
@@ -29,6 +28,8 @@ pub struct Summary {
     /// What the host can change here.
     pub can_players: bool,
     pub can_map: bool,
+    /// Why the host could not start yet.
+    pub notice: String,
 }
 
 impl Summary {
@@ -82,6 +83,7 @@ pub fn summary(game: &Game, content: &Content) -> Option<Summary> {
             map: lobby.map().to_string(),
             can_players: !lobby.is_saved() && content.max_players() > 2,
             can_map: !lobby.is_saved() && content.maps().len() > 1,
+            notice: String::new(),
         }),
         Net::Joining(lobby) => Some(Summary {
             rows: rows(lobby.names(), lobby.civs(), lobby.slots()),
@@ -92,6 +94,7 @@ pub fn summary(game: &Game, content: &Content) -> Option<Summary> {
             map: lobby.map().to_string(),
             can_players: false,
             can_map: false,
+            notice: String::new(),
         }),
         _ => None,
     }
@@ -104,9 +107,13 @@ pub fn show(
     game: Res<Game>,
     content: Res<Content>,
     skin: Option<Res<Skin>>,
+    notice: Res<Notice>,
     shown: Query<(Entity, &Panel)>,
 ) {
-    let now = summary(&game, &content);
+    let now = summary(&game, &content).map(|mut s| {
+        s.notice.clone_from(&notice.0);
+        s
+    });
     match (now, shown.single()) {
         (Some(s), Ok((_, Panel(before)))) if *before == s => {}
         (Some(s), found) => {
@@ -139,7 +146,7 @@ fn spawn(commands: &mut Commands, s: &Summary, skin: Option<&Skin>) {
                 align_items: AlignItems::Center,
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
+            BackgroundColor(Color::srgb(0.02, 0.02, 0.03)),
             GlobalZIndex(9),
         ))
         .with_children(|root| {
@@ -213,6 +220,9 @@ fn spawn(commands: &mut Commands, s: &Summary, skin: Option<&Skin>) {
                         } else {
                             label(panel, "Waiting for the host to start.");
                         }
+                        if !s.notice.is_empty() {
+                            label(panel, &s.notice);
+                        }
                         button(panel, skin, Action::Leave, "Leave");
                     });
             });
@@ -274,23 +284,31 @@ pub fn cycle_map(game: &mut Game, content: &Content) {
 /// The host starts the game with the players, civilisations and map of the
 /// lobby. The game is made again for them: a map for this many players, and
 /// each civilisation decides what its player starts with.
-pub fn start_hosted(game: &mut Game, content: &Content) -> Result<(), NetError> {
+pub fn start_hosted(game: &mut Game, content: &Content) -> Result<(), String> {
+    // Everything that can fail is checked while the lobby is still open.
+    let setup = match &game.net {
+        Net::Hosting(lobby) if !lobby.is_saved() => {
+            let players = u8::try_from(lobby.names().len()).unwrap_or(u8::MAX);
+            let mut setup = content
+                .setup_for(lobby.map(), game.setup.seed, players)
+                .map_err(|e| format!("No map for {players} players: {e}"))?;
+            setup.civs = lobby.civs().to_vec();
+            crate::content::civ_start_units(&mut setup, &game.data);
+            let sim = Sim::new(game.data.clone(), &setup)
+                .map_err(|e| format!("The map does not start: {e}"))?;
+            Some((setup, sim))
+        }
+        _ => None,
+    };
     let Net::Hosting(lobby) = std::mem::replace(&mut game.net, Net::Offline) else {
         return Ok(());
     };
-    if lobby.is_saved() {
-        game.net = Net::Playing(lobby.start()?);
+    let Some((setup, sim)) = setup else {
+        game.net = Net::Playing(lobby.start().map_err(|e| e.to_string())?);
         return Ok(());
-    }
-    let players = u8::try_from(lobby.names().len()).unwrap_or(u8::MAX);
-    let mut setup = content
-        .setup_for(lobby.map(), game.setup.seed, players)
-        .map_err(|e| NetError::Malformed(format!("no map for {players} players: {e}")))?;
-    setup.civs = lobby.civs().to_vec();
-    crate::content::civ_start_units(&mut setup, &game.data);
-    game.sim = Sim::new(game.data.clone(), &setup)
-        .map_err(|e| NetError::Malformed(format!("the setup: {e}")))?;
-    game.net = Net::Playing(lobby.start_with(setup.clone())?);
+    };
+    game.net = Net::Playing(lobby.start_with(setup.clone()).map_err(|e| e.to_string())?);
+    game.sim = sim;
     game.previous = crate::positions(&game.sim);
     game.setup = setup;
     game.fog = crate::fog::Fog::new(game.sim.map().width(), game.sim.map().height());
@@ -298,6 +316,10 @@ pub fn start_hosted(game: &mut Game, content: &Content) -> Result<(), NetError> 
     game.recenter = true;
     Ok(())
 }
+
+/// Why the host's last try to start the game failed; the lobby shows it.
+#[derive(Resource, Default)]
+pub struct Notice(pub String);
 
 #[cfg(test)]
 mod tests {

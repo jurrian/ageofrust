@@ -21,7 +21,7 @@ pub use sounds::{GraphicSound, SoundManifest, SoundSet, UnitSounds};
 pub use sprites::{
     JobGraphics, SpriteDelta, SpriteFrame, SpriteGraphic, SpriteManifest, UnitGraphics,
 };
-pub use tech::{Attribute, Effect, Op, SlotEffect, Tech, TechId};
+pub use tech::{Attribute, Effect, Op, SlotEffect, Tech, TechId, Upgrade};
 
 use oar_core::{Checksum, Fixed, Hasher, StateHash};
 use serde::{Deserialize, Serialize};
@@ -192,6 +192,18 @@ pub struct UnitType {
     /// carcass; `None` for units that stay.
     #[serde(default)]
     pub lifetime: Option<Fixed>,
+    /// For a carcass: how its food rots and who gathers it. `None` for
+    /// everything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carcass: Option<Carcass>,
+    /// Whether units walk across its tiles though it has a footprint (AoK's
+    /// obstruction type 0: farms, fish traps and dead farms).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub passable: bool,
+    /// Whether a building may be placed over it, which removes it (AoK's
+    /// `can_be_built_on`: a dead farm, a stump).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub built_on: bool,
     /// Ability to convert enemy units, as a monk does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub converter: Option<Converter>,
@@ -446,6 +458,19 @@ pub enum Animal {
     FightsBack,
     /// It neither runs nor fights, like a sheep or a goose.
     Stands,
+}
+
+/// A carcass: the body of a killed animal, which holds its food.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Carcass {
+    /// Food it loses each second while it lies, gathered or not (the
+    /// animal's `resource_decay` in AoK, taken off in its dead states by
+    /// `00529640`).
+    pub rot: Fixed,
+    /// Whether it was livestock, which a villager gathers as a shepherd, not
+    /// as a hunter.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub herded: bool,
 }
 
 /// What a building can hold: how many units, and which types.
@@ -717,6 +742,22 @@ pub struct Gatherer {
     /// it the food rate applies.
     #[serde(default)]
     pub farm_rate: Option<Fixed>,
+    /// Most food carried from a carcass of hunted game (AoK's hunter carries
+    /// 35); without it [`Gatherer::capacity`] applies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hunt_capacity: Option<u32>,
+    /// Food per second from the carcass of livestock (AoK's shepherd);
+    /// without it the hunting rate applies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub herd_rate: Option<Fixed>,
+    /// Food per second from fish (AoK's fisherman); without it the food
+    /// rate applies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fish_rate: Option<Fixed>,
+    /// Most food carried from a farm, when it differs from
+    /// [`Gatherer::capacity`] (Heavy Plow).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub farm_capacity: Option<u32>,
 }
 
 impl Gatherer {
@@ -919,6 +960,17 @@ impl GameData {
                 .iter()
                 .map(|e| ids(&e.units, &t.name))
                 .collect::<Result<Vec<_>, _>>()?;
+            let upgrades = t
+                .upgrades
+                .iter()
+                .map(|u| {
+                    let id = |n: &str| {
+                        self.unit_type_id(n)
+                            .ok_or_else(|| invalid(&t.name, format!("unknown unit type {n:?}")))
+                    };
+                    Ok((id(&u.from)?, id(&u.to)?))
+                })
+                .collect::<Result<Vec<_>, DataError>>()?;
             if let Some(n) = t.requires_count
                 && (n == 0 || usize::from(n) > requires.len())
             {
@@ -933,7 +985,7 @@ impl GameData {
                     "an automatic tech has requirements and no building".to_owned(),
                 ));
             }
-            tech_ids.push((at, requires, effects));
+            tech_ids.push((at, requires, effects, upgrades));
         }
 
         let mut civ_ids = Vec::with_capacity(self.civs.len());
@@ -1005,7 +1057,11 @@ impl GameData {
             c.disabled_techs = techs;
             c.disabled_units = units;
         }
-        for (t, (at, requires, effects)) in self.techs.iter_mut().zip(tech_ids) {
+        for (t, (at, requires, effects, upgrades)) in self.techs.iter_mut().zip(tech_ids) {
+            for (u, (from, to)) in t.upgrades.iter_mut().zip(upgrades) {
+                u.from_id = Some(from);
+                u.to_id = Some(to);
+            }
             t.researched_at_ids = at;
             t.requires_ids = requires;
             for (e, units) in t.effects.iter_mut().zip(effects) {
@@ -1045,6 +1101,9 @@ impl GameData {
         for u in &mut self.unit_types {
             if let Some(a) = &mut u.attack {
                 resolve_hits(&mut a.hits, &u.name)?;
+                if let Some(hits) = &mut a.secondary {
+                    resolve_hits(hits, &u.name)?;
+                }
             }
             if let Some(a) = u.gatherer.as_mut().and_then(|g| g.hunt.as_mut()) {
                 resolve_hits(&mut a.hits, &u.name)?;
@@ -1071,7 +1130,10 @@ impl GameData {
                     .flat_map(|c| c.bonuses.iter_mut().map(|e| (e, c.name.as_str()))),
             );
         for (e, owner) in effects {
-            let takes_class = matches!(e.attribute, Attribute::Attack | Attribute::Armor);
+            let takes_class = matches!(
+                e.attribute,
+                Attribute::Attack | Attribute::Armor | Attribute::SecondaryAttack
+            );
             e.class_id = match (&e.class, takes_class) {
                 (Some(name), true) => Some(id_of(name, owner)?),
                 (None, false) => None,
@@ -1415,6 +1477,20 @@ impl GameData {
             if let Some(f) = u.gatherer.as_ref().and_then(|g| g.farm_rate) {
                 (0x30E2u16, f).hash_state(&mut h);
             }
+            if let Some(g) = u.gatherer.as_ref().filter(|g| {
+                g.hunt_capacity.is_some() || g.herd_rate.is_some() || g.fish_rate.is_some()
+            }) {
+                (0x30E3u16, (g.hunt_capacity, (g.herd_rate, g.fish_rate))).hash_state(&mut h);
+            }
+            if let Some(c) = u.carcass {
+                (0xCA2Cu16, (c.rot, c.herded)).hash_state(&mut h);
+            }
+            if u.passable || u.built_on {
+                (0x0B57u16, (u.passable, u.built_on)).hash_state(&mut h);
+            }
+            if let Some(c) = u.gatherer.as_ref().and_then(|g| g.farm_capacity) {
+                (0x30E4u16, c).hash_state(&mut h);
+            }
             if u.class != -1 || !u.tasks.is_empty() {
                 (0x7A5Cu16, u.class as u16).hash_state(&mut h);
                 u16::from(u.combat_level).hash_state(&mut h);
@@ -1511,6 +1587,17 @@ impl GameData {
                 .hash_state(&mut h);
             hash_effects(&t.effects, &mut h);
             // Only when present, so data without them keeps its checksum.
+            for u in &t.upgrades {
+                (
+                    0xA7C1u16,
+                    (
+                        u.from_id.map_or(u16::MAX, |i| i.0),
+                        u.to_id.map_or(u16::MAX, |i| i.0),
+                    ),
+                )
+                    .hash_state(&mut h);
+            }
+            // Only when present, so data without them keeps its checksum.
             if t.requires_count.is_some() || t.automatic {
                 (
                     0xA7C0u16,
@@ -1560,7 +1647,13 @@ fn hash_effects(effects: &[Effect], h: &mut Hasher) {
             Attribute::FarmRate => (18, 0),
             Attribute::SearchRadius => (20, 0),
             Attribute::HuntRate => (19, 0),
+            Attribute::HerdRate => (21, 0),
             Attribute::AllGatherRates => (17, 0),
+            Attribute::FarmCapacity => (21, 0),
+            Attribute::SecondaryAttack => (22, 0),
+            Attribute::PopSpace => (23, 0),
+            Attribute::GarrisonCapacity => (24, 0),
+            Attribute::MaxVolley => (25, 0),
         };
         (attribute, kind).hash_state(h);
         e.class_id.map(|c| c.0).hash_state(h);
@@ -1625,7 +1718,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 44;
+pub const DATA_FORMAT: u32 = 46;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

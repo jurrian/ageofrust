@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use oar_core::Fixed;
 use oar_data::{
-    Animal, ArmorClassId, Attack, Cost, GatherRate, Gatherer, Hit, Projectile, ResourceKind,
-    Supply, TrainTime, UnitType,
+    Animal, ArmorClassId, Attack, Carcass, Cost, GatherRate, Gatherer, Hit, Projectile,
+    ResourceKind, Supply, TrainTime, UnitType,
 };
 
 use crate::dat::Dat;
@@ -64,6 +64,18 @@ const BOAR_CLASS: i16 = 10;
 
 /// Livestock: sheep, pigs, geese, llamas and cows. They stand still when hit.
 const LIVESTOCK_CLASS: i16 = 58;
+
+/// The villager variants that herd livestock and that fish from the shore.
+const SHEPHERD: usize = 592;
+const FISHERMAN: usize = 56;
+
+/// The work rate of variant `id`, if it has one above 0.
+fn work_rate(dat: &Dat, id: usize) -> Option<Fixed> {
+    source(dat, id)
+        .and_then(|u| u.action.as_ref())
+        .map(|a| fixed(a.head.work_rate))
+        .filter(|&r| r > Fixed::ZERO)
+}
 
 /// The villager that hunts: DE swaps a hunting villager into this unit, which
 /// shoots from range and gathers meat at its own rate.
@@ -218,13 +230,20 @@ fn selected(dat: &Dat) -> Vec<usize> {
     ids
 }
 
-/// The unit a tree leaves when it is used up: its dead unit.
+/// The unit a tree, an animal or a farm leaves when it is used up: its dead
+/// unit (a stump, a carcass, a dead farm).
 fn leftover_of(dat: &Dat, id: usize) -> Option<usize> {
     let head = &source(dat, id)?.object.head;
-    [TREE_CLASS, PREY_CLASS, BOAR_CLASS, LIVESTOCK_CLASS]
-        .contains(&head.unit_class)
-        .then(|| usize::try_from(head.dead_unit_id).ok())
-        .flatten()
+    [
+        TREE_CLASS,
+        PREY_CLASS,
+        BOAR_CLASS,
+        LIVESTOCK_CLASS,
+        FARM_CLASS,
+    ]
+    .contains(&head.unit_class)
+    .then(|| usize::try_from(head.dead_unit_id).ok())
+    .flatten()
 }
 
 /// Converts the selected units.
@@ -268,17 +287,31 @@ pub fn convert_units_with(
     // Trees leave a stump and animals a carcass, which holds the food the
     // animal held. The carcass type has the most of those that share it, and
     // each animal says its own.
+    // The food rots while the carcass lies, at the animal's own rate (AoK's
+    // `resource_decay`, `00529640`), until none is left; the carcass stays
+    // that long rather than its own lifetime.
     let mut carcass_food: BTreeMap<usize, u32> = BTreeMap::new();
+    let mut carcass: BTreeMap<usize, Carcass> = BTreeMap::new();
+    let mut leftovers = Vec::new();
     for (t, &id) in types.iter_mut().zip(&ids) {
         if let Some(&left) = leftover_of(dat, id).and_then(|s| index.get(&s)) {
             t.leaves = Some(name_of[&ids[left]].clone());
-            if t.animal.is_some() {
-                let food = source(dat, id)
-                    .and_then(|u| u.object.head.resource_storage.iter().find(|s| s.kind == 0))
+            leftovers.push(left);
+            if let Some(animal) = t.animal {
+                let head = source(dat, id).map(|u| &u.object.head);
+                let food = head
+                    .and_then(|h| h.resource_storage.iter().find(|s| s.kind == 0))
                     .map_or(0, |s| amount(s.amount));
                 t.carcass_food = Some(food).filter(|&f| f > 0);
                 let best = carcass_food.entry(left).or_insert(0);
                 *best = (*best).max(food);
+                let rot = head.map_or(Fixed::ZERO, |h| fixed(h.resource_decay).max(Fixed::ZERO));
+                if rot > Fixed::ZERO {
+                    carcass.entry(left).or_insert(Carcass {
+                        rot,
+                        herded: animal == Animal::Stands,
+                    });
+                }
             }
         }
     }
@@ -288,6 +321,17 @@ pub fn convert_units_with(
                 kind: ResourceKind::Food,
                 amount: food,
             });
+        }
+    }
+    for (left, c) in carcass {
+        types[left].carcass = Some(c);
+        types[left].lifetime = None;
+    }
+    // What is left is not fought: a dead farm lists no armour, and its
+    // default armour does not apply.
+    for left in leftovers {
+        if types[left].armor.is_empty() {
+            types[left].default_armor = 0;
         }
     }
 
@@ -326,10 +370,20 @@ pub fn convert_units_with(
                     .and_then(|u| u.action.as_ref())
                     .map(|a| fixed(a.head.work_rate))
                     .filter(|&r| r > Fixed::ZERO),
+                // Each variant carries as much as its own data says (the
+                // gather action reads the variant's capacity, `00404850`).
+                hunt_capacity: hunter
+                    .and_then(|u| u32::try_from(u.object.head.resource_capacity).ok())
+                    .filter(|&c| c > 0 && c != capacity),
+                herd_rate: work_rate(dat, SHEPHERD),
+                fish_rate: work_rate(dat, FISHERMAN),
                 farm_rate: source(dat, FARMER)
                     .and_then(|u| u.action.as_ref())
                     .map(|a| fixed(a.head.work_rate))
                     .filter(|&r| r > Fixed::ZERO),
+                farm_capacity: source(dat, FARMER)
+                    .and_then(|u| u32::try_from(u.object.head.resource_capacity).ok())
+                    .filter(|&c| c > 0 && c != capacity),
             });
         }
     }
@@ -363,6 +417,10 @@ pub fn convert_units_with(
                 hunt: None,
                 hunt_rate: None,
                 farm_rate: None,
+                hunt_capacity: None,
+                herd_rate: None,
+                fish_rate: None,
+                farm_capacity: None,
             });
             for &site in &action.drop_sites {
                 if let Some(&b) = usize::try_from(site).ok().and_then(|s| index.get(&s))
@@ -765,6 +823,17 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         leaves_id: None,
         animal,
         carcass_food: None,
+        carcass: None,
+        // Units walk across a building of obstruction type 0 (a farm); the
+        // Town Centre has that type too, but its annexes block.
+        passable: footprint.is_some()
+            && unit.unit_type == 80
+            && head.obstruction_type == 0
+            && unit
+                .building
+                .as_ref()
+                .is_none_or(|b| b.building_annex.iter().all(|a| a.unit_id < 0)),
+        built_on: head.can_be_built_on != 0,
         lifetime: head
             .resource_storage
             .iter()

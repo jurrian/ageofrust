@@ -295,4 +295,65 @@ mod tests {
             assert_eq!(restored.checksum(), sim.checksum());
         }
     }
+
+    /// The sandbox with AoK's carcasses: game that rots 1 food a second and
+    /// livestock that rots too, a hunter that carries 35 and a shepherd's
+    /// rate of 0.33.
+    fn rotting_data() -> Arc<GameData> {
+        let carcasses = "        (name: \"game\", default_armor: 0, hp: 1, radius: 0.3,
+            supply: (kind: Food, amount: 140), carcass: (rot: 1)),
+        (name: \"mutton\", default_armor: 0, hp: 1, radius: 0.3,
+            supply: (kind: Food, amount: 100), carcass: (rot: 0.25, herded: true)),
+    ],\n    techs: [";
+        let text = include_str!("../../../assets/sandbox.ron")
+            .replacen("    ],\n    techs: [", carcasses, 1)
+            .replacen(
+                "capacity: 10,",
+                "capacity: 10, hunt_capacity: 35, hunt_rate: 0.41, herd_rate: 0.33,",
+                1,
+            );
+        Arc::new(GameData::from_ron(&text).unwrap())
+    }
+
+    #[test]
+    fn a_carcass_rots_while_it_lies_and_goes_when_its_food_is_gone() {
+        let data = rotting_data();
+        let game = id(&data, "game");
+        let mut sim = sim_of(&data, &[(Some(P0), VILLAGER, 5, 5), (None, game, 12, 12)]);
+        run(&mut sim, 200);
+        assert_eq!(sim.unit(UnitId(1)).unwrap().supply_left, Some(130));
+        run(&mut sim, 130 * 20);
+        assert!(of_type(&sim, "game").is_empty(), "rotted away");
+    }
+
+    #[test]
+    fn a_hunter_carries_its_own_load_and_a_shepherd_herds_at_its_rate() {
+        let data = rotting_data();
+        let (game, mutton) = (id(&data, "game"), id(&data, "mutton"));
+        let mut sim = sim_of(
+            &data,
+            &[
+                (Some(P0), VILLAGER, 5, 5),
+                (None, game, 6, 5),
+                (Some(P0), VILLAGER, 5, 8),
+                (None, mutton, 6, 8),
+            ],
+        );
+        sim.step(&gather(&[0], 1)).unwrap();
+        let tick = sim.tick();
+        sim.step(&[Command {
+            tick,
+            ..gather(&[2], 3).remove(0)
+        }])
+        .unwrap();
+        let carried = |sim: &Sim, v: u32| sim.unit(UnitId(v)).unwrap().carrying.map(|c| c.1);
+        run(&mut sim, 40); // both arrive
+        let before = carried(&sim, 2).unwrap_or_default();
+        run(&mut sim, 200); // 10 seconds
+        let herded = carried(&sim, 2).unwrap_or_default() - before;
+        let expected = oar_core::Fixed::from_ratio(33, 10);
+        assert!((herded - expected).raw().abs() < 1000, "{herded:?}");
+        run(&mut sim, 1000); // the hunter fills up past 10
+        assert!(carried(&sim, 0).is_some_and(|c| c > oar_core::Fixed::from_int(10)));
+    }
 }
