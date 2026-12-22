@@ -29,7 +29,7 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Affects:** every rate: movement, training, building, gathering, research, decay, reload.
 
 ### U-TIME-2 Unit of the decay and lifetime rates
-- **Ours:** a stump disappears after 180 s and a carcass after its own time (a deer's is 300 s); the `.dat` value is read as seconds.
+- **Ours:** a stump disappears after 180 s and a dead farm after 180 s; the `.dat` value is read as seconds. A carcass's food rots at the animal's `resource_decay` (food per second, read from `00529640`, which takes `world time step × resource_decay` off every update); the carcass goes when its food is gone. The bones AoK leaves after that (the dead unit, 300 s) are not shown.
 - **Find it:** measure in DE after U-TIME-1 is settled.
 
 ## Movement
@@ -159,9 +159,10 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** the executable, where the task's search fields are read; measure in DE.
 
 ### U-ECO-5 Farms
-- **Known:** Farm Food Amount 175 (slot 36). Farms take only villagers 214 and 259 (`dropsites.json`).
-- **Unknown:** how many farmers a farm takes (lead: one); what a reseed costs, when it is paid, and what the farmer does meanwhile; the reseed queue at the mill. Whether the game's farms hold 175 is not checked yet.
-- **Find it:** measure in DE.
+- **Known:** Farm Food Amount 175 (slot 36, AoK's too). One villager works a farm: AoK's gather action (`00403fc0`, and its target change at `00405510`) fails on a farm (class 49) that already has a worker, and its help text says "Only one villager can work a Farm" (string 26149). A farm has obstruction type 0, so units walk across it. An exhausted farm becomes its dead unit, Dead Farm (357), which lays Farm2 terrain, lasts 180 s, can be built on, and is rebuilt by a right click (string 3930; the builder's task 5 on unit 357). AoK has no reseed queue.
+- **Ours:** a second villager sent to a worked farm goes idle; the worker keeps the farm while it takes the food away. A right click on one's dead farm places a new farm over it; any building can be placed over a dead farm, which removes it.
+- **Unknown:** what AoK's unit AI does after the failed action (idle, or the nearest free farm); how a farmer's rate is made of the farm action's own timer (the action's constructor at `00403de0` computes one from the farmer's capacity and work rate). The farmer's work rate (0.53) is used as it is.
+- **Find it:** the unit AI's handling of a failed action (`00417a40`, notification 0x1f9 or nearby); the farm action's update.
 
 ### U-ECO-6 Hunting
 - **Ours:** prey runs 8 tiles straight away from the hunter at its walking speed (`FLEE_TILES`, `react` and `flee` in `combat.rs`). A boar never gives up. A deer that is not hit never runs.
@@ -218,13 +219,14 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** DE's lobby settings.
 
 ### U-PROD-3 Training when the population is full
-- **Ours:** the unit trains to the end and then waits until there is room.
-- **Unknown:** whether DE stops before the training starts, or at the end.
-- **Find it:** measure in DE.
+- **Ours:** a unit whose population does not fit is refused when ordered (alive plus queued units against the houses' space; nothing paid, see `U-POP-1`).
+- **Unknown:** whether AoK refuses at the order or lets it queue and wait.
+- **Find it:** where `EMPIRES2.EXE` uses strings 3075 and 3046 (the train command handler).
 
 ### U-POP-1 How often the full-population message repeats
 - **Known:** `LANGUAGE.DLL` has "You need more houses to continue unit production." (3075), "You have reached your population limit." (3046) and "You need to build more houses." (3005); the population indicator flashes when houses are needed (string 43205).
 - **Ours:** a building whose unit is done but has no room tells its player once a second with 3075, or with 3046 at the limit of 200; the population number in the top bar turns red while that message shows (`Rejection::NeedHouses`, `PopulationLimit`).
+- **Ours, ordering:** training is refused at the order with the same message (no queue entry, nothing paid; queued units count as used). If houses are lost later, a queued unit that has not started waits without progress and the message repeats; one already in progress finishes and waits at the end.
 - **Find it:** where `EMPIRES2.EXE` uses these strings, for when and how often; whether a sound plays.
 
 ### U-PROD-4 Where a trained unit appears
@@ -385,7 +387,7 @@ The open questions about random maps (areas, elevation, cliffs, connections and 
 
 ### U-ART-2 Foundations and the farm's look
 - **Known:** every AoK building names a foundation terrain (Farm1 for a farm, Foundation for most others), and the farm's own graphic `FARM0NNG` (SLP 419) is not in `graphics.drs`: a farm is drawn as its terrain.
-- **Ours:** the foundation is drawn over the building's tiles from the start, and taken away with it; the map's tiles do not change. The construction terrains (Farm Cnst1 to 3) and the exhausted farm (Farm2) are not shown.
+- **Ours:** the foundation is drawn over the building's tiles from the start, and taken away with it; the map's tiles do not change. The construction terrains (Farm Cnst1 to 3) are not shown; a dead farm is drawn as its own foundation, Farm2.
 - **Find it:** where `EMPIRES2.EXE` sets a tile's terrain when a building is placed, built or exhausted.
 
 ## Interface
@@ -497,3 +499,7 @@ Probed the protection to judge whether to crack it. Findings:
 ## U-FELLED-TREE-HOLD: how long a felled trunk lies
 
 AoK's tree has a dying graphic (the trunk, `TREEA_SN`, two still variants) and a dead unit (the stump). The data holds no time for the trunk's life. The game shows the trunk for 5 seconds (`STILL_CORPSE_HOLD`), then fades it over 2 seconds, with the stump already placed. Source to read: the executable's dying-unit decay code.
+
+## U-BUILD-LINE-1: how a dragged wall is laid out
+
+Walls (unit class 27) are placed by dragging. The game lays a foundation on every tile of a Bresenham line between the tile where the drag starts and the tile where it ends (`line_tiles` in `crates/sim/src/build.rs`), skips tiles where nothing fits without a message, and stops at the first segment the stockpile cannot pay for, so as many segments as are affordable get built. Whether AoK's drag is a straight or diagonal line, whether it snaps to the axes, how it treats a tile that does not fit, and what it does when the money runs out part-way are not read from the executable. The palisade gate is assumed to be class 39 like the other gates (not checked in the data file). Source to read: the executable's wall-placement code. Also open: wall sprites are not chosen by their neighbours yet.

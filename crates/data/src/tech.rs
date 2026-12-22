@@ -33,6 +33,10 @@ pub struct Tech {
     /// of the ages ("any two of these buildings are built").
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub automatic: bool,
+    /// Its button's place in the research building's panel (the data's
+    /// button number): the buttons are in this order.
+    #[serde(default)]
+    pub research_button: u8,
     /// What it changes once researched.
     #[serde(default)]
     pub effects: Vec<Effect>,
@@ -131,6 +135,8 @@ pub enum Attribute {
     SearchRadius,
     /// Food a hunter gets from a carcass.
     HuntRate,
+    /// Food a shepherd gets from the carcass of livestock.
+    HerdRate,
     /// Every gather rate of the unit, such as a fishing ship's.
     AllGatherRates,
     /// What a new supplier holds (farm food: Horse Collar, Heavy Plow).
@@ -245,6 +251,13 @@ impl Effect {
                     g.hunt_rate = Some(op.on(r, v));
                 }
             }
+            Attribute::HerdRate => {
+                if let Some(g) = &mut t.gatherer
+                    && let Some(r) = g.herd_rate
+                {
+                    g.herd_rate = Some(op.on(r, v));
+                }
+            }
             Attribute::AllGatherRates => {
                 if let Some(g) = &mut t.gatherer {
                     for r in &mut g.rates {
@@ -282,6 +295,7 @@ impl Effect {
                 // The farmer is a villager too: its own capacity changes alike.
                 if let Some(g) = &mut t.gatherer {
                     g.capacity = op.on_int(g.capacity, v);
+                    g.hunt_capacity = g.hunt_capacity.map(|c| op.on_int(c, v));
                     g.farm_capacity = g.farm_capacity.map(|c| op.on_int(c, v));
                 }
             }

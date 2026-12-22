@@ -304,6 +304,17 @@ pub fn order(
             building,
         });
         walk = rest;
+    } else if let Some((farm, at, builders)) =
+        under.and_then(|clicked| rebuild_order(&game.sim, game.player, clicked, &walk))
+    {
+        // A right click on one's dead farm rebuilds it ("Right-click to
+        // rebuild this Farm", AoK string 3930): a new farm is placed over it.
+        walk.retain(|id| !builders.contains(id));
+        game.pending.push(CommandPayload::Build {
+            units: builders,
+            unit_type: farm,
+            at,
+        });
     } else if let Some(clicked) = pick_any(&game.sim, &game.fog, game.player, pos).filter(|_| {
         // With AoK's data every unit lists its tasks: the right-click follows them.
         game.selected.iter().all(|&id| {
@@ -709,6 +720,33 @@ fn split_attackers(sim: &Sim, units: &BTreeSet<UnitId>) -> (Vec<UnitId>, Vec<Uni
     })
 }
 
+/// For a right click on `clicked`, the player's own leftover of a building
+/// (a dead farm): the building to place over it, where, and those of `units`
+/// that build it.
+fn rebuild_order(
+    sim: &Sim,
+    player: PlayerId,
+    clicked: UnitId,
+    units: &[UnitId],
+) -> Option<(oar_data::UnitTypeId, oar_core::Tile, Vec<UnitId>)> {
+    let dead = sim.unit(clicked).filter(|u| u.owner == Some(player))?;
+    let farm = sim
+        .data()
+        .unit_types
+        .iter()
+        .position(|t| t.footprint.is_some() && t.leaves_id == Some(dead.unit_type))?;
+    let farm = oar_data::UnitTypeId(u16::try_from(farm).ok()?);
+    let builders: Vec<UnitId> = units
+        .iter()
+        .copied()
+        .filter(|&id| {
+            sim.unit(id)
+                .is_some_and(|u| sim.type_of(u).build_ids.contains(&farm))
+        })
+        .collect();
+    (!builders.is_empty()).then_some((farm, dead.pos.tile(), builders))
+}
+
 /// Splits `units` into those that can gather from `site` and the rest.
 fn split_gatherers(
     sim: &Sim,
@@ -837,15 +875,18 @@ pub fn research_options(
 ) -> Vec<(UnitId, TechId)> {
     let techs =
         (0..sim.data().techs.len()).map(|t| TechId(u16::try_from(t).expect("tech IDs fit u16")));
-    selected
+    let mut options: Vec<(UnitId, TechId)> = selected
         .iter()
         .flat_map(|&b| {
             techs
                 .clone()
-                .filter(move |&t| sim.can_research(player, b, t))
+                .filter(move |&t| sim.research_listed(player, b, t))
                 .map(move |t| (b, t))
         })
-        .collect()
+        .collect();
+    // The data's own order of the panel's buttons.
+    options.sort_by_key(|&(_, t)| sim.data().tech(t).research_button);
+    options
 }
 
 /// While placing, shows the footprint under the cursor (green where it fits);

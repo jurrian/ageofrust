@@ -38,14 +38,18 @@ pub fn line_tiles(from: Tile, to: Tile) -> Vec<Tile> {
 
 impl Sim {
     /// Whether a building of `unit_type` fits with its west corner at `at`:
-    /// every footprint tile is on the map, passable and free of units.
+    /// every footprint tile is on the map, passable and free of units, but
+    /// for those a building may stand on, such as a dead farm.
     pub fn can_place(&self, unit_type: UnitTypeId, at: Tile) -> bool {
         // Footprints are the same for every player.
         let Some(size) = self.unit_type(None, unit_type).footprint else {
             return false;
         };
         let tiles: Vec<Tile> = footprint_tiles(at, size).collect();
-        let free = !self.units.iter().any(|u| tiles.contains(&u.pos.tile()));
+        let free = !self
+            .units
+            .iter()
+            .any(|u| !self.built_over(u) && self.covers(u, &tiles));
         if self.unit_type(None, unit_type).shore {
             // A dock stands half on land, half on water.
             let (land, sea) = (self.grid_for(false), self.grid_for(true));
@@ -57,6 +61,20 @@ impl Sim {
         }
         let grid = self.grid();
         tiles.iter().all(|&t| grid.cost(t).is_some()) && free
+    }
+
+    /// Whether a building may be placed over unit `u`, which it removes: a
+    /// type AoK lets be built on (`can_be_built_on`) that holds nothing.
+    fn built_over(&self, u: &crate::unit::Unit) -> bool {
+        self.type_of(u).built_on && u.supply_left.is_none_or(|n| n == 0)
+    }
+
+    /// Whether unit `u` stands on any of `tiles`, with its whole footprint.
+    fn covers(&self, u: &crate::unit::Unit, tiles: &[Tile]) -> bool {
+        match self.type_of(u).footprint {
+            Some(size) => footprint_tiles(u.pos.tile(), size).any(|t| tiles.contains(&t)),
+            None => tiles.contains(&u.pos.tile()),
+        }
     }
 
     /// Applies a build command: places and pays for a foundation, sends the builders.
@@ -175,6 +193,17 @@ impl Sim {
             self.reject(player, Rejection::CannotAfford);
             return None;
         }
+
+        // What the building is placed over, such as a dead farm, goes.
+        let size = self.unit_type(None, unit_type).footprint.unwrap_or(1);
+        let tiles: Vec<Tile> = footprint_tiles(at, size).collect();
+        let under: Vec<UnitId> = self
+            .units
+            .iter()
+            .filter(|u| self.built_over(u) && self.covers(u, &tiles))
+            .map(|u| u.id)
+            .collect();
+        self.units.retain(|u| !under.contains(&u.id));
         let site = self.spawn(Some(player), unit_type, at.center());
         self.units[site].construction = Some(Fixed::ZERO);
         let site = self.units[site].id;
