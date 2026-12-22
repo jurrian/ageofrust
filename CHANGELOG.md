@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Added
+
+- **Mouse cursors as in The Age of Kings:** the mouse shows what a right click would do: the sword over an enemy (or an animal) your fighters can attack, the hand over something your villagers can gather or hunt, the hammer over a building to build or repair, the stairs over a building your units can enter, and the pointer elsewhere, over the interface and while nothing is selected. AoK has no separate pick or axe cursors, so every resource shows the hand. Your data is converted again at the next start.
+
 ## [0.37.0] - 2026-12-22
 
 ### Fixed

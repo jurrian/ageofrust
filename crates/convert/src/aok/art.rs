@@ -175,3 +175,55 @@ pub fn export_command_icons(aok: &Path, out: &Path, report: &mut Report) -> Resu
     }
     Ok(written)
 }
+
+/// The mouse cursors of `interfac.drs` (`cursors.slp`, 51000) the game
+/// shows, by the frame of the SLP: its pointer, sword (attack), hand
+/// (gather), hammer (build and repair) and the stairs down (garrison).
+pub const CURSORS: [(&str, usize); 5] = [
+    ("pointer", 0),
+    ("attack", 4),
+    ("gather", 3),
+    ("build", 7),
+    ("garrison", 15),
+];
+
+/// Writes each of [`CURSORS`] to `<out>/<name>.png`, and their hotspots (the
+/// frame's anchor) to `<out>/hotspots.txt`, a line `name x y` each; returns
+/// how many.
+pub fn export_cursors(aok: &Path, out: &Path, report: &mut Report) -> Result<usize, String> {
+    let interfac = drs::files(&drs::read(aok, "interfac.drs")?)?;
+    let palette = slp::palette(
+        interfac
+            .get(&PALETTE_ID)
+            .ok_or("interfac.drs has no palette")?,
+    )?;
+    let frames = slp::frames(
+        interfac.get(&51000).ok_or("interfac.drs has no cursors")?,
+        &palette,
+    )?;
+    std::fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
+    let mut hotspots = String::new();
+    let mut written = 0;
+    for (name, frame) in CURSORS {
+        let Some(Some(f)) = frames.get(frame) else {
+            report.note("mouse cursors missing");
+            continue;
+        };
+        crate::sprites::write_png(
+            &out.join(format!("{name}.png")),
+            f.width,
+            f.height,
+            png::ColorType::Rgba,
+            &f.rgba,
+        )?;
+        hotspots.push_str(&format!(
+            "{name} {} {}\n",
+            f.anchor_x.max(0),
+            f.anchor_y.max(0)
+        ));
+        written += 1;
+    }
+    std::fs::write(out.join("hotspots.txt"), hotspots)
+        .map_err(|e| format!("cannot write the cursor hotspots: {e}"))?;
+    Ok(written)
+}
