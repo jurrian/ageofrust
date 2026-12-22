@@ -625,6 +625,9 @@ impl Sim {
             CommandPayload::Research { building, tech } => {
                 self.order_research(player, *building, *tech)
             }
+            CommandPayload::CancelProduction { building, index } => {
+                self.cancel_production(player, *building, usize::from(*index))
+            }
             CommandPayload::Train {
                 building,
                 unit_type,
@@ -643,6 +646,15 @@ impl Sim {
             CommandPayload::Reseed { farm } => self.reseed(player, *farm),
             CommandPayload::Garrison { units, building } => {
                 self.order_garrison(player, units, *building)
+            }
+            CommandPayload::Delete { units } => {
+                for &id in units {
+                    // Dying units and other players' units are ignored; the
+                    // tick's death clean-up does the rest.
+                    if let Some(i) = self.owned(player, id) {
+                        self.units[i].hp = 0;
+                    }
+                }
             }
             CommandPayload::Ungarrison { building } => self.order_ungarrison(player, *building),
             CommandPayload::Gather { units, target } => {

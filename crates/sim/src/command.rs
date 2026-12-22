@@ -85,6 +85,14 @@ pub enum CommandPayload {
         /// What to research.
         tech: TechId,
     },
+    /// The building drops the item at `index` of its queue (0 is the one in
+    /// progress) and the owner gets its whole price back.
+    CancelProduction {
+        /// The building.
+        building: UnitId,
+        /// The place in the queue, front first.
+        index: u8,
+    },
     /// The units walk to `target`; units that cannot reach it ignore the command.
     Move {
         /// The units to move.
@@ -99,6 +107,12 @@ pub enum CommandPayload {
         units: Vec<UnitId>,
         /// The building.
         building: UnitId,
+    },
+    /// The player deletes their own units and buildings; each dies at once, as
+    /// from damage, but no one is credited with it (`U-DELETE-1`).
+    Delete {
+        /// The units and buildings to delete.
+        units: Vec<UnitId>,
     },
     /// Everything inside `building` comes out next to it.
     Ungarrison {

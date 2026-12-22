@@ -1009,6 +1009,20 @@ mod tests {
     }
 
     #[test]
+    fn delete_kills_own_units_only() {
+        let mut sim = sim(vec![
+            unit(Some(P0), VILLAGER, 5, 5),
+            unit(Some(P1), VILLAGER, 8, 8),
+        ]);
+        let delete = CommandPayload::Delete {
+            units: vec![UnitId(0), UnitId(1)],
+        };
+        sim.step(&order(&sim, P0, delete)).unwrap();
+        assert!(sim.unit(UnitId(0)).is_none());
+        assert!(sim.unit(UnitId(1)).is_some());
+    }
+
+    #[test]
     fn builders_of_a_destroyed_foundation_go_idle() {
         let mut sim = sim_of(
             data_with(&[(HOUSE, 5)]),

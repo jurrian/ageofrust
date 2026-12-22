@@ -293,10 +293,16 @@ pub fn convert_units_with(
     let mut carcass_food: BTreeMap<usize, u32> = BTreeMap::new();
     let mut carcass: BTreeMap<usize, Carcass> = BTreeMap::new();
     let mut leftovers = Vec::new();
+    let mut stumps = Vec::new();
     for (t, &id) in types.iter_mut().zip(&ids) {
         if let Some(&left) = leftover_of(dat, id).and_then(|s| index.get(&s)) {
             t.leaves = Some(name_of[&ids[left]].clone());
             leftovers.push(left);
+            // A felled tree's stump stays forever (the user's decision,
+            // U-FELLED-TREE-HOLD); AoK's stump decays.
+            if source(dat, id).is_some_and(|u| u.object.head.unit_class == TREE_CLASS) {
+                stumps.push(left);
+            }
             if let Some(animal) = t.animal {
                 let head = source(dat, id).map(|u| &u.object.head);
                 let food = head
@@ -322,6 +328,9 @@ pub fn convert_units_with(
                 amount: food,
             });
         }
+    }
+    for left in stumps {
+        types[left].lifetime = None;
     }
     for (left, c) in carcass {
         types[left].carcass = Some(c);
@@ -547,6 +556,22 @@ pub fn convert_units_with(
             .and_then(|p| p.combat.as_ref());
         if let (Some(c), Some(attack)) = (second, types[at].attack.as_mut()) {
             attack.secondary = Some(hits(&c.attacks, report));
+        }
+        // The Town Center has no first projectile; its arrows are the second
+        // one's (unit 54), so it shoots them like a tower does.
+        let arrow = unit
+            .creatable
+            .as_ref()
+            .and_then(|c| usize::try_from(c.tail.projectile_id1).ok());
+        if let (Some(arrow), Some(attack)) = (arrow, types[at].attack.as_mut())
+            && attack.projectile.is_none()
+            && unit.building.is_some()
+            && unit.combat.as_ref().is_some_and(|c| c.tail.projectile_id0 < 0)
+            && attack.range > Fixed::ONE
+            && let Some(p) = projectile_unit(arrow, dat, report)
+        {
+            attack.projectile = Some(p);
+            attack.ranged = true;
         }
     }
     crate::map::monks::apply(dat, &ids, &index, &mut types, source);
@@ -941,7 +966,11 @@ fn convert_attack(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option
 
 /// The projectile an attack shoots: its unit's speed and arc.
 fn projectile_of(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option<Projectile> {
-    let id = usize::try_from(combat.tail.projectile_id0).ok()?;
+    projectile_unit(usize::try_from(combat.tail.projectile_id0).ok()?, dat, report)
+}
+
+/// The projectile of unit `id`: its speed and arc.
+fn projectile_unit(id: usize, dat: &Dat, report: &mut Report) -> Option<Projectile> {
     let unit = source(dat, id);
     let speed = unit
         .and_then(|u| u.speed)
@@ -1188,6 +1217,36 @@ mod tests {
     fn garrison_types(dat: &crate::dat::Dat) -> Vec<UnitType> {
         let strings = sample::strings();
         convert_units(dat, &mut Names::new(&strings), &mut Report::default()).types
+    }
+
+    #[test]
+    fn a_town_center_shoots_its_second_projectile_as_arrows() {
+        use crate::dat::units::{BuildingPart, CombatPart, CombatTail, HitType};
+        let mut dat = garrison_dat(0x0B);
+        for civ in &mut dat.civs {
+            // The arrow: any unit with a speed.
+            if let Some(Some(m)) = civ.units.get_mut(sample::MILITIA) {
+                m.speed = Some(7.0);
+            }
+            if let Some(Some(tc)) = civ.units.get_mut(sample::TOWN_CENTER) {
+                tc.building = Some(BuildingPart::default());
+                tc.combat = Some(CombatPart {
+                    attacks: vec![HitType { class: 3, amount: 5 }],
+                    tail: CombatTail {
+                        attack_speed: 2.0,
+                        weapon_range_max: 6.0,
+                        projectile_id0: -1,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                });
+                tc.creatable.as_mut().unwrap().tail.projectile_id1 = sample::MILITIA as i32;
+            }
+        }
+        let types = garrison_types(&dat);
+        let attack = get(&types, "town_center").attack.as_ref().unwrap();
+        assert!(attack.ranged);
+        assert_eq!(attack.projectile.unwrap().speed, Fixed::from_int(7));
     }
 
     #[test]

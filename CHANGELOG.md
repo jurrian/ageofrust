@@ -7,9 +7,69 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.44.1] - 2026-12-22
+
 ### Fixed
 
 - **Units keep their own spacing:** walking, working and fighting units no longer stack on one spot: villagers at one tree, builders at one foundation, units leaving a building or walking to the same point are pushed apart softly, without holding anyone up. Old replays and the lobby need this version (replay format 7, protocol 65).
+- **Multiplayer:** the protocol number is 71 and the replay format 7, so this version cannot play against older ones or play back older replays.
+
+## [0.44.0] - 2026-12-22
+
+### Changed
+
+- **The Age of Kings needs only The Age of Kings:** converting your copy (folder, CD or ISO) no longer asks for the Definitive Edition. Sprites, terrain, sounds, icons, cursors, text and the default keys all come from the Age of Kings files. Reconvert once (data format 49).
+- **The first-run screen shows progress:** after you choose the folder or ISO, a progress bar and the current step (reading the data, sprites 123/485, sounds, interface) are shown while it converts, and the game starts by itself when it is done. A failure shows the reason and lets you choose again.
+- **The Age of Kings interface:** unit, building and technology icons and the resource icons are the original's; the panels and buttons are drawn plainly until the original look is rebuilt.
+- **Compatibility:** the converted data format is 51; the game converts your data again at the next start.
+
+## [0.43.2] - 2026-12-22
+
+### Fixed
+
+- **Town Center arrows show:** the Town Center now shoots its arrows at enemies in range (in the Age of Kings rules it shot none, because its arrow was missing from the converted data); the arrows grow with the villagers inside, as before. Simulation and converted data changed: the lobby refuses older releases and the data is converted again.
+- **Compatibility:** the converted data format is 50 and the protocol number 70, so this version cannot play against older ones; the game converts your data again at the next start.
+
+## [0.43.1] - 2026-12-22
+
+### Changed
+
+- **Felled trees stay felled:** a chopped-down tree's trunk now lies on the ground for ever beside its stump, and the stump no longer vanishes after a while. This changes the game's data and its rules for other players, so the lobby wants this release on both sides; run `oar-convert` again for the new data folder.
+- **Compatibility:** the converted data format is 49 and the protocol number 69, so this version cannot play against older ones; the game converts your data again at the next start.
+
+## [0.43.0] - 2026-12-22
+
+### Added
+
+- The Delete key (and Backspace) deletes the selected units and buildings: they die at once, and a deleted building lets its garrison out. Online games need the same release (protocol 65).
+- **Multiplayer:** the protocol number is 68, so this version cannot play against older ones.
+
+## [0.42.3] - 2026-12-22
+
+### Fixed
+
+- **Gatherers carry on when their resource runs out:** a villager whose sheep, deer, tree, bush, mine, fish or farm is used up or has rotted away goes on to the nearest one of the same kind within its search radius (4 tiles) of where it worked, and picks up a half-full load there instead of delivering first. A shepherd or hunter whose carcass is gone kills the nearest live animal of the same kind. A full villager delivers first and returns to the new one; only with nothing near does it deliver and go idle.
+- **Multiplayer:** the protocol number is 67, so this version cannot play against older ones.
+
+## [0.42.2] - 2026-12-22
+
+### Changed
+
+- **Training at the population limit:** you can order a unit when there is no room; it is paid and queued, but does not start until population is available, and you are told what is needed (houses, or the limit of 200). This replaces the refusal of 0.37.1, and the train buttons are no longer greyed out for lack of room.
+- **Multiplayer:** the protocol number is 66, so this version cannot play against older ones.
+
+## [0.42.1] - 2026-12-22
+
+### Added
+
+- **Double click selects all of a kind:** double clicking one of your units or buildings selects all of your units of the same type that are on screen; hold Shift to add them to the selection.
+
+## [0.42.0] - 2026-12-22
+
+### Added
+
+- **Cancel training and research:** click an icon in a building's queue to cancel it. The whole price comes back, the next item moves up and starts from zero, and a cancelled technology can be chosen again.
+- **Multiplayer:** the protocol number is 65, so this version cannot play against older ones.
 
 ## [0.41.1] - 2026-12-22
 

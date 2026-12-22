@@ -26,19 +26,54 @@ macro_rules! say {
 /// to its exporter changes what it writes, so that kept or reused copies of
 /// it are made again.
 const SPRITES_VERSION: u32 = 7;
-const SOUNDS_VERSION: u32 = 1;
-const UI_VERSION: u32 = 3;
+const SOUNDS_VERSION: u32 = 2;
+const UI_VERSION: u32 = 4;
 
-/// What a conversion reads: the rules of one game, and the art of DE.
+/// One step of a conversion under way: the stage it is in and how far.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Step {
+    /// What is being done, in words for the player.
+    pub stage: &'static str,
+    /// Items done in this stage, and how many there are (0 when not counted).
+    pub done: usize,
+    pub total: usize,
+    /// How far the whole conversion is, in thousandths.
+    pub per_mille: u32,
+}
+
+/// Where the steps of a conversion are sent. They may come from several
+/// threads, and often: the receiver should not do much with each.
+#[derive(Clone, Copy)]
+pub struct Reporter<'a>(pub &'a (dyn Fn(Step) + Sync));
+
+impl std::fmt::Debug for Reporter<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Reporter")
+    }
+}
+
+/// The stages of a conversion with the share of the whole each is given, in
+/// thousandths: the data file, sprites, sounds and the interface.
+const STAGES: [(&str, u32); 4] = [
+    ("Reading the data file", 50),
+    ("Converting sprites", 650),
+    ("Converting sounds", 200),
+    ("Converting the interface", 100),
+];
+
+/// What a conversion reads: the rules of one game, and its art.
 #[derive(Clone, Copy, Debug)]
 pub struct Install<'a> {
     /// Whose rules are written.
     pub ruleset: Ruleset,
-    /// The DE install: the art, the sounds and the interface, and for the DE
-    /// ruleset the rules too.
-    pub de: &'a Path,
-    /// The Age of Kings install, which its ruleset needs.
+    /// The DE install: for the DE ruleset its rules and art. The Age of Kings'
+    /// ruleset never reads it.
+    pub de: Option<&'a Path>,
+    /// The Age of Kings install, CD or ISO image, which its ruleset needs
+    /// and draws and sounds from.
     pub aok: Option<&'a Path>,
+    /// Where progress is reported, if anywhere.
+    pub progress: Option<Reporter<'a>>,
 }
 
 impl<'a> Install<'a> {
@@ -46,9 +81,41 @@ impl<'a> Install<'a> {
     pub fn de(game: &'a Path) -> Self {
         Install {
             ruleset: Ruleset::De,
-            de: game,
+            de: Some(game),
             aok: None,
+            progress: None,
         }
+    }
+
+    /// The Age of Kings' rules and art, from its install, CD or ISO image
+    /// alone.
+    pub fn aok(path: &'a Path) -> Self {
+        Install {
+            ruleset: Ruleset::Aok,
+            de: None,
+            aok: Some(path),
+            progress: None,
+        }
+    }
+
+    /// Reports `done` of `total` in stage `stage` (an index of [`STAGES`]).
+    fn report(&self, stage: usize, done: usize, total: usize) {
+        let Some(Reporter(send)) = self.progress else {
+            return;
+        };
+        let before: u32 = STAGES[..stage].iter().map(|s| s.1).sum();
+        let share = STAGES[stage].1;
+        let within = if total == 0 {
+            0
+        } else {
+            (u64::from(share) * done.min(total) as u64 / total as u64) as u32
+        };
+        send(Step {
+            stage: STAGES[stage].0,
+            done,
+            total,
+            per_mille: before + within,
+        });
     }
 }
 
@@ -95,6 +162,15 @@ struct Rules {
     fingerprint: u64,
     /// The names the art knows each civilisation by.
     civ_art: Vec<(String, String)>,
+    /// The game's own text by number (The Age of Kings only; its hotkeys are in it).
+    text: std::collections::BTreeMap<u32, String>,
+}
+
+/// DE's folder, which the DE ruleset's art and sounds are read from.
+fn de_path<'a>(install: &Install<'a>) -> Result<&'a Path, String> {
+    install.de.ok_or_else(|| {
+        "the Definitive Edition's art needs DE's folder: give it with --game PATH".to_string()
+    })
 }
 
 /// Converts the game in `game_path` into `out`: its data, and unless
@@ -119,24 +195,34 @@ pub fn convert_install(
     data_too: bool,
     say: &mut dyn FnMut(String),
 ) -> Result<Report, String> {
-    let game_path = install.de;
-    let (de_dat, _) = read_dat(game_path)?;
-    let strings_path = game_path.join(STRINGS_PATH);
-    let de_text = std::fs::read_to_string(&strings_path)
-        .map_err(|e| format!("cannot read {}: {e}", strings_path.display()))?;
-    let palette_path = game_path.join(PALETTE_PATH);
-    let palette = std::fs::read_to_string(&palette_path)
-        .map_err(|e| format!("cannot read {}: {e}", palette_path.display()))?;
-    let palette = crate::map::parse_palette(&palette);
-    let rules = match install.ruleset {
-        Ruleset::De => de_rules(&de_dat, game_path, &de_text),
+    install.report(0, 0, 1);
+    // The rules, the strings and the palette: DE's from its install, The Age
+    // of Kings' from its own files alone.
+    let (rules, palette, game_fp) = match install.ruleset {
+        Ruleset::De => {
+            let game_path = install.de.ok_or(
+                "the Definitive Edition ruleset needs DE's folder: give it with --game PATH",
+            )?;
+            let (de_dat, _) = read_dat(game_path)?;
+            let strings_path = game_path.join(STRINGS_PATH);
+            let de_text = std::fs::read_to_string(&strings_path)
+                .map_err(|e| format!("cannot read {}: {e}", strings_path.display()))?;
+            let palette_path = game_path.join(PALETTE_PATH);
+            let palette = std::fs::read_to_string(&palette_path)
+                .map_err(|e| format!("cannot read {}: {e}", palette_path.display()))?;
+            let rules = de_rules(&de_dat, game_path, &de_text)?;
+            let fp = game_fingerprint(game_path, &de_text);
+            (rules, crate::map::parse_palette(&palette), fp)
+        }
         Ruleset::Aok => {
             let aok_path = install.aok.ok_or(
-                "The Age of Kings is not installed where it was looked for: give its folder with --aok PATH or OAR_AOK_PATH",
+                "The Age of Kings is not installed where it was looked for: give its folder or ISO with --aok PATH or OAR_AOK_PATH",
             )?;
-            aok_rules(&de_dat, aok_path)
+            let rules = aok_rules(aok_path)?;
+            let palette = crate::aok::art::palette_text(aok_path)?;
+            (rules, crate::map::parse_palette(&palette), 0)
         }
-    }?;
+    };
     let (mut data, mut report) =
         crate::map::convert_with(&rules.dat, &rules.strings, &palette, &rules.shared);
     data.ruleset = install.ruleset;
@@ -147,9 +233,9 @@ pub fn convert_install(
     if install.ruleset == Ruleset::De && rules.shared.0.is_empty() {
         report.note("sharedbuildings.json missing: paired units train in both buildings");
     }
-    // The art: DE's. Each unit of the rules gets what the DE unit with the
-    // same id has.
-    let assets = &de_dat;
+    // DE's art goes by the DE unit with the same id as the unit of the rules;
+    // The Age of Kings' art is by the rules' own records.
+    let assets = &rules.dat;
     std::fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
     if data_too {
         // The format file is written last: one that is there means the
@@ -162,9 +248,10 @@ pub fn convert_install(
         // Each ruleset plays its own maps: The Age of Kings' come from its
         // `gamedata.drs`, and DE's scripts would ask for DE's units.
         let _ = std::fs::remove_dir_all(&maps);
-        let scripts = match (install.ruleset, install.aok) {
-            (Ruleset::Aok, Some(aok)) => crate::aok::maps::write_scripts(aok, &maps)?,
-            _ => crate::maps::copy_scripts(game_path, &maps)?,
+        let scripts = match (install.ruleset, install.aok, install.de) {
+            (Ruleset::Aok, Some(aok), _) => crate::aok::maps::write_scripts(aok, &maps)?,
+            (_, _, Some(game_path)) => crate::maps::copy_scripts(game_path, &maps)?,
+            _ => 0,
         };
         let ids = ron::ser::to_string(&crate::map::map_ids(&rules.dat, &rules.strings))
             .map_err(|e| e.to_string())?;
@@ -184,7 +271,7 @@ pub fn convert_install(
     // The slow parts are kept when nothing they depend on has changed, or
     // taken from the converted folder of another data format.
     let game_fp = Fingerprint::default()
-        .with(&game_fingerprint(game_path, &de_text).to_le_bytes())
+        .with(&game_fp.to_le_bytes())
         .with(&rules.fingerprint.to_le_bytes())
         .with(install.ruleset.id().as_bytes())
         .finish();
@@ -219,6 +306,9 @@ pub fn convert_install(
                     (Ruleset::Aok, Some(aok)) => Some(crate::aok::art::Art::read(aok)?),
                     _ => None,
                 };
+                let sprite_progress = |done: usize, total: usize| {
+                    install.report(1, done, total);
+                };
                 let (manifest, bytes) = match &aok_art {
                     Some(a) => crate::sprites::export(
                         &rules.dat,
@@ -226,14 +316,16 @@ pub fn convert_install(
                         crate::sprites::Art::Aok(&a.graphics, &a.palette),
                         &out.join("sprites"),
                         threads,
+                        &sprite_progress,
                         report,
                     )?,
                     None => crate::sprites::export(
                         assets,
                         &unit_names,
-                        crate::sprites::Art::De(game_path),
+                        crate::sprites::Art::De(de_path(install)?),
                         &out.join("sprites"),
                         threads,
+                        &sprite_progress,
                         report,
                     )?,
                 };
@@ -252,7 +344,7 @@ pub fn convert_install(
                     None => {
                         crate::sprites::export_terrains(
                             &rules.dat,
-                            game_path,
+                            de_path(install)?,
                             &out.join("terrain"),
                             report,
                         )?;
@@ -283,15 +375,28 @@ pub fn convert_install(
             &mut report,
             |report| {
                 let started = std::time::Instant::now();
-                let (sounds, files) = crate::sounds::export(
-                    assets,
-                    &rules.civ_art,
-                    &unit_names,
-                    &terrain_names,
-                    game_path,
-                    &out.join("sounds"),
-                    report,
-                )?;
+                install.report(2, 0, 1);
+                let (sounds, files) = match install.aok.filter(|_| install.ruleset == Ruleset::Aok)
+                {
+                    Some(aok) => crate::aok::sounds::export(
+                        aok,
+                        &rules.dat,
+                        &crate::map::civ_name_list(&rules.dat),
+                        &unit_names,
+                        &out.join("sounds"),
+                        report,
+                    )?,
+                    None => crate::sounds::export(
+                        assets,
+                        &rules.civ_art,
+                        &unit_names,
+                        &terrain_names,
+                        de_path(install)?,
+                        &out.join("sounds"),
+                        report,
+                    )?,
+                };
+                install.report(2, 1, 1);
                 let ron = ron::ser::to_string(&sounds).map_err(|e| e.to_string())?;
                 std::fs::write(out.join("sounds.ron"), ron).map_err(|e| e.to_string())?;
                 say!(
@@ -318,7 +423,22 @@ pub fn convert_install(
         .with_debug(&rules.civ_art)
         .with_debug(&wanted)
         .finish();
+    install.report(3, 0, 1);
     let outcome = stages.stage("interface", fp, &["ui"], &mut report, |report| {
+        if let (Ruleset::Aok, Some(aok)) = (install.ruleset, install.aok) {
+            // The Age of Kings' interface: its icons, buttons and cursors from
+            // `interfac.drs`, the panels drawn.
+            let civs = crate::map::civ_name_list(&rules.dat);
+            let icons =
+                crate::aok::interface::export(aok, &out.join("ui"), &wanted, &civs, report)?;
+            say!(say, "wrote {icons} unit, building and technology icons");
+            let n = crate::aok::art::export_command_icons(aok, &out.join("ui/icons"), report)?;
+            say!(say, "wrote {n} command button icons");
+            let n = crate::aok::art::export_cursors(aok, &out.join("ui/cursors"), report)?;
+            say!(say, "wrote {n} mouse cursors");
+            return Ok(());
+        }
+        let game_path = de_path(install)?;
         let copied = crate::ui::export(game_path, &out.join("ui"), report)?;
         say!(say, "copied {copied} interface textures");
         let styles = ron::ser::to_string(&styles).map_err(|e| e.to_string())?;
@@ -332,25 +452,34 @@ pub fn convert_install(
         );
         let icons = crate::icons::export(game_path, &out.join("ui/icons"), &wanted, report)?;
         say!(say, "wrote {icons} unit, building and technology icons");
-        // The Age of Kings' rules put its own command buttons on top.
-        if let (Ruleset::Aok, Some(aok)) = (install.ruleset, install.aok) {
-            let n = crate::aok::art::export_command_icons(aok, &out.join("ui/icons"), report)?;
-            say!(say, "wrote {n} command button icons");
-            let n = crate::aok::art::export_cursors(aok, &out.join("ui/cursors"), report)?;
-            say!(say, "wrote {n} mouse cursors");
-        }
         Ok(())
     })?;
     tell("interface", outcome, say);
-    // DE's own hotkeys, where the game has them.
-    match std::fs::read_to_string(game_path.join(crate::hotkeys::PATH)) {
-        Ok(json) => {
-            let panels: std::collections::BTreeSet<String> =
-                crate::map::unit_names(&rules.dat, &rules.strings)
-                    .into_values()
-                    .collect();
-            let targets = crate::map::hotkey_targets_with(&rules.dat, assets, &rules.strings);
-            let hotkeys = crate::hotkeys::parse(&json, &targets, &panels)?;
+    install.report(3, 1, 1);
+    // The default hotkeys: The Age of Kings' from its data file, DE's from
+    // its `hotkeys.json`.
+    let panels: std::collections::BTreeSet<String> =
+        crate::map::unit_names(&rules.dat, &rules.strings)
+            .into_values()
+            .collect();
+    let hotkeys = match (install.ruleset, install.de) {
+        (Ruleset::Aok, _) => Some(crate::aok::hotkeys::table(
+            &rules.dat,
+            &rules.strings,
+            &rules.text,
+        )),
+        (_, Some(game_path)) => match std::fs::read_to_string(game_path.join(crate::hotkeys::PATH))
+        {
+            Ok(json) => {
+                let targets = crate::map::hotkey_targets_with(&rules.dat, assets, &rules.strings);
+                Some(crate::hotkeys::parse(&json, &targets, &panels)?)
+            }
+            Err(_) => None,
+        },
+        _ => None,
+    };
+    match hotkeys {
+        Some(hotkeys) => {
             let text = ron::ser::to_string(&hotkeys).map_err(|e| e.to_string())?;
             std::fs::write(out.join("hotkeys.ron"), text).map_err(|e| e.to_string())?;
             say!(
@@ -360,7 +489,7 @@ pub fn convert_install(
                 hotkeys.commands.len()
             );
         }
-        Err(_) => report.note("hotkeys missing"),
+        None => report.note("hotkeys missing"),
     }
     std::fs::write(out.join("report.txt"), report.to_string()).map_err(|e| e.to_string())?;
     if data_too {
@@ -384,29 +513,32 @@ fn de_rules(de: &Dat, game_path: &Path, text: &str) -> Result<Rules, String> {
         shared,
         fingerprint: 0,
         civ_art: names.iter().map(|n| (n.clone(), n.clone())).collect(),
+        text: Default::default(),
     })
 }
 
-/// The Age of Kings' rules, in DE's record shapes, with its own text and the
-/// terrains showing DE's art.
-fn aok_rules(de: &Dat, aok_path: &Path) -> Result<Rules, String> {
+/// The Age of Kings' rules, in DE's record shapes, with its own text.
+fn aok_rules(aok_path: &Path) -> Result<Rules, String> {
     let (aok, _) = read_aok(aok_path)?;
     let mut dat = crate::aok::adapt::to_dat(&aok);
     crate::aok::adapt::borrow_terrain_art(&mut dat);
     let source = crate::aok::source::AokSource::open(aok_path)?;
     let language = source.read(crate::aok::LANGUAGE_PATH)?;
     let strings = crate::aok::language::strings(&language)?;
+    let text = crate::aok::language::read_strings(&language)?;
     let packed = source.read(crate::aok::DAT_PATH).unwrap_or_default();
     let fingerprint = Fingerprint::default()
         .with(&packed)
         .with(&language)
         .finish();
+    let names = crate::map::civ_name_list(&dat);
     Ok(Rules {
-        civ_art: crate::map::civ_art_names(&dat, de),
+        civ_art: names.iter().map(|n| (n.clone(), n.clone())).collect(),
         dat,
         strings,
         shared: crate::shared::SharedBuildings::default(),
         fingerprint,
+        text,
     })
 }
 

@@ -178,6 +178,7 @@ fn the_villagers_sprites_export_to_sheets_matching_the_manifest() {
         oar_convert::sprites::Art::De(&game),
         &out,
         4,
+        &|_, _| {},
         &mut report,
     )
     .unwrap();
