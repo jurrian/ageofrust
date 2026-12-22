@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.45.2] - 2026-12-22
+
+### Fixed
+
+- A unit converted by a monk is no longer attacked by the converter's own forces: they stop and go idle.
+
 ## [0.45.1] - 2026-12-22
 
 ### Fixed
