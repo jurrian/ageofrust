@@ -1,6 +1,7 @@
 //! The game client: draws the simulation with Bevy and turns input into commands.
 
 mod action_ui;
+mod aok_hud;
 mod arrows;
 mod audio;
 mod bench;
@@ -280,7 +281,11 @@ fn add_game_systems(app: &mut App) {
             .chain()
             .run_if(in_state(AppState::Playing)),
     )
-    .add_systems(Update, lobby::show.run_if(in_state(AppState::Playing)));
+    .add_systems(Update, lobby::show.run_if(in_state(AppState::Playing)))
+    .add_systems(
+        Update,
+        aok_hud::fit_camera.run_if(in_state(AppState::Playing)),
+    );
 }
 
 /// Whether the player is in the menus or in a game.
@@ -349,7 +354,7 @@ fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
             OnEnter(AppState::Playing),
             (start_game, spawn_world, minimap::spawn, hud::spawn).chain(),
         )
-        .add_systems(OnExit(AppState::Playing), end_game);
+        .add_systems(OnExit(AppState::Playing), (end_game, aok_hud::leave));
     menu::add(app);
     action_ui::add(app);
     app.add_observer(de_hud::on_panel_button);

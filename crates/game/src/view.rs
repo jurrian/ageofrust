@@ -124,16 +124,19 @@ pub fn track_viewport(
     let Ok((transform, projection)) = camera.single() else {
         return;
     };
-    let scale = match projection {
-        bevy::prelude::Projection::Orthographic(ortho) => ortho.scale,
-        _ => 1.0,
+    let (scale, origin) = match projection {
+        bevy::prelude::Projection::Orthographic(ortho) => (ortho.scale, ortho.viewport_origin),
+        _ => (1.0, Vec2::splat(0.5)),
     };
     let Some(size) = windows.iter().next().map(|w| w.size()) else {
         return;
     };
+    // The camera's point of view may be off the middle of the window (the
+    // Age of Kings' bottom panel hides the lower part).
+    let half = (size * scale / 2.0).max(Vec2::splat(1.0));
     let wanted = Viewport {
-        center: transform.translation.truncate(),
-        half: (size * scale / 2.0).max(Vec2::splat(1.0)),
+        center: transform.translation.truncate() + (Vec2::splat(0.5) - origin) * 2.0 * half,
+        half,
     };
     if *viewport != wanted {
         *viewport = wanted;

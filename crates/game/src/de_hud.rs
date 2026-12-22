@@ -51,11 +51,18 @@ pub fn ui_scale_for(window_height: f32) -> f32 {
 }
 
 /// Keeps `UiScale` at the window height over 720.
-pub fn track_ui_scale(windows: Query<&Window>, mut scale: ResMut<UiScale>) {
+pub fn track_ui_scale(
+    windows: Query<&Window>,
+    mut scale: ResMut<UiScale>,
+    aok: Option<Res<crate::aok_hud::AokHud>>,
+) {
     let Some(window) = windows.iter().next() else {
         return;
     };
-    let wanted = ui_scale_for(window.height());
+    let wanted = aok.map_or_else(
+        || ui_scale_for(window.height()),
+        |a| a.scale_for(window.height()),
+    );
     if (scale.0 - wanted).abs() > 1e-3 {
         scale.0 = wanted;
     }
@@ -174,7 +181,7 @@ pub enum BarNumber {
 /// wood, gold, stone.
 const SLOTS: [(usize, &str); 4] = [(1, "Wood"), (0, "Food"), (2, "Gold"), (3, "Stone")];
 
-fn label(number: BarNumber, size: f32) -> impl Bundle {
+pub(crate) fn label(number: BarNumber, size: f32) -> impl Bundle {
     (
         number,
         Text::new(""),
@@ -334,7 +341,7 @@ pub fn spawn_top_bar(commands: &mut Commands, skin: &Skin, art: &StyleArt) {
 }
 
 /// A button node that is a picture in four states.
-fn skin_art_button(art: ButtonArt) -> impl Bundle {
+pub(crate) fn skin_art_button(art: ButtonArt) -> impl Bundle {
     (
         Button,
         Hovered::default(),
@@ -709,6 +716,8 @@ pub fn spawn_players(
     skin: &Skin,
     rows: &[crate::hud::PlayerRow],
     local: u8,
+    bottom: Val,
+    control_groups: bool,
 ) {
     commands
         .spawn((
@@ -717,7 +726,7 @@ pub fn spawn_players(
             Node {
                 position_type: PositionType::Absolute,
                 right: px(4.0),
-                bottom: d(420.0),
+                bottom,
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::End,
                 row_gap: px(2.0),
@@ -770,6 +779,9 @@ pub fn spawn_players(
                 });
             }
         });
+    if !control_groups {
+        return;
+    }
     // Control groups are not implemented yet: DE's add button, as a placeholder.
     commands.spawn((
         HudNode,

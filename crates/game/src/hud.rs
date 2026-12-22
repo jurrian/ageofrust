@@ -960,6 +960,7 @@ pub fn spawn(
     mut images: ResMut<Assets<Image>>,
     minimap: Query<Entity, With<crate::minimap::Minimap>>,
     launch: Res<crate::Launch>,
+    windows: Query<&Window>,
 ) {
     let skin = skin.as_deref();
     let padding = UiRect::axes(Val::Px(12.0), Val::Px(6.0));
@@ -974,13 +975,38 @@ pub fn spawn(
     // DE's panels need the art of the player's civ style.
     let civ = &game.sim.data().civ(game.sim.civ(game.player)).name;
     let style = skin.and_then(|skin| skin.style_art(civ, &mut images).map(|art| (skin, art)));
-    if let Some((skin, art)) = style {
+    let aok = skin
+        .zip(Some(crate::aok_hud::is_aok(&game)))
+        .filter(|(_, aok)| *aok);
+    let aok_done = aok.is_some_and(|(skin, _)| {
+        let height = windows.iter().next().map_or(720.0, |w| w.height());
+        let rows = player_rows(&game.sim, game.setup.players, game.player, &launch.name);
+        crate::aok_hud::spawn(
+            &mut commands,
+            skin,
+            civ,
+            height,
+            &mut images,
+            minimap.single().ok(),
+            &rows,
+            game.player.0,
+        )
+    });
+    if aok_done {
+    } else if let Some((skin, art)) = style {
         crate::de_hud::spawn_top_bar(&mut commands, skin, &art);
         crate::de_hud::spawn_bottom_left(&mut commands, skin, &art);
         crate::de_hud::spawn_bottom_right(&mut commands, skin, &art, minimap.single().ok());
         let crest = skin.crest_art(civ, &mut images);
         let rows = player_rows(&game.sim, game.setup.players, game.player, &launch.name);
-        crate::de_hud::spawn_players(&mut commands, skin, &rows, game.player.0);
+        crate::de_hud::spawn_players(
+            &mut commands,
+            skin,
+            &rows,
+            game.player.0,
+            crate::de_hud::d(420.0),
+            true,
+        );
         crate::de_hud::spawn_top_right(&mut commands, skin, &art, crest);
         commands.insert_resource(crate::de_hud::DeStyle(art));
     } else {

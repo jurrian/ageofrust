@@ -135,6 +135,7 @@ fn sync_buttons(
     mut icons: ResMut<Icons>,
     mut images: ResMut<Assets<Image>>,
     grid: Query<Entity, With<ActionGrid>>,
+    aok: Option<Res<crate::aok_hud::AokHud>>,
     mut shown: Local<Shown>,
     mut warned: Local<Vec<(String, String)>>,
 ) {
@@ -170,6 +171,9 @@ fn sync_buttons(
     }
     *shown = (Some(grid), wanted);
     commands.entity(grid).despawn_children();
+    // The buttons' side in pixels: DE's design size, or the Age of Kings' grid.
+    let side = aok.map_or(SIZE / crate::de_hud::DESIGN, |a| a.button);
+    let k = side * crate::de_hud::DESIGN / SIZE;
     commands.entity(grid).with_children(|grid| {
         for b in &buttons {
             let tech = matches!(b.kind, ActionKind::Research(..));
@@ -191,8 +195,8 @@ fn sync_buttons(
                 IconFrame,
                 skin.icon_button.node(ButtonState::Normal),
                 Node {
-                    width: crate::de_hud::d(SIZE),
-                    height: crate::de_hud::d(SIZE),
+                    width: Val::Px(side),
+                    height: Val::Px(side),
                     ..default()
                 },
             ))
@@ -202,10 +206,10 @@ fn sync_buttons(
                         button.spawn((
                             ImageNode::new(icon).with_color(tint),
                             crate::de_hud::place(
-                                8.0,
-                                8.0,
-                                SIZE - 16.0,
-                                SIZE - 16.0,
+                                8.0 * k,
+                                8.0 * k,
+                                (SIZE - 16.0) * k,
+                                (SIZE - 16.0) * k,
                                 crate::de_hud::Align::TopLeft,
                             ),
                         ));
@@ -218,10 +222,10 @@ fn sync_buttons(
                             TextFont::from_font_size(10.0),
                             TextColor(tint),
                             crate::de_hud::place(
-                                6.0,
-                                28.0,
-                                SIZE - 12.0,
-                                30.0,
+                                6.0 * k,
+                                28.0 * k,
+                                (SIZE - 12.0) * k,
+                                30.0 * k,
                                 crate::de_hud::Align::TopLeft,
                             ),
                         ));
@@ -234,8 +238,8 @@ fn sync_buttons(
                         TextShadow::default(),
                         Node {
                             position_type: PositionType::Absolute,
-                            right: crate::de_hud::d(8.0),
-                            bottom: crate::de_hud::d(4.0),
+                            right: crate::de_hud::d(8.0 * k),
+                            bottom: crate::de_hud::d(4.0 * k),
                             ..default()
                         },
                     ));
