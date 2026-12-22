@@ -528,7 +528,7 @@ Resolved for the game screen: `interfac.drs` holds the in-game interface as whol
 
 ## U-HUD-3: villager menus and default keys of the Age of Kings ruleset
 
-The key of each unit, building and technology is the letter in AoK's language file that its data record names. The split of a villager's buildings into the economic and military menus (`ECONOMIC` in `crates/convert/src/aok/hotkeys.rs`), the keys of the menu buttons (Q, W), repair, stop, garrison, ungarrison, the control group keys (digits, Ctrl and Shift digits) and the idle villager key (.) are the Definitive Edition's menus and AoK's well known defaults, not read from the executable. Source to read: the executable's command panel and hotkey table.
+The key of each unit, building and technology is the letter in AoK's language file that its data record names. The split of a villager's buildings into the economic and military menus (`ECONOMIC` in `crates/convert/src/aok/hotkeys.rs`; the data file gives each building its slot in the builder's panel, 1 to 13, which the menu's order follows, but the slots of the two menus overlap and nothing in the file names the menu; walls, gate and towers have no one-letter key and are still in the military menu), the keys of the menu buttons (Q, W), repair, stop, garrison, ungarrison, the control group keys (digits, Ctrl and Shift digits) and the idle villager key (.) are the Definitive Edition's menus and AoK's well known defaults, not read from the executable. Source to read: the executable's command panel and hotkey table.
 
 ## U-SND-1: sound events and music of the Age of Kings ruleset
 
