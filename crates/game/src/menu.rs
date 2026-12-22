@@ -343,6 +343,7 @@ fn activate(
     content: Res<crate::content::Content>,
     cameras: Query<(&Transform, &Projection), With<Camera2d>>,
     mut commands: Commands,
+    mut notice: ResMut<crate::lobby::Notice>,
 ) {
     let Ok(&MenuButton(action)) = buttons.get(event.entity) else {
         return;
@@ -404,7 +405,7 @@ fn activate(
             if let Some(mut game) = game
                 && let Err(e) = crate::lobby::start_hosted(&mut game, &content)
             {
-                game.net = crate::net::Net::Ended(e.to_string());
+                notice.0 = e;
             }
             return;
         }

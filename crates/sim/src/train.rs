@@ -114,6 +114,19 @@ impl Sim {
             .expect("buildings that train have an owner");
         let (used, space) = self.population(owner);
         if used + u32::from(pop_cost) > space {
+            // The queue waits, and the player is told once a second, as
+            // The Age of Kings does (`U-POP-1`).
+            if self.tick().is_multiple_of(u64::from(TICKS_PER_SECOND)) {
+                let reason = if space >= MAX_POPULATION {
+                    Rejection::PopulationLimit
+                } else {
+                    Rejection::NeedHouses
+                };
+                self.rejections.push(Rejected {
+                    player: owner,
+                    reason,
+                });
+            }
             return;
         }
         let Some(tile) = self.free_tile_around(i, self.unit_type(Some(owner), unit_type).naval)

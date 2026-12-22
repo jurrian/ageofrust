@@ -67,13 +67,23 @@ pub fn graphic_for<'a>(
         Role::Walk => &unit.walk,
         Role::Work => &unit.attack,
     };
-    let job = job.and_then(|j| unit.jobs.get(j)).and_then(|j| match role {
+    let Some(j) = job.and_then(|j| unit.jobs.get(j)) else {
+        return own.as_ref().or(unit.idle.as_ref());
+    };
+    // A job's own graphics; its work never falls back to the unit's
+    // fighting one, which would show a gatherer fighting.
+    let chosen = match role {
         Role::Idle => j.idle.as_ref(),
         Role::Walk if carrying => j.carry.as_ref().or(j.walk.as_ref()),
         Role::Walk => j.walk.as_ref(),
-        Role::Work => j.work.as_ref(),
-    });
-    job.or(own.as_ref()).or(unit.idle.as_ref())
+        Role::Work => j.work.as_ref().or(j.idle.as_ref()),
+    };
+    chosen
+        .or(match role {
+            Role::Work => None,
+            _ => own.as_ref(),
+        })
+        .or(unit.idle.as_ref())
 }
 
 /// The angle index facing screen direction (`dx`, `dy`), y up: angles run
@@ -103,6 +113,10 @@ pub fn frame_index(graphic: &SpriteGraphic, angle: u16, elapsed: f32) -> usize {
 pub fn leaves_corpse(has_death_graphic: bool, owned: bool, leaves_one: bool) -> bool {
     has_death_graphic && (owned || leaves_one)
 }
+
+/// Seconds a corpse with a still death graphic (a felled tree) lies before
+/// it fades.
+pub const STILL_CORPSE_HOLD: f32 = 5.0;
 
 /// Seconds a corpse takes to fade after its death animation.
 pub const CORPSE_FADE: f32 = 2.0;
