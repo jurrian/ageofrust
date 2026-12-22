@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Changed
+
+- **Felled trees stay felled:** a chopped-down tree's trunk now lies on the ground for ever beside its stump, and the stump no longer vanishes after a while. This changes the game's data and its rules for other players, so the lobby wants this release on both sides; run `oar-convert` again for the new data folder.
+
 ## [0.41.0] - 2026-12-22
 
 ### Added

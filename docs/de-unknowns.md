@@ -505,7 +505,7 @@ Probed the protection to judge whether to crack it. Findings:
 
 ## U-FELLED-TREE-HOLD: how long a felled trunk lies
 
-AoK's tree has a dying graphic (the trunk, `TREEA_SN`, two still variants) and a dead unit (the stump). The data holds no time for the trunk's life. The game shows the trunk for 5 seconds (`STILL_CORPSE_HOLD`), then fades it over 2 seconds, with the stump already placed. Source to read: the executable's dying-unit decay code.
+AoK's tree has a dying graphic (the trunk, `TREEA_SN`, two still variants) and a dead unit (the stump, which decays). The data holds no time for the trunk's life. **Settled by the user's decision (not by AoK):** a felled tree stays for ever. The converter gives a tree's stump no lifetime, and the game draws the stump with its tree's trunk graphic (the left or right variant from the stump's unit id). A stump saved by an older version no longer decays either. See `docs/aok-vs-de.md`. Source to read for AoK itself: the executable's dying-unit decay code.
 
 ## U-BUILD-LINE-1: how a dragged wall is laid out
 

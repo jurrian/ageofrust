@@ -1164,6 +1164,8 @@ fn sync_views(
     mut views: Query<(&mut UnitView, Option<&mut MeshMaterial2d<ColorMaterial>>)>,
     // Units already seen, so that one coming out of a building is not new.
     mut heard: Local<BTreeSet<UnitId>>,
+    // The trunk graphic each stump type shows, by the stump's type name.
+    mut trunks: Local<HashMap<String, Option<String>>>,
 ) {
     let sim = &game.sim;
     let mut drawn = BTreeSet::new();
@@ -1200,9 +1202,12 @@ fn sync_views(
                 Sprited {
                     death: graphics.death.clone(),
                     owner: unit.owner.map(|p| usize::from(p.0)),
-                    wood: unit_type
-                        .supply
-                        .is_some_and(|s| s.kind == ResourceKind::Wood),
+                    trunk: trunks
+                        .entry(unit_type.name.clone())
+                        .or_insert_with(|| {
+                            trunk_of(&game.data, &unit_type.name, content.sprites.as_deref())
+                        })
+                        .clone(),
                     animal: unit_type.animal.is_some(),
                     ..default()
                 },
@@ -1281,8 +1286,7 @@ fn draw_units(
             // A player's unit that disappears has died, and a tree has been
             // chopped down: leave what falls.
             match sprited.and_then(|mut s| {
-                if !sprites::leaves_corpse(s.death.is_some(), s.owner.is_some(), s.wood || s.animal)
-                {
+                if !sprites::leaves_corpse(s.death.is_some(), s.owner.is_some(), s.animal) {
                     return None;
                 }
                 Some((
@@ -1347,8 +1351,8 @@ struct Sprited {
     /// The death graphic, played when a player's unit disappears.
     death: Option<String>,
     owner: Option<usize>,
-    /// Whether it is a tree, which falls when it is chopped down.
-    wood: bool,
+    /// For a felled tree's stump: the trunk graphic lying beside it forever.
+    trunk: Option<String>,
     /// A wild animal: it dies with its death animation, and a carcass appears.
     animal: bool,
 }
@@ -1486,7 +1490,11 @@ fn animate_sprites(
                 .map(|s| job_name(s.kind)),
             _ => unit.carrying.map(|(kind, _)| job_name(kind)),
         };
-        let layers = sprites::parts(&sheets.manifest, graphics, role, job, carrying);
+        let mut layers = sprites::parts(&sheets.manifest, graphics, role, job, carrying);
+        // The trunk lies under the stump.
+        if let Some(trunk) = &sprited.trunk {
+            layers.insert(0, (trunk.clone(), 0, 0));
+        }
         // A wall's angle is how it joins its neighbours (`U-WALL-LINK-1`).
         let wall_angle =
             (sim.type_of(unit).class == oar_sim::build::WALL_CLASS).then(|| sim.wall_variant(unit));
@@ -1512,13 +1520,23 @@ fn animate_sprites(
             };
             let shown = layers.get(i).and_then(|(name, dx, dy)| {
                 let graphic = sheets.manifest.graphics.get(name)?;
+                let is_trunk = sprited.trunk.as_ref() == Some(name);
                 let angle = wall_angle.unwrap_or_else(|| {
+                    // A trunk lies to the left or the right by its stump's id.
+                    if is_trunk {
+                        return (unit.id.0 % u32::from(graphic.angles.max(1))) as u16;
+                    }
                     sprited.facing.map_or(graphic.angles / 4, |a| {
                         let v = Vec2::from_angle(a);
                         sprites::facing(v.x, v.y, graphic.angles)
                     })
                 });
-                let index = sprites::frame_index(graphic, angle, elapsed);
+                // A trunk has finished falling.
+                let index = if is_trunk {
+                    sprites::death_frame(graphic, angle, f32::MAX)
+                } else {
+                    sprites::frame_index(graphic, angle, elapsed)
+                };
                 let frame = graphic.frames.get(index)?;
                 if frame.w == 0 || frame.h == 0 {
                     return None;
@@ -1580,6 +1598,24 @@ fn animate_sprites(
         }
     }
     sound_frames.retain(|part, _| seen.contains(part));
+}
+
+/// The trunk a stump shows: the death graphic of the first tree (a wood
+/// supply) that leaves this stump. A felled tree stays for ever
+/// (U-FELLED-TREE-HOLD), so its stump is drawn with its trunk.
+fn trunk_of(
+    data: &oar_data::GameData,
+    stump: &str,
+    sprites: Option<&content::Sprites>,
+) -> Option<String> {
+    let manifest = &sprites?.manifest;
+    data.unit_types
+        .iter()
+        .filter(|t| {
+            t.leaves.as_deref() == Some(stump)
+                && t.supply.is_some_and(|s| s.kind == ResourceKind::Wood)
+        })
+        .find_map(|t| manifest.units.get(&t.name)?.death.clone())
 }
 
 /// A sprite drawing part of a unit.
