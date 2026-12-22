@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Added
+
+- **Builders go to work:** a villager who finishes a Lumber Camp, Mining Camp, Mill or Dock starts gathering the nearest tree, gold or stone, berries or fish.
+
 ## [0.37.0] - 2026-12-22
 
 ### Fixed

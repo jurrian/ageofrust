@@ -202,6 +202,12 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** the gold formula by distance (leads on wikis).
 - **Find it:** the executable, task type 111; measure in DE.
 
+### U-ECO-14 Builders of a drop site start working
+- **Known:** AoK's unit AI (`00417a40`, a finished action) looks for the nearest object of the type it just worked (`00414f00`); the builders of a farm farm it.
+- **Ours:** the builders of a drop site that is not the Town Center go to the nearest site of a resource it takes (Lumber Camp trees, Mining Camp gold or stone, Mill and Dock berries or fish), within the villager's search radius (`retarget_kinds`, `gather.rs`); with none, they idle. Units have no order queue yet, so nothing queued is overridden.
+- **Unknown:** AoK's exact rule for a camp's builders (data's auto-target fields) and its radius.
+- **Find it:** the unit AI after a finished Build action in the executable.
+
 ### U-ECO-13 Resource slots whose meaning is unknown
 - Raiding Productivity 50 (slot 213), Building Housing Rate 20 (slot 62), Tax Gather Rate 32000 (slot 63), Salvage Decay Rate 5 (slot 65). Research Cost and Time Modifiers (slots 85, 86) are written by the game's code.
 - **Find it:** the executable: the code that reads each slot.

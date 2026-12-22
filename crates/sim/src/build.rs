@@ -5,7 +5,7 @@
 //! `create_time` the building is complete and its builders go idle.
 
 use oar_core::{Fixed, Tile};
-use oar_data::UnitTypeId;
+use oar_data::{ResourceKind, UnitTypeId};
 
 use crate::command::{PlayerId, Rejected, Rejection, TICKS_PER_SECOND};
 use crate::grid::footprint_tiles;
@@ -186,13 +186,23 @@ impl Sim {
     /// (`00417a40`, a finished action) looks for the nearest object of the
     /// same type as its target (`00414f00`) and works it if it can: that is
     /// the building itself, so the builders of a farm farm it and every other
-    /// builder goes idle.
+    /// builder goes idle, except that the builders of a drop site (not the
+    /// Town Center, which takes everything) go to the nearest resource it
+    /// takes, `U-ECO-14` for the search radius. Units have no order queue yet.
     fn after_building(&mut self, b: usize, j: usize) {
         self.units[b].path.clear();
         self.units[b].task = Task::Idle;
         let site = self.units[j].id;
         if self.units[j].supply_left.is_some_and(|n| n > 0) {
             self.start_gather(b, site);
+            return;
+        }
+        let kinds = self.type_of(&self.units[j]).dropsite.clone();
+        if !kinds.is_empty()
+            && kinds.len() < ResourceKind::ALL.len()
+            && self.type_of(&self.units[b]).gatherer.is_some()
+        {
+            self.retarget_kinds(b, &kinds, None);
         }
     }
 
@@ -392,12 +402,15 @@ mod tests {
     }
 
     #[test]
-    fn builders_of_a_lumber_camp_go_idle_even_beside_trees() {
+    fn builders_of_a_lumber_camp_chop_the_nearest_tree() {
         let mut sim = sim_with_data(camp_data(), [500; 4], units());
         sim.step(&build(&sim, &[0, 1], LUMBER_CAMP, 7, 9)).unwrap();
         ticks_to_complete(&mut sim, UnitId(4), 2000);
         for v in [0, 1] {
-            assert_eq!(sim.unit(UnitId(v)).unwrap().task(), Task::Idle);
+            assert_eq!(
+                sim.unit(UnitId(v)).unwrap().task(),
+                Task::Gather { site: UnitId(2) }
+            );
         }
     }
 
