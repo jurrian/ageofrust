@@ -8,6 +8,7 @@
 mod buckets;
 pub mod build;
 pub mod civ;
+mod collision;
 pub mod combat;
 pub mod command;
 pub mod garrison;
