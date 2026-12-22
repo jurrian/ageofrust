@@ -5,6 +5,7 @@ mod arrows;
 mod audio;
 mod bench;
 mod content;
+mod cursors;
 mod de_hud;
 mod enemies;
 mod fog;
@@ -32,7 +33,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use oar_core::Phys2;
+use oar_core::{Phys2, Tile};
 use oar_data::{GameData, ResourceKind, UnitTypeId};
 use oar_net::{ClientLobby, DesyncReport, HostLobby, NetError, write_report};
 use oar_sim::{Command, CommandPayload, GameSetup, PlayerId, Sim, Task, Unit, UnitId};
@@ -176,6 +177,14 @@ fn main() -> AppExit {
     if let Some(skin) = skin {
         app.insert_resource(skin);
     }
+    if let content::Origin::Converted(dir) = &content.origin
+        && let Some(cursors) = cursors::Cursors::load(
+            &dir.join("ui"),
+            &mut app.world_mut().resource_mut::<Assets<Image>>(),
+        )
+    {
+        app.insert_resource(cursors);
+    }
     app.insert_resource(content)
         .insert_resource(MapChoice {
             name: options.map.clone(),
@@ -223,6 +232,7 @@ fn add_game_systems(app: &mut App) {
                 )
                     .chain()
                     .run_if(|game: Option<Res<Game>>| game.is_some_and(|g| !g.menu_open)),
+                cursors::update,
                 update_fog,
                 draw_fog,
                 (sync_views, draw_foundations).chain(),
@@ -422,6 +432,7 @@ fn start_game(
         selected: BTreeSet::new(),
         inspected: None,
         placing: None,
+        placing_line: None,
         action_page: 0,
         build_menu: None,
         focus: None,
@@ -667,6 +678,8 @@ pub struct Game {
     pub inspected: Option<UnitId>,
     /// The building type being placed, if any.
     pub placing: Option<UnitTypeId>,
+    /// The ends of the wall being dragged out while placing one.
+    pub placing_line: Option<(Tile, Tile)>,
     /// Which page of the action buttons is shown, when there are several.
     pub action_page: usize,
     /// The builder's menu of buildings that is open, if any.
@@ -1445,9 +1458,11 @@ fn animate_sprites(
             // A player's own supplier is a farm, worked by the farmer.
             Task::Gather { site } | Task::Deliver { site, .. }
                 if sim.unit(site).is_some_and(|s| {
-                    s.owner.is_some() && sim.type_of(s).supply.is_some_and(|s| {
-                        s.kind == ResourceKind::Food
-                    })
+                    s.owner.is_some()
+                        && sim
+                            .type_of(s)
+                            .supply
+                            .is_some_and(|s| s.kind == ResourceKind::Food)
                 }) =>
             {
                 Some("farm")
