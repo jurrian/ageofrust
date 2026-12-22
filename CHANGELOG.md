@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Changed
+
+- A tree that is being chopped lies felled while it still holds wood, and units can walk across it to the next tree; when it is empty only its stump is left.
+
 ## [0.45.0] - 2026-12-22
 
 ### Changed

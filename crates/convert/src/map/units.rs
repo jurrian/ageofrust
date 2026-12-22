@@ -299,7 +299,7 @@ pub fn convert_units_with(
             t.leaves = Some(name_of[&ids[left]].clone());
             leftovers.push(left);
             // A felled tree's stump stays forever (the user's decision,
-            // U-FELLED-TREE-HOLD); AoK's stump decays.
+            // U-FELLED-TREE-1); AoK's stump decays.
             if source(dat, id).is_some_and(|u| u.object.head.unit_class == TREE_CLASS) {
                 stumps.push(left);
             }

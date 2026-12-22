@@ -508,9 +508,9 @@ Probed the protection to judge whether to crack it. Findings:
 - **What makes it slow:** no symbols and no game class names, encrypted fields (`field ^ K1 ^ K2`, `pointer + K`), virtual calls, and functions split into chunks. Count on hours per rule.
 - **A good way in:** start from an XS function that reads the value (the 190 XS signatures are in `~/.cache/oar-re/xs_signatures.txt`), or from a resource slot number or task type number used as a constant, then follow the field to the code that uses it.
 
-## U-FELLED-TREE-HOLD: how long a felled trunk lies
+## U-FELLED-TREE-1: when a tree lies, and what is left
 
-AoK's tree has a dying graphic (the trunk, `TREEA_SN`, two still variants) and a dead unit (the stump, which decays). The data holds no time for the trunk's life. **Settled by the user's decision (not by AoK):** a felled tree stays for ever. The converter gives a tree's stump no lifetime, and the game draws the stump with its tree's trunk graphic (the left or right variant from the stump's unit id). A stump saved by an older version no longer decays either. See `docs/aok-vs-de.md`. Source to read for AoK itself: the executable's dying-unit decay code.
+AoK's tree has a dying graphic (the trunk lying, `TREEA_SN`, two still variants) and a dead unit (the stump). The data does not say when a tree changes to the lying graphic. **Stand-in, from the user's description of AoK:** a tree lies felled from the first wood taken off it and until it is empty, drawn with its dying graphic (the left or right variant from the tree's unit id) and no longer blocking: units walk across it, so they can reach the next tree in a forest. When it is empty the tree is gone and only its stump is left, drawn alone, passable, and staying for ever (the data holds no lifetime for it: the user's decision, see `docs/aok-vs-de.md`). Source to read: the executable's resource-depletion and dying-unit code.
 
 ## U-BUILD-LINE-1: how a dragged wall is laid out
 
