@@ -7,15 +7,41 @@ them under a new version heading.
 
 ## [Unreleased]
 
-## [0.45.3] - 2026-12-22
+## [0.45.8] - 2026-12-22
 
 ### Added
 
-- A building with units inside flies a waving flag in its owner's colour, and a monastery holding a relic flies the relic flag, as in The Age of Kings. Converted data changes: the game converts again at the next start. The Unload button lets a relic out too.
+- Buildings that hold garrisoned units show The Age of Kings' little flag in the owner's colour, and a monastery that holds a relic shows the relic flag. A relic let out of a building can be picked up again. Convert the game again; network play needs this version on both sides.
+
+## [0.45.7] - 2026-12-22
+
+### Fixed
+
+- The villager's two build menus no longer mix: walls, the gate and towers are in the military menu, and each menu lists its buildings in The Age of Kings' order. Convert the game again.
+
+## [0.45.6] - 2026-12-22
+
+### Fixed
+
+- A Town Center you build is a drop-off point for resources like the first one, and villagers walk to the nearest drop-off, measured to the building's edge. Convert the game again; network play needs this version on both sides.
+
+## [0.45.5] - 2026-12-22
+
+### Added
+
+- A farm that runs empty is renewed by itself when you have the wood for a new one; the farmer keeps working it. Network play needs this version on both sides.
+
+## [0.45.4] - 2026-12-22
+
+### Fixed
+
+- A unit converted by a monk is no longer attacked by the converter's own forces: they stop and go idle. Network play needs this version on both sides.
+
+## [0.45.3] - 2026-12-22
 
 ### Changed
 
-- A relic let out of a monastery lies on the ground again and any monk can pick it up. Players on older releases can no longer join (protocol 74).
+- After finishing a building, villagers go on to build an unfinished building of yours close by (within 6 tiles) before looking for resources. Network play needs this version on both sides.
 
 ## [0.45.2] - 2026-12-22
 

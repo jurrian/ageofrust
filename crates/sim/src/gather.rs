@@ -152,6 +152,7 @@ impl Sim {
     /// AoK's farm its dead farm, is replaced by it; one that does not stays,
     /// so that it can be reseeded. Their gatherers move on too.
     pub(crate) fn remove_exhausted_sites(&mut self) {
+        self.renew_empty_farms();
         let exhausted: Vec<Lost> = self
             .units
             .iter()
@@ -186,6 +187,26 @@ impl Sim {
             self.rebuild_blocked();
         }
         self.move_on(&exhausted);
+    }
+
+    /// Renews each emptied farm of a player who can pay for a new one, in
+    /// place and with its farmers still on it (a departure from AoK, which
+    /// leaves a dead farm: `docs/aok-vs-de.md`, `U-FARM-RENEW-1`).
+    fn renew_empty_farms(&mut self) {
+        for i in 0..self.units.len() {
+            let u = &self.units[i];
+            let (Some(owner), Some(supply)) = (u.owner, self.type_of(u).supply) else {
+                continue;
+            };
+            if u.supply_left != Some(0) || !u.is_complete() || self.type_of(u).class != FARM_CLASS {
+                continue;
+            }
+            let form = self.current_form(owner, u.unit_type);
+            let cost = self.unit_type(Some(owner), form).cost.as_array();
+            if self.pay(owner, cost) {
+                self.units[i].supply_left = Some(supply.amount);
+            }
+        }
     }
 
     /// The amount a unit's supply held at the start; 0 without one.
@@ -437,13 +458,18 @@ impl Sim {
     pub(crate) fn go_deliver(&mut self, i: usize, site: UnitId, kind: ResourceKind) {
         let owner = self.units[i].owner;
         let from = self.units[i].pos;
+        // Nearest by the distance to the building's edge, so a big Town Centre
+        // is not passed over for a small camp whose middle is a little closer.
         let mut dropsites: Vec<(Fixed, UnitId)> = self
             .units
             .iter()
             .filter(|u| {
                 u.owner == owner && u.is_complete() && self.type_of(u).dropsite.contains(&kind)
             })
-            .map(|u| (distance_squared(from, u.pos), u.id))
+            .map(|u| {
+                let half = Fixed::from_ratio(i64::from(self.type_of(u).footprint.unwrap_or(1)), 2);
+                (distance_to_footprint(from, u.pos, half), u.id)
+            })
             .collect();
         dropsites.sort();
         for (_, dropsite) in dropsites {
@@ -547,6 +573,17 @@ impl Sim {
         let size = self.type_of(t).footprint.unwrap_or(1);
         find_path_next_to(&self.grid_of(i), from, (t.pos.tile(), size))
     }
+}
+
+/// The squared distance from `from` to the square of half-width `half` around `centre`.
+fn distance_to_footprint(from: Phys2, centre: Phys2, half: Fixed) -> Fixed {
+    let d = from - centre;
+    let out = |v: Fixed| {
+        let v = if v < Fixed::from_int(0) { -v } else { v } - half;
+        if v < Fixed::from_int(0) { Fixed::from_int(0) } else { v }
+    };
+    let (ne, se) = (out(d.ne), out(d.se));
+    ne * ne + se * se
 }
 
 fn distance_squared(a: Phys2, b: Phys2) -> Fixed {
@@ -674,6 +711,24 @@ mod tests {
         }
         assert_eq!(sim.stockpile(P0)[WOOD], 10);
         assert_eq!(sim.unit(UnitId(1)).unwrap().supply_left, Some(90));
+    }
+
+    #[test]
+    fn a_villager_delivers_to_the_nearest_town_centre() {
+        // The first town centre is far away; the second stands near the tree.
+        let mut start = units();
+        start[2] = unit(Some(P0), TOWN_CENTER, 14, 14);
+        start.push(unit(Some(P0), TOWN_CENTER, 8, 2));
+        let mut sim = sim_with(100, start);
+        sim.step(&gather(&[0], 1)).unwrap();
+        for _ in 0..2000 {
+            sim.step(&[]).unwrap();
+            if let Task::Deliver { dropsite, .. } = sim.unit(UnitId(0)).unwrap().task() {
+                assert_eq!(dropsite, UnitId(5));
+                return;
+            }
+        }
+        panic!("never delivered");
     }
 
     #[test]
@@ -1275,10 +1330,12 @@ mod tests {
 
     #[test]
     fn an_emptied_farm_becomes_a_dead_farm_that_a_new_farm_replaces() {
-        let (mut sim, farm) = farm_sim(60);
+        let (mut sim, farm) = farm_sim(0);
+        sim.stockpiles[0][WOOD] = 0;
         sim.units[3].supply_left = Some(1);
         sim.step(&gather(&[0], 3)).unwrap();
         run(&mut sim, 300);
+        sim.stockpiles[0][WOOD] = 60;
         let dead_type = sim.data().unit_type_id("dead_farm").unwrap();
         let dead: Vec<_> = sim
             .units()
@@ -1305,5 +1362,19 @@ mod tests {
             "built over"
         );
         assert_eq!(sim.stockpile(P0)[WOOD], 0);
+    }
+
+    #[test]
+    fn an_emptied_farm_is_renewed_in_place_when_its_owner_has_the_wood() {
+        let (mut sim, farm) = farm_sim(60);
+        sim.units[3].supply_left = Some(1);
+        sim.step(&gather(&[0], 3)).unwrap();
+        run(&mut sim, 300);
+        let farms: Vec<_> = sim.units().iter().filter(|u| u.unit_type == farm).collect();
+        assert_eq!(farms.len(), 1);
+        assert_eq!(farms[0].pos, c(8, 8));
+        assert!(farms[0].supply_left.unwrap() > 100, "full again");
+        assert_eq!(sim.stockpile(P0)[WOOD], 0, "paid for once");
+        assert_eq!(sim.unit(UnitId(0)).unwrap().task(), Task::Gather { site: farms[0].id });
     }
 }

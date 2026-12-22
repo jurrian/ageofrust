@@ -208,6 +208,11 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** AoK's exact rule for a camp's builders (data's auto-target fields) and its radius.
 - **Find it:** the unit AI after a finished Build action in the executable.
 
+### U-ECO-15 Builders go on to a nearby foundation
+- **Ours:** when a building is finished, its builders go on to the nearest unfinished foundation of the same owner within 6 tiles (`NEARBY_BUILD_RADIUS`, `build.rs`), before the resource search of `U-ECO-14`; walls keep their own rule (the nearest unbuilt segment at any distance).
+- **Unknown:** whether and how far AoK's unit AI looks for another building; the radius is a stand-in.
+- **Find it:** the unit AI after a finished Build action in the executable.
+
 ### U-ECO-13 Resource slots whose meaning is unknown
 - Raiding Productivity 50 (slot 213), Building Housing Rate 20 (slot 62), Tax Gather Rate 32000 (slot 63), Salvage Decay Rate 5 (slot 65). Research Cost and Time Modifiers (slots 85, 86) are written by the game's code.
 - **Find it:** the executable: the code that reads each slot.
@@ -533,7 +538,7 @@ Resolved for the game screen: `interfac.drs` holds the in-game interface as whol
 
 ## U-HUD-3: villager menus and default keys of the Age of Kings ruleset
 
-The key of each unit, building and technology is the letter in AoK's language file that its data record names. The split of a villager's buildings into the economic and military menus (`ECONOMIC` in `crates/convert/src/aok/hotkeys.rs`), the keys of the menu buttons (Q, W), repair, stop, garrison, ungarrison, the control group keys (digits, Ctrl and Shift digits) and the idle villager key (.) are the Definitive Edition's menus and AoK's well known defaults, not read from the executable. Source to read: the executable's command panel and hotkey table.
+The key of each unit, building and technology is the letter in AoK's language file that its data record names. The split of a villager's buildings into the economic and military menus (`ECONOMIC` in `crates/convert/src/aok/hotkeys.rs`; the data file gives each building its slot in the builder's panel, 1 to 13, which the menu's order follows, but the slots of the two menus overlap and nothing in the file names the menu; walls, gate and towers have no one-letter key and are still in the military menu), the keys of the menu buttons (Q, W), repair, stop, garrison, ungarrison, the control group keys (digits, Ctrl and Shift digits) and the idle villager key (.) are the Definitive Edition's menus and AoK's well known defaults, not read from the executable. Source to read: the executable's command panel and hotkey table.
 
 ## U-SND-1: sound events and music of the Age of Kings ruleset
 
@@ -542,3 +547,7 @@ Units, graphics and building sounds are found through the data file's sound tabl
 ## U-DELETE-1: deleting a foundation, a building or a unit
 
 AoK's Delete key kills the player's selected objects. The game sets their hit points to 0 and lets the tick's death clean-up remove them (carcass, garrison ejected, defeat check); no refund is paid, also for a foundation. Whether AoK refunds some of a foundation's cost, and whether the Wonder or other units are barred from deletion, is not read from the executable. Source to read: the executable's delete-object command.
+
+## U-FARM-RENEW-1: automatic renewal of an emptied farm
+
+Ordered by the user; AoK has no such rule. The game renews a farm at the tick it empties when its owner can pay the farm's whole cost at that moment; the farm takes its full food at once. There is no per-player toggle, and no queue for an owner who lacks the wood later (the farm is dead, as in AoK). DE's exact rule (when it pays, whether it waits for wood) is not read.
