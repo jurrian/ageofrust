@@ -8,6 +8,7 @@ mod content;
 mod cursors;
 mod de_hud;
 mod enemies;
+mod first_run;
 mod fog;
 mod fps;
 mod groups;
@@ -114,7 +115,14 @@ fn main() -> AppExit {
         // Also logs frames per second and frame time every second.
         app.add_plugins(bevy::diagnostic::LogDiagnosticsPlugin::default());
     }
-    let initial = if options.mode.is_some() {
+    // Without a copy of The Age of Kings to convert, the first start asks for one.
+    let first_run = options.mode.is_none()
+        && options.bench.is_none()
+        && options.content == net::Content::Default
+        && content::needs_aok(options.ruleset);
+    let initial = if first_run {
+        AppState::FirstRun
+    } else if options.mode.is_some() {
         AppState::Playing
     } else {
         AppState::Menu
@@ -137,9 +145,12 @@ fn main() -> AppExit {
     // The default data folder is made current first: converted again from
     // the game install when it is old, or the sandbox with a warning when
     // there is no install to convert.
-    let outdated = (options.content == net::Content::Default)
+    let outdated = (options.content == net::Content::Default && !first_run)
         .then(|| content::prepare_default(options.ruleset))
         .flatten();
+    if first_run {
+        first_run::add(&mut app, options.ruleset);
+    }
     let content = match outdated {
         Some(warning) => content::sandbox(Some(warning)),
         None => content::load(&options.content, options.ruleset),
@@ -265,6 +276,8 @@ fn add_game_systems(app: &mut App) {
 /// Whether the player is in the menus or in a game.
 #[derive(States, Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum AppState {
+    /// The first start, asking for The Age of Kings.
+    FirstRun,
     /// The start screen.
     #[default]
     Menu,
@@ -330,6 +343,7 @@ fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
     menu::add(app);
     action_ui::add(app);
     app.add_observer(de_hud::on_panel_button);
+    app.add_observer(de_hud::on_queue_click);
     audio::add(app);
 }
 
