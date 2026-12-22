@@ -122,6 +122,14 @@ impl Sim {
             self.idle(i);
             return;
         };
+        // A target that changed sides (converted by a monk) is a friend now.
+        if self.units[i].owner.is_some()
+            && self.units[i].owner == self.units[j].owner
+            && self.type_of(&self.units[j]).animal.is_none()
+        {
+            self.idle(i);
+            return;
+        }
         let (attack, _) = self.attack_against(i, j);
         let (range, reload, swing) = (attack.range, ticks(attack.reload), ticks(attack.swing));
         let min_range = attack.min_range;
