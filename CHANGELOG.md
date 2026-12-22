@@ -7,7 +7,7 @@ them under a new version heading.
 
 ## [Unreleased]
 
-## [0.45.2] - 2026-12-22
+## [0.45.3] - 2026-12-22
 
 ### Added
 
@@ -15,7 +15,13 @@ them under a new version heading.
 
 ### Changed
 
-- A relic let out of a monastery lies on the ground again and any monk can pick it up. Players on older releases can no longer join (protocol 73).
+- A relic let out of a monastery lies on the ground again and any monk can pick it up. Players on older releases can no longer join (protocol 74).
+
+## [0.45.2] - 2026-12-22
+
+### Changed
+
+- A tree that is being chopped lies felled while it still holds wood, and units can walk across it to the next tree; when it is empty only its stump is left.
 
 ## [0.45.1] - 2026-12-22
 
