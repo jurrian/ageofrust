@@ -154,7 +154,8 @@ pub fn select(
     let mut picked: Vec<_> = if is_click {
         pick_own(&game.sim, game.player, pos).into_iter().collect()
     } else {
-        own.clone().filter(|u| rect.contains(view::screen_of(u.pos)))
+        own.clone()
+            .filter(|u| rect.contains(view::screen_of(u.pos)))
             .map(|u| u.id)
             .collect()
     };
