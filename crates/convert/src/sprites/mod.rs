@@ -403,10 +403,12 @@ pub fn export(
     art: Art<'_>,
     out: &Path,
     threads: usize,
+    progress: &(dyn Fn(usize, usize) + Sync),
     report: &mut Report,
 ) -> Result<(SpriteManifest, u64), String> {
     std::fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
     let todo = graphics_of(dat, units);
+    progress(0, todo.len());
     let next = AtomicUsize::new(0);
     let results = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
@@ -416,10 +418,9 @@ pub fn export(
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(&g) = todo.get(i) else { break };
                     let result = export_graphic(dat, g, art, out);
-                    results
-                        .lock()
-                        .expect("no thread panicked holding the lock")
-                        .push((g, result));
+                    let mut done = results.lock().expect("no thread panicked holding the lock");
+                    done.push((g, result));
+                    progress(done.len(), todo.len());
                 }
             });
         }

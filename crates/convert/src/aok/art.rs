@@ -38,6 +38,16 @@ impl Art {
     }
 }
 
+/// The text of the palette of `interfac.drs`, which also gives the terrains'
+/// colours on the minimap.
+pub fn palette_text(aok: &Path) -> Result<String, String> {
+    let interfac = drs::files(&drs::read(aok, "interfac.drs")?)?;
+    let bytes = interfac
+        .get(&PALETTE_ID)
+        .ok_or("interfac.drs has no palette")?;
+    Ok(String::from_utf8_lossy(bytes).into_owned())
+}
+
 /// The square texture of a terrain's diamond tiles, an n by n pattern (n²
 /// frames: 10 for most, 6 for farms, 8 for ice, 3 for farms being built):
 /// tile (ne, se) of the pattern is frame `ne + n se` (`U-ART-1`), and each
