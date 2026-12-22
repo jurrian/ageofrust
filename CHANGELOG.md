@@ -7,8 +7,37 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.42.2] - 2026-12-22
+
 ### Changed
+
 - **Training at the population limit:** you can order a unit when there is no room; it is paid and queued, but does not start until population is available, and you are told what is needed (houses, or the limit of 200). This replaces the refusal of 0.37.1, and the train buttons are no longer greyed out for lack of room.
+- **Multiplayer:** the protocol number is 66, so this version cannot play against older ones.
+
+## [0.42.1] - 2026-12-22
+
+### Added
+
+- **Double click selects all of a kind:** double clicking one of your units or buildings selects all of your units of the same type that are on screen; hold Shift to add them to the selection.
+
+## [0.42.0] - 2026-12-22
+
+### Added
+
+- **Cancel training and research:** click an icon in a building's queue to cancel it. The whole price comes back, the next item moves up and starts from zero, and a cancelled technology can be chosen again.
+- **Multiplayer:** the protocol number is 65, so this version cannot play against older ones.
+
+## [0.41.1] - 2026-12-22
+
+### Fixed
+
+- **Buildings see only once they are built:** a foundation no longer reveals the map around it; its line of sight switches on when construction finishes.
+
+## [0.41.0] - 2026-12-22
+
+### Added
+
+- **First start asks for The Age of Kings:** when the game has no converted data and no copy of The Age of Kings is known, it shows a screen asking for your own copy (the installed folder, the CD's folder, or an ISO file of your disc), converts it and starts again. An ISO file also works with `--aok`, `OAR_AOK_PATH` and `oar-convert`, without mounting it. The README has a new section, "Getting The Age of Kings".
 
 ## [0.40.2] - 2026-12-22
 

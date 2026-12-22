@@ -24,6 +24,7 @@ pub mod drs;
 pub mod language;
 pub mod maps;
 pub mod slp;
+pub mod source;
 pub mod techs;
 pub mod units;
 pub mod world;

@@ -53,6 +53,25 @@ Edition, so the units, civilisations, technologies, maps and sounds come from th
 It is early software: version 0.x. Expect missing features and rough edges. The full list of what is
 done and what waits is in [CHANGELOG.md](CHANGELOG.md) and [docs/TODO.md](docs/TODO.md).
 
+## Getting The Age of Kings
+
+The game plays by the rules of *Age of Empires II: The Age of Kings* and needs **your own copy** of it:
+the 1999 disc version (its data file starts with `VER 5.7`). *The Conquerors* expansion and the HD and
+Definitive editions are not what the 1.0 rules are made from. Any of these works:
+
+- the folder the game is installed in (the one that holds `GAME/DATA/EMPIRES2.DAT`),
+- the CD, or a copy of its folder,
+- an ISO image of your own disc (an `.iso` file), which is read as it is, without mounting it.
+
+On the first start without one, the game asks for it ("Choose folder…" or "Choose ISO file…"), checks it
+and converts it. The same works from the command line: `oar-convert convert --aok PATH`.
+
+The game remembers the path in `aok-path.txt` in its data folder, so it asks only once. To name it
+yourself, set the `OAR_AOK_PATH` environment variable to the folder or the `.iso` file. Nothing from
+the game is stored in this project: the converted files live in your user data folder
+(`%APPDATA%\ageofrust` on Windows, `~/Library/Application Support/ageofrust` on macOS,
+`~/.local/share/ageofrust` on Linux), and you can delete them at any time.
+
 ## Quick start
 
 You need a recent stable [Rust toolchain](https://rustup.rs/) and an installation of Age of Empires II:

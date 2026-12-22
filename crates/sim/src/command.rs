@@ -85,6 +85,14 @@ pub enum CommandPayload {
         /// What to research.
         tech: TechId,
     },
+    /// The building drops the item at `index` of its queue (0 is the one in
+    /// progress) and the owner gets its whole price back.
+    CancelProduction {
+        /// The building.
+        building: UnitId,
+        /// The place in the queue, front first.
+        index: u8,
+    },
     /// The units walk to `target`; units that cannot reach it ignore the command.
     Move {
         /// The units to move.

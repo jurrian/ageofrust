@@ -17,6 +17,26 @@ use crate::{Game, PointerOverUi, view};
 const PAN_SPEED: f32 = 900.0;
 /// Drags shorter than this, in screen pixels, count as clicks.
 const CLICK_SLOP: f32 = 6.0;
+/// Two clicks within this many seconds, and `CLICK_SLOP * 2` pixels, are a double click.
+const DOUBLE_CLICK_SECS: f64 = 0.4;
+
+/// The last click that selected an own unit: when, where, and which type.
+#[derive(Default)]
+pub struct LastClick(Option<(f64, Vec2, UnitTypeId)>);
+
+/// A double click on an own unit selects every unit of the same type that
+/// is inside `view` (`units` are own units as id, type and screen position).
+fn same_type_in_view(
+    units: impl IntoIterator<Item = (UnitId, UnitTypeId, Vec2)>,
+    view: Rect,
+    clicked: UnitTypeId,
+) -> Vec<UnitId> {
+    units
+        .into_iter()
+        .filter(|&(_, t, at)| t == clicked && view.contains(at))
+        .map(|(id, _, _)| id)
+        .collect()
+}
 
 /// Pans with WASD or arrow keys, zooms with the mouse wheel.
 pub fn camera(
@@ -87,9 +107,13 @@ pub fn camera(
 pub struct DragStart(Option<Vec2>);
 
 /// Left click selects the clicked own unit; left drag selects own units in the box.
+#[allow(clippy::too_many_arguments)]
 pub fn select(
     buttons: Res<ButtonInput<MouseButton>>,
     mut drag: Local<DragStart>,
+    mut last: Local<LastClick>,
+    time: Res<Time<Real>>,
+    keys: Res<ButtonInput<KeyCode>>,
     cursor: Cursor,
     over_ui: Res<PointerOverUi>,
     mut game: ResMut<Game>,
@@ -126,13 +150,40 @@ pub fn select(
         .units()
         .iter()
         .filter(|u| u.owner == Some(game.player));
-    let picked: Vec<_> = if rect.width().max(rect.height()) < CLICK_SLOP {
+    let is_click = rect.width().max(rect.height()) < CLICK_SLOP;
+    let mut picked: Vec<_> = if is_click {
         pick_own(&game.sim, game.player, pos).into_iter().collect()
     } else {
-        own.filter(|u| rect.contains(view::screen_of(u.pos)))
+        own.clone().filter(|u| rect.contains(view::screen_of(u.pos)))
             .map(|u| u.id)
             .collect()
     };
+    // A second click on the same type, soon and near, takes all of that type on screen.
+    let now = time.elapsed_secs_f64();
+    let clicked_type = picked
+        .first()
+        .and_then(|&id| game.sim.unit(id))
+        .map(|u| u.unit_type);
+    let previous = last.0.take();
+    if is_click && let Some(t) = clicked_type {
+        let double = previous.is_some_and(|(at, p, pt)| {
+            pt == t && now - at <= DOUBLE_CLICK_SECS && p.distance(pos) <= CLICK_SLOP * 2.0
+        });
+        if double {
+            if let Some(view) = cursor.view() {
+                picked = same_type_in_view(
+                    own.map(|u| (u.id, u.unit_type, view::screen_of(u.pos))),
+                    view,
+                    t,
+                );
+            }
+            if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
+                picked.extend(game.selected.iter().copied());
+            }
+        } else {
+            last.0 = Some((now, pos, t));
+        }
+    }
     if let Some(first) = picked.first().and_then(|&id| game.sim.unit(id)) {
         voice(&mut cues, game, first.id, crate::audio::Occasion::Select);
     }
@@ -1393,6 +1444,15 @@ impl Cursor<'_, '_> {
             .viewport_to_world_2d(transform, self.window.cursor_position()?)
             .ok()
     }
+
+    /// The part of the world the window shows.
+    pub fn view(&self) -> Option<Rect> {
+        let (camera, transform) = *self.camera;
+        let size = self.window.size();
+        let a = camera.viewport_to_world_2d(transform, Vec2::ZERO).ok()?;
+        let b = camera.viewport_to_world_2d(transform, size).ok()?;
+        Some(Rect::from_corners(a, b))
+    }
 }
 
 #[cfg(test)]
@@ -1405,7 +1465,8 @@ mod tests {
     use oar_data::GameData;
     use oar_sim::{Sim, UnitId};
 
-    use bevy::math::Vec2;
+    use bevy::math::{Rect, Vec2};
+    use oar_data::UnitTypeId;
 
     use oar_sim::CommandPayload;
 
@@ -1713,6 +1774,22 @@ mod tests {
             })
             .unwrap_or_else(|| panic!("an own {name}"))
             .id
+    }
+
+    #[test]
+    fn a_double_click_takes_the_same_type_on_screen_only() {
+        let (a, b) = (UnitTypeId(1), UnitTypeId(2));
+        let view = Rect::from_corners(Vec2::ZERO, Vec2::new(100.0, 100.0));
+        let units = [
+            (UnitId(0), a, Vec2::new(10.0, 10.0)),
+            (UnitId(1), a, Vec2::new(500.0, 10.0)),
+            (UnitId(2), b, Vec2::new(20.0, 20.0)),
+            (UnitId(3), a, Vec2::new(90.0, 90.0)),
+        ];
+        assert_eq!(
+            super::same_type_in_view(units, view, a),
+            vec![UnitId(0), UnitId(3)]
+        );
     }
 
     #[test]

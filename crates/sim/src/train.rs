@@ -106,6 +106,31 @@ impl Sim {
         self.units[i].queue.push(Production::Unit(unit_type));
     }
 
+    /// Applies a cancel command: drops the queued item at `index` and gives
+    /// back its whole price (`U-PROD-5`). Later items move up; when the one in
+    /// progress goes, the next starts from zero. A bad building or index is ignored.
+    pub(crate) fn cancel_production(&mut self, player: PlayerId, building: UnitId, index: usize) {
+        let Some(i) = self.owned(player, building) else {
+            return;
+        };
+        if index >= self.units[i].queue.len() {
+            return;
+        }
+        let refund = match self.units[i].queue.remove(index) {
+            Production::Unit(t) => self.unit_type(Some(player), t).cost.as_array(),
+            Production::Tech(t) => self.tech_price(player, t),
+        };
+        if index == 0 {
+            self.units[i].progress = Fixed::ZERO;
+        }
+        for (have, back) in self.stockpiles[usize::from(player.0)]
+            .iter_mut()
+            .zip(refund)
+        {
+            *have += back;
+        }
+    }
+
     /// One tick of training in building `i`, whose queue is not empty.
     pub(crate) fn produce(&mut self, i: usize) {
         let unit_type = match self.units[i].queue[0] {

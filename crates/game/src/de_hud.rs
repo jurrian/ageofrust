@@ -437,6 +437,30 @@ type QueueShown = (Option<Entity>, Vec<(String, bool)>);
 #[derive(Component)]
 pub struct QueueGrid;
 
+/// A queue icon, which cancels its place in the queue when clicked.
+#[derive(Component, Clone, Copy)]
+pub struct QueueSlot(pub u8);
+
+/// A click on a queue icon cancels that item of the selected building.
+pub fn on_queue_click(
+    event: On<bevy::ui_widgets::Activate>,
+    slots: Query<&QueueSlot>,
+    game: Option<ResMut<Game>>,
+) {
+    let (Ok(slot), Some(mut game)) = (slots.get(event.entity), game) else {
+        return;
+    };
+    let described = game.described();
+    let mut ids = described.iter();
+    if let (Some(&building), None) = (ids.next(), ids.next()) {
+        game.pending
+            .push(oar_sim::CommandPayload::CancelProduction {
+                building,
+                index: slot.0,
+            });
+    }
+}
+
 /// The progress bar on the front item of the queue.
 #[derive(Component)]
 pub struct QueueProgress;
@@ -878,11 +902,12 @@ pub fn update_queue(
         commands.entity(grid).despawn_children();
         commands.entity(grid).with_children(|grid| {
             for (place, item) in queue.iter().enumerate() {
-                let verb = if item.tech { "Researching" } else { "Training" };
                 grid.spawn((
+                    Button,
+                    QueueSlot(u8::try_from(place).unwrap_or(u8::MAX)),
                     ImageNode::new(skin.icon_button.image(ButtonState::Normal)),
                     Hovered::default(),
-                    Tooltip(format!("{verb} {}", item.name.replace('_', " "))),
+                    Tooltip(format!("Cancel {}", item.name.replace('_', " "))),
                     Node {
                         width: d(QUEUE_ICON),
                         height: d(QUEUE_ICON),

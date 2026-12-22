@@ -84,7 +84,12 @@ impl Fog {
         let all = sim.is_defeated(player) || self.revealed;
         let mut visible = vec![all; self.visible.len()];
         if !all {
-            for unit in sim.units().iter().filter(|u| u.owner == Some(player)) {
+            // A building sees only once it is built, not while it is a foundation.
+            for unit in sim
+                .units()
+                .iter()
+                .filter(|u| u.owner == Some(player) && u.is_complete())
+            {
                 let t = sim.type_of(unit);
                 let (eye, reach) = match t.footprint {
                     // Stand-in, see U-VIS-1 in `docs/de-unknowns.md`.
@@ -316,6 +321,40 @@ mod tests {
             "8.5 tiles from the centre, within 8 + 2"
         );
         assert_eq!(fog.tile(Tile::new(23, 12)), TileFog::Unexplored);
+    }
+
+    #[test]
+    fn a_foundation_sees_nothing_until_it_is_built() {
+        let mut sim = Sim::new(
+            data(),
+            &GameSetup {
+                seed: 3,
+                players: 2,
+                resources: [1000; 4],
+                civs: vec![CivId(0); 2],
+                map: Map::new(40, 40, TerrainId(0)),
+                units: vec![unit(Some(ME), VILLAGER, 10, 10)],
+            },
+        )
+        .unwrap();
+        sim.step(&[Command {
+            tick: 0,
+            player: ME,
+            payload: CommandPayload::Build {
+                units: vec![UnitId(0)],
+                unit_type: TOWN_CENTER,
+                at: Tile::new(25, 25),
+            },
+        }])
+        .unwrap();
+        let site = sim.units().iter().find(|u| u.unit_type == TOWN_CENTER).unwrap();
+        assert!(!site.is_complete());
+        let fog = seen(&sim);
+        assert_eq!(
+            fog.tile(Tile::new(27, 27)),
+            TileFog::Unexplored,
+            "its sight of 8 stays off while it is a foundation"
+        );
     }
 
     #[test]
