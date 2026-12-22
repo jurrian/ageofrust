@@ -1,12 +1,12 @@
 //! Units take up room: a group sent to one point spreads out around it, and
-//! idle units standing on each other step apart.
+//! units standing on each other, idle, walking or working, are pushed apart.
 //!
 //! Stand-in for `U-MOVE-1` (`docs/de-unknowns.md`): AoK's own obstruction
 //! and formation code is not read yet. The size each unit takes is AoK's:
 //! the unit type's collision size (`radius`, from the data's
-//! `collision_size`). Walking units still pass through each other.
+//! `collision_size`). Walking units are pushed softly, never blocked.
 
-use oar_core::{Fixed, Phys2};
+use oar_core::{Fixed, Phys2, Tile};
 use oar_data::UnitType;
 
 use crate::command::TICKS_PER_SECOND;
@@ -70,9 +70,14 @@ impl Sim {
         }
     }
 
-    /// Moves idle units that overlap another standing unit apart, each at
-    /// most its walking step per tick, never onto a tile it cannot enter
-    /// (`U-MOVE-1`). Needs the tick's buckets.
+    /// Pushes apart every pair of units that overlap, land with land and
+    /// ships with ships, each along the line between them, never onto a tile
+    /// it cannot enter (`U-MOVE-1`). The push is shared by how settled the
+    /// units are: idle ones make most of the room, walking ones a little
+    /// (never more than half their step, so they keep going), working ones
+    /// least, and only while they stay within reach of what they work on.
+    /// Overlaps under a small dead-zone are left, so a crowd at rest stays
+    /// still. Needs the tick's buckets.
     pub(crate) fn separate(&mut self) {
         let largest = self
             .data
@@ -84,69 +89,184 @@ impl Sim {
             .unwrap_or(Fixed::ZERO);
         let reach = crate::buckets::tiles_up(largest * Fixed::from_int(2));
         let ticks = Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
+        // Which players own a gate: `grid_of` scans the map for that.
+        let gated: Vec<bool> = (0..self.player_count())
+            .map(|p| self.gate_tiles.iter().any(|&g| g == p + 1))
+            .collect();
+        let dead_zone = Fixed::from_ratio(1, 128).raw();
+        // What the inner loop needs of each unit, so it looks up nothing.
+        let mut info: Vec<Option<Body>> = self
+            .units
+            .iter()
+            .map(|u| {
+                let t = self.type_of(u);
+                (u.hp > 0 && takes_room(t)).then(|| Body {
+                    pos: u.pos,
+                    radius: t.radius.raw(),
+                    naval: t.naval,
+                    speed: (t.speed.unwrap_or(Fixed::ZERO) / ticks).raw(),
+                    weight: match (u.path.is_empty(), u.task == Task::Idle) {
+                        (true, true) => 4,
+                        (false, _) => 2,
+                        (true, false) => 1,
+                    },
+                })
+            })
+            .collect();
+        // The units by tile, as of the start of the pass: a unit moves far
+        // less than a tile in it, and `reach` leaves that room.
+        let (width, height) = (i32::from(self.map.width()), i32::from(self.map.height()));
+        let cell =
+            |t: Tile| (t.se.clamp(0, height - 1) * width + t.ne.clamp(0, width - 1)) as usize;
+        let mut start = vec![0usize; (width * height) as usize + 1];
+        for b in info.iter().flatten() {
+            start[cell(b.pos.tile()) + 1] += 1;
+        }
+        for c in 0..start.len() - 1 {
+            start[c + 1] += start[c];
+        }
+        let mut fill = start.clone();
+        let mut by_tile = vec![0u32; start[start.len() - 1]];
+        for (j, b) in info.iter().enumerate() {
+            if let Some(b) = b {
+                let c = cell(b.pos.tile());
+                by_tile[fill[c]] = j as u32;
+                fill[c] += 1;
+            }
+        }
         for i in 0..self.units.len() {
-            let unit = &self.units[i];
-            if unit.task != Task::Idle || !unit.path.is_empty() || unit.hp == 0 {
-                continue;
-            }
-            let t = self.type_of(unit);
-            let Some(speed) = t.speed.filter(|_| takes_room(t)) else {
-                continue;
-            };
-            let (radius, naval, pos, id) = (t.radius, t.naval, unit.pos, unit.id);
-            let mut push = Phys2::default();
-            for j in self.buckets.near(pos.tile(), reach) {
-                let other = &self.units[j];
-                if j == i || other.hp == 0 || !other.path.is_empty() {
+            let Some(me) = info[i] else { continue };
+            let id = self.units[i].id;
+            let mut push = (0i64, 0i64);
+            let here = me.pos.tile();
+            let neighbours = (here.se - reach..=here.se + reach)
+                .filter(|&se| (0..height).contains(&se))
+                .flat_map(|se| {
+                    let (a, z) = (
+                        (here.ne - reach).clamp(0, width - 1),
+                        (here.ne + reach).clamp(0, width - 1),
+                    );
+                    let row = (se * width) as usize;
+                    by_tile[start[row + a as usize]..start[row + z as usize + 1]]
+                        .iter()
+                        .map(|&j| j as usize)
+                });
+            for j in neighbours {
+                let Some(other) = info[j] else { continue };
+                if j == i || other.naval != me.naval {
                     continue;
                 }
-                let ot = self.type_of(other);
-                if !takes_room(ot) || ot.naval != naval {
+                // Integer arithmetic on the raw values: the exact same
+                // result everywhere, and cheap, as this runs on every pair.
+                let room = me.radius + other.radius;
+                let (ax, ay) = (
+                    me.pos.ne.raw() - other.pos.ne.raw(),
+                    me.pos.se.raw() - other.pos.se.raw(),
+                );
+                if ax.abs() >= room || ay.abs() >= room {
                     continue;
                 }
-                let room = radius + ot.radius;
-                let away = pos - other.pos;
-                let distance = away.length();
-                if distance >= room {
+                let limit = room - dead_zone;
+                let squared = ax * ax + ay * ay;
+                if squared >= limit * limit {
                     continue;
                 }
-                let direction = if distance > Fixed::ZERO {
-                    Phys2::new(away.ne / distance, away.se / distance)
-                } else if other.id < id {
+                let distance = (squared as u64).isqrt() as i64;
+                let weights = me.weight + other.weight;
+                if distance > 0 {
+                    let k = (room - distance) * me.weight;
+                    push.0 += ax * k / (distance * weights);
+                    push.1 += ay * k / (distance * weights);
+                } else if self.units[j].id < id {
                     // Of two units on one spot, the later one steps off.
-                    spread(id)
-                } else {
-                    continue;
-                };
-                push = push + direction.scale(room - distance);
+                    let (dx, dy) = DIRECTIONS[(id.0 % 8) as usize];
+                    let k = room * me.weight;
+                    push.0 += dx * k / (65536 * weights);
+                    push.1 += dy * k / (65536 * weights);
+                }
             }
-            let length = push.length();
-            if length == Fixed::ZERO {
+            let length = ((push.0 * push.0 + push.1 * push.1) as u64).isqrt() as i64;
+            if length == 0 {
                 continue;
             }
-            let step = length.min(speed / ticks);
-            let delta = Phys2::new(push.ne * step / length, push.se * step / length);
-            let grid = self.grid_of(i);
+            let cap = match me.weight {
+                4 => me.speed,
+                2 => me.speed / 2,
+                _ => me.speed / 4,
+            };
+            let step = length.min(cap);
+            let delta = Phys2::new(
+                Fixed::from_raw(push.0 * step / length),
+                Fixed::from_raw(push.1 * step / length),
+            );
+            let work = if me.weight == 1 {
+                work_target(self.units[i].task).and_then(|t| self.index_of(t))
+            } else {
+                None
+            };
+            let grid = if self.units[i].owner.is_some_and(|p| gated[usize::from(p.0)]) {
+                self.grid_of(i)
+            } else {
+                self.grid_for(me.naval)
+            };
+            let before = work.map(|j| self.gap_at(i, me.pos, j));
+            let reach_of = crate::combat::contact() / Fixed::from_int(2);
             let to = [
                 delta,
                 Phys2::new(delta.ne, Fixed::ZERO),
                 Phys2::new(Fixed::ZERO, delta.se),
             ]
             .into_iter()
-            .map(|d| pos + d)
-            .find(|p| grid.cost(p.tile()).is_some());
+            .map(|d| me.pos + d)
+            .find(|&p| {
+                grid.cost(p.tile()).is_some()
+                    && match (work, before) {
+                        // A worker stays within reach of its work.
+                        (Some(j), Some(before)) => self.gap_at(i, p, j) <= before.max(reach_of),
+                        _ => true,
+                    }
+            });
             if let Some(to) = to {
-                self.units[i].pos = to;
-                self.buckets.moved(i, to.tile());
+                info[i] = Some(Body { pos: to, ..me });
+            }
+        }
+        for (i, b) in info.iter().enumerate() {
+            if let Some(b) = b
+                && b.pos != self.units[i].pos
+            {
+                self.units[i].pos = b.pos;
+                self.buckets.moved(i, b.pos.tile());
             }
         }
     }
 }
 
-/// The direction unit `id` steps off a unit standing on the same spot.
-fn spread(id: UnitId) -> Phys2 {
-    let (ne, se) = DIRECTIONS[(id.0 % 8) as usize];
-    Phys2::new(Fixed::from_raw(ne), Fixed::from_raw(se))
+/// What `separate` keeps of a unit that takes room.
+#[derive(Clone, Copy)]
+struct Body {
+    pos: Phys2,
+    /// Raw fixed-point values.
+    radius: i64,
+    naval: bool,
+    /// The unit's walking step per tick.
+    speed: i64,
+    /// How much of a push it takes: idle 4, walking 2, working 1.
+    weight: i64,
+}
+
+/// The unit a working task stays next to.
+fn work_target(task: Task) -> Option<UnitId> {
+    match task {
+        Task::Gather { site } | Task::Build { site } => Some(site),
+        Task::Attack { target }
+        | Task::Convert { target, .. }
+        | Task::Heal { target }
+        | Task::Repair { target }
+        | Task::Trade { target } => Some(target),
+        Task::PickUp { relic } => Some(relic),
+        Task::Deposit { building } => Some(building),
+        _ => None,
+    }
 }
 
 /// At least `count` spots on a square lattice `spacing` apart around
@@ -276,5 +396,74 @@ mod tests {
         }
         assert!(s.units().iter().all(|u| u.pos.tile().ne == 8));
         apart(&s);
+    }
+
+    #[test]
+    fn villagers_gathering_one_tree_stand_apart_and_keep_gathering() {
+        let mut units = vec![(3, Tile::new(8, 8))];
+        units.extend([(0, Tile::new(2, 8)); 8]);
+        let mut s = sim(&units);
+        s.step(&[Command {
+            tick: 0,
+            player: PlayerId(0),
+            payload: CommandPayload::Gather {
+                units: (1..9).map(UnitId).collect(),
+                target: UnitId(0),
+            },
+        }])
+        .unwrap();
+        for _ in 0..600 {
+            s.step(&[]).unwrap();
+        }
+        let villagers: Vec<_> = s.units().iter().filter(|u| u.unit_type.0 == 0).collect();
+        for (i, a) in villagers.iter().enumerate() {
+            for b in &villagers[i + 1..] {
+                assert!((a.pos - b.pos).length() > Fixed::from_ratio(1, 10));
+            }
+        }
+        assert!(villagers.iter().any(|u| u.carrying.is_some()));
+    }
+
+    #[test]
+    fn units_sent_one_by_one_to_one_point_end_apart() {
+        let mut s = sim(&[(1, Tile::new(2, 2)); 6]);
+        let target = Tile::new(10, 10).center();
+        let orders: Vec<Command> = (0..6)
+            .map(|i| Command {
+                tick: 0,
+                player: PlayerId(0),
+                payload: CommandPayload::Move {
+                    units: vec![UnitId(i)],
+                    target,
+                },
+            })
+            .collect();
+        s.step(&orders).unwrap();
+        for _ in 0..400 {
+            s.step(&[]).unwrap();
+        }
+        apart(&s);
+    }
+
+    #[test]
+    fn a_crowd_of_five_hundred_settles_and_stays_still() {
+        let at: Vec<(u16, Phys2)> = (0..500)
+            .map(|i| (1, Tile::new(4 + i % 10, 4 + i / 10 % 10).center()))
+            .collect();
+        let mut s = sim_at(&at);
+        for _ in 0..300 {
+            s.step(&[]).unwrap();
+        }
+        let before: Vec<Phys2> = s.units().iter().map(|u| u.pos).collect();
+        for _ in 0..20 {
+            s.step(&[]).unwrap();
+        }
+        let moved = s
+            .units()
+            .iter()
+            .zip(&before)
+            .filter(|(u, p)| u.pos != **p)
+            .count();
+        assert!(moved <= 5, "{moved} units still moving");
     }
 }

@@ -7,9 +7,41 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.44.2] - 2026-12-22
+
 ### Fixed
 
 - Hotkeys no longer share keys with the camera: W, A, S and D are free for hotkeys, and the arrow keys pan (set `wasd_pan: true` in `settings.ron` to pan with the letters too). A key that the camera, a control group or the menu owns does nothing else, and its button no longer shows it. When two hotkeys share a key on one page, the game logs a warning naming both and keeps the first.
+
+## [0.44.1] - 2026-12-22
+
+### Fixed
+
+- **Units keep their own spacing:** walking, working and fighting units no longer stack on one spot: villagers at one tree, builders at one foundation, units leaving a building or walking to the same point are pushed apart softly, without holding anyone up. Old replays and the lobby need this version (replay format 7, protocol 65).
+- **Multiplayer:** the protocol number is 71 and the replay format 7, so this version cannot play against older ones or play back older replays.
+
+## [0.44.0] - 2026-12-22
+
+### Changed
+
+- **The Age of Kings needs only The Age of Kings:** converting your copy (folder, CD or ISO) no longer asks for the Definitive Edition. Sprites, terrain, sounds, icons, cursors, text and the default keys all come from the Age of Kings files. Reconvert once (data format 49).
+- **The first-run screen shows progress:** after you choose the folder or ISO, a progress bar and the current step (reading the data, sprites 123/485, sounds, interface) are shown while it converts, and the game starts by itself when it is done. A failure shows the reason and lets you choose again.
+- **The Age of Kings interface:** unit, building and technology icons and the resource icons are the original's; the panels and buttons are drawn plainly until the original look is rebuilt.
+- **Compatibility:** the converted data format is 51; the game converts your data again at the next start.
+
+## [0.43.2] - 2026-12-22
+
+### Fixed
+
+- **Town Center arrows show:** the Town Center now shoots its arrows at enemies in range (in the Age of Kings rules it shot none, because its arrow was missing from the converted data); the arrows grow with the villagers inside, as before. Simulation and converted data changed: the lobby refuses older releases and the data is converted again.
+- **Compatibility:** the converted data format is 50 and the protocol number 70, so this version cannot play against older ones; the game converts your data again at the next start.
+
+## [0.43.1] - 2026-12-22
+
+### Changed
+
+- **Felled trees stay felled:** a chopped-down tree's trunk now lies on the ground for ever beside its stump, and the stump no longer vanishes after a while. This changes the game's data and its rules for other players, so the lobby wants this release on both sides; run `oar-convert` again for the new data folder.
+- **Compatibility:** the converted data format is 49 and the protocol number 69, so this version cannot play against older ones; the game converts your data again at the next start.
 
 ## [0.43.0] - 2026-12-22
 

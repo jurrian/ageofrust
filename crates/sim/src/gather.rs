@@ -322,9 +322,13 @@ impl Sim {
     /// what has run out.
     pub(crate) fn decay_units(&mut self) {
         let mut gone = false;
-        for u in &mut self.units {
-            if let Some(left) = u.decay {
-                u.decay = Some(left.saturating_sub(1));
+        for i in 0..self.units.len() {
+            // A type without a lifetime never decays, whatever an older save
+            // recorded: felled trees' stumps stay forever.
+            if let Some(left) = self.units[i].decay
+                && self.type_of(&self.units[i]).lifetime.is_some()
+            {
+                self.units[i].decay = Some(left.saturating_sub(1));
                 gone |= left <= 1;
             }
         }
@@ -1138,6 +1142,24 @@ mod tests {
             assert_eq!(restored.checksum(), sim.checksum());
         }
         assert!(stumps(&sim).is_empty() && stumps(&restored).is_empty());
+    }
+
+    #[test]
+    fn a_stump_of_a_type_without_a_lifetime_never_decays() {
+        let data = stump_data("None", 10);
+        let mut sim = stump_sim(data, units());
+        sim.step(&gather(&[0], 1)).unwrap();
+        while stumps(&sim).is_empty() {
+            sim.step(&[]).unwrap();
+        }
+        // What an older save may hold: a stump that was counting down.
+        let id = stumps(&sim)[0].id;
+        let i = sim.index_of(id).unwrap();
+        sim.units[i].decay = Some(1);
+        for _ in 0..20 {
+            sim.step(&[]).unwrap();
+        }
+        assert_eq!(stumps(&sim).len(), 1);
     }
 
     /// The sandbox with AoK's farm (class 49, walked across, 175 food) that

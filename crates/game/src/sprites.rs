@@ -108,8 +108,9 @@ pub fn frame_index(graphic: &SpriteGraphic, angle: u16, elapsed: f32) -> usize {
 }
 
 /// Whether a unit that disappears leaves its death graphic playing: a
-/// player's unit that died, a tree that was chopped down, or a wild animal
-/// that was killed (`leaves_one`). A mine or a bush that ran dry just goes.
+/// player's unit that died or a wild animal that was killed (`leaves_one`).
+/// A mine or a bush that ran dry just goes; a felled tree's trunk is drawn
+/// with its stump instead.
 pub fn leaves_corpse(has_death_graphic: bool, owned: bool, leaves_one: bool) -> bool {
     has_death_graphic && (owned || leaves_one)
 }
@@ -522,13 +523,13 @@ mod tests {
     }
 
     #[test]
-    fn a_felled_tree_and_a_dead_unit_leave_their_death_graphic() {
+    fn a_dead_unit_and_a_killed_animal_leave_their_death_graphic() {
         use super::leaves_corpse;
         assert!(
             leaves_corpse(true, true, false),
             "a player's unit that died"
         );
-        assert!(leaves_corpse(true, false, true), "a tree chopped down");
+        assert!(leaves_corpse(true, false, true), "a wild animal killed");
         assert!(!leaves_corpse(true, false, false), "a mine that ran dry");
         assert!(!leaves_corpse(false, true, true), "nothing to show");
     }

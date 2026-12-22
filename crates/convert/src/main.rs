@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use oar_convert::game;
 use oar_data::Ruleset;
 
-const USAGE: &str = "usage: oar-convert info [--game PATH]\n       oar-convert convert [--game PATH] [--ruleset aok|de] [--aok PATH] [--out DIR] [--no-sprites | --sprites-only]\n\n--game is the Definitive Edition install, whose art every ruleset uses.\n--ruleset says whose rules are written; the default is aok (The Age of Kings), which needs --aok, the folder of its install, its CD folder or an .iso file of the disc (remembered for next time, or set OAR_AOK_PATH).\n--no-sprites leaves out sprites and sounds.";
+const USAGE: &str = "usage: oar-convert info [--game PATH]\n       oar-convert convert [--game PATH] [--ruleset aok|de] [--aok PATH] [--out DIR] [--no-sprites | --sprites-only]\n\n--ruleset says whose rules are written; the default is aok (The Age of Kings), which needs --aok, the folder of its install, its CD folder or an .iso file of the disc (remembered for next time, or set OAR_AOK_PATH), and nothing else.\n--game is the Definitive Edition install, needed only for --ruleset de (and for info).\n--no-sprites leaves out sprites and sounds.";
 
 fn main() -> ExitCode {
     match run(std::env::args().skip(1).collect()) {
@@ -47,10 +47,11 @@ fn run(args: Vec<String>) -> Result<(), String> {
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from);
-    let game_path = game_path
-        .or_else(|| home.and_then(|h| game::find(&h)))
-        .ok_or("the game was not found; give its folder with --game PATH")?;
-    let (dat, bytes_len) = oar_convert::pipeline::read_dat(&game_path)?;
+    let found_game = || {
+        game_path
+            .clone()
+            .or_else(|| home.clone().and_then(|h| game::find(&h)))
+    };
     if command == "convert" {
         let os = std::env::consts::OS;
         let env = |k: &str| std::env::var(k).ok();
@@ -74,10 +75,16 @@ fn run(args: Vec<String>) -> Result<(), String> {
         let out = out
             .or_else(|| oar_convert::paths::data_dir(os, env, ruleset))
             .ok_or("no data folder found; give one with --out DIR")?;
+        let de = if ruleset == Ruleset::De {
+            Some(found_game().ok_or("the game was not found; give its folder with --game PATH")?)
+        } else {
+            None
+        };
         let install = oar_convert::pipeline::Install {
             ruleset,
-            de: &game_path,
+            de: de.as_deref(),
             aok: aok.as_deref(),
+            progress: None,
         };
         let report =
             oar_convert::pipeline::convert_install(&install, &out, sprites, data_too, &mut |l| {
@@ -86,6 +93,9 @@ fn run(args: Vec<String>) -> Result<(), String> {
         print!("left out or changed:\n{report}");
         return Ok(());
     }
+    let game_path =
+        found_game().ok_or("the game was not found; give its folder with --game PATH")?;
+    let (dat, bytes_len) = oar_convert::pipeline::read_dat(&game_path)?;
     let units: usize = dat
         .civs
         .iter()

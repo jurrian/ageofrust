@@ -593,6 +593,11 @@ impl Sim {
 
     /// Gap between unit `i`'s edge and unit `j`'s edge or footprint, in tiles.
     pub(crate) fn gap(&self, i: usize, j: usize) -> Fixed {
+        self.gap_at(i, self.units[i].pos, j)
+    }
+
+    /// The gap `gap` would give were unit `i` standing at `at`.
+    pub(crate) fn gap_at(&self, i: usize, at: Phys2, j: usize) -> Fixed {
         let (a, b) = (&self.units[i], &self.units[j]);
         let radius = self.type_of(a).radius;
         let target = self.type_of(b);
@@ -603,10 +608,10 @@ impl Sim {
                     v.max(Fixed::from_int(lo))
                         .min(Fixed::from_int(lo + i32::from(size)))
                 };
-                let nearest = Phys2::new(clamp(a.pos.ne, anchor.ne), clamp(a.pos.se, anchor.se));
-                (a.pos - nearest).length() - radius
+                let nearest = Phys2::new(clamp(at.ne, anchor.ne), clamp(at.se, anchor.se));
+                (at - nearest).length() - radius
             }
-            None => (a.pos - b.pos).length() - radius - target.radius,
+            None => (at - b.pos).length() - radius - target.radius,
         }
     }
 

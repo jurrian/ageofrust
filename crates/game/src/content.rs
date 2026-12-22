@@ -339,7 +339,7 @@ pub fn prepare(
     };
     let Some(source) = source else {
         return Prepared::Fallback(format!(
-            "No Age of Empires II: Definitive Edition install was found to convert the game data from, so the sandbox is played instead.{why}"
+            "No Age of Empires II install was found to convert the game data from, so the sandbox is played instead.{why}"
         ));
     };
     match convert(&source, dir) {
@@ -370,7 +370,11 @@ pub fn needs_aok(ruleset: Ruleset) -> bool {
 /// Checks that `chosen` (a folder or an `.iso` file) holds The Age of Kings,
 /// remembers it for the next starts, and converts it into the default data
 /// folder; progress lines go to `say`.
-pub fn convert_chosen_aok(chosen: &Path, say: &mut dyn FnMut(String)) -> Result<(), String> {
+pub fn convert_chosen_aok(
+    chosen: &Path,
+    say: &mut dyn FnMut(String),
+    progress: Option<&(dyn Fn(oar_convert::pipeline::Step) + Sync)>,
+) -> Result<(), String> {
     if !oar_convert::aok::source::has_game(chosen) {
         return Err(format!(
             "{} does not hold The Age of Kings: it has no {}. Choose the folder the game is installed in, the CD's folder, or an ISO file of the disc.",
@@ -383,17 +387,8 @@ pub fn convert_chosen_aok(chosen: &Path, say: &mut dyn FnMut(String)) -> Result<
         oar_convert::paths::remember_aok(root, chosen)
             .map_err(|e| format!("cannot remember the choice in {}: {e}", root.display()))?;
     }
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from);
-    let de = home.and_then(|h| oar_convert::game::find(&h)).ok_or(
-        "The Age of Kings was found, but the converter still needs the art of an installed Age of Empires II: Definitive Edition, which was not found",
-    )?;
-    let install = oar_convert::pipeline::Install {
-        ruleset: Ruleset::Aok,
-        de: &de,
-        aok: Some(chosen),
-    };
+    let mut install = oar_convert::pipeline::Install::aok(chosen);
+    install.progress = progress.map(oar_convert::pipeline::Reporter);
     oar_convert::pipeline::convert_install(&install, &dir, true, true, say)?;
     if let Some(root) = dir.parent() {
         oar_convert::paths::tidy(root, oar_data::DATA_FORMAT, Ruleset::Aok);
@@ -422,8 +417,8 @@ pub fn prepare_default(ruleset: Ruleset) -> Option<String> {
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from);
-    let source = home.and_then(|h| oar_convert::game::find(&h));
-    // The Age of Kings' rules need its own install too; DE's art is still used.
+    let de_source = home.and_then(|h| oar_convert::game::find(&h));
+    // The Age of Kings' ruleset reads The Age of Kings alone.
     let aok = (ruleset == Ruleset::Aok)
         .then(|| {
             let root = dir.parent()?;
@@ -435,12 +430,17 @@ pub fn prepare_default(ruleset: Ruleset) -> Option<String> {
         && oar_convert::pipeline::freshness(&dir) != oar_convert::pipeline::Freshness::Current
     {
         let warning = format!(
-            "The Age of Kings was not found to convert its rules from, so the sandbox is played instead. Convert it once with `oar-convert convert --aok FOLDER` (the folder with GAME/DATA/EMPIRES2.DAT in it; the game remembers it), or set OAR_AOK_PATH. `--ruleset de` plays the Definitive Edition rules instead. There is no converted data in {} either.",
+            "The Age of Kings was not found to convert the game from, so the sandbox is played instead. Convert it once with `oar-convert convert --aok FOLDER` (the folder with GAME/DATA/EMPIRES2.DAT in it; the game remembers it), or set OAR_AOK_PATH. `--ruleset de` plays the Definitive Edition rules instead. There is no converted data in {} either.",
             dir.display()
         );
         eprintln!("{warning}");
         return Some(warning);
     }
+    let source = if ruleset == Ruleset::Aok {
+        aok.clone()
+    } else {
+        de_source
+    };
     let result = prepare(&dir, source, &mut |game, out| {
         eprintln!(
             "The game data in {} is missing or out of date. Converting {} ({}): this takes a few minutes.",
@@ -448,10 +448,10 @@ pub fn prepare_default(ruleset: Ruleset) -> Option<String> {
             game.display(),
             ruleset.title()
         );
-        let install = oar_convert::pipeline::Install {
-            ruleset,
-            de: game,
-            aok: aok.as_deref(),
+        let install = if ruleset == Ruleset::Aok {
+            oar_convert::pipeline::Install::aok(game)
+        } else {
+            oar_convert::pipeline::Install::de(game)
         };
         oar_convert::pipeline::convert_install(&install, out, true, true, &mut |line| {
             eprintln!("{line}");

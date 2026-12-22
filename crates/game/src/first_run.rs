@@ -26,6 +26,9 @@ struct Work {
     done: bool,
     /// The last progress line or the reason a choice failed.
     message: String,
+    /// How far the conversion is, in thousandths, and what it is doing.
+    per_mille: u32,
+    stage: String,
 }
 
 /// The screen's state.
@@ -44,6 +47,25 @@ enum Choice {
 #[derive(Component)]
 struct StatusText;
 
+/// The progress bar's frame (hidden until a conversion runs) and its fill.
+#[derive(Component)]
+struct ProgressBar;
+
+#[derive(Component)]
+struct ProgressFill;
+
+#[derive(Component)]
+struct ProgressText;
+
+/// The words under the bar for a step: `Converting sprites 123/1400`.
+fn describe(step: &oar_convert::pipeline::Step) -> String {
+    if step.total > 1 {
+        format!("{} {}/{}…", step.stage, step.done, step.total)
+    } else {
+        format!("{}…", step.stage)
+    }
+}
+
 /// Adds the screen, shown in [`AppState::FirstRun`].
 pub fn add(app: &mut App, _ruleset: Ruleset) {
     app.insert_resource(FirstRun {
@@ -52,7 +74,7 @@ pub fn add(app: &mut App, _ruleset: Ruleset) {
     .add_systems(OnEnter(AppState::FirstRun), spawn)
     .add_systems(
         Update,
-        (show_status, hover, restart_when_done).run_if(in_state(AppState::FirstRun)),
+        (show_status, show_progress, hover, restart_when_done).run_if(in_state(AppState::FirstRun)),
     )
     .add_observer(activate);
 }
@@ -93,6 +115,33 @@ fn spawn(mut commands: Commands) {
                          The instructions are in the README, in the section \"Getting The Age of Kings\".",
                     ),
                     TextFont::from_font_size(16.0),
+                ));
+                panel
+                    .spawn((
+                        ProgressBar,
+                        Visibility::Hidden,
+                        Node {
+                            width: percent(100.0),
+                            height: px(18.0),
+                            border: px(1.0).all(),
+                            ..default()
+                        },
+                        BorderColor::all(Color::srgb(0.6, 0.5, 0.3)),
+                        BackgroundColor(Color::srgb(0.04, 0.04, 0.06)),
+                    ))
+                    .with_child((
+                        ProgressFill,
+                        Node {
+                            width: percent(0.0),
+                            height: percent(100.0),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb(0.85, 0.65, 0.2)),
+                    ));
+                panel.spawn((
+                    ProgressText,
+                    Text::new(""),
+                    TextFont::from_font_size(15.0),
                 ));
                 button(panel, Choice::Folder, "Choose folder…");
                 button(panel, Choice::Iso, "Choose ISO file…");
@@ -149,6 +198,39 @@ fn show_status(first: Res<FirstRun>, mut text: Query<&mut Text, With<StatusText>
     }
 }
 
+/// Shows the bar and the stage while a conversion runs, and not before.
+fn show_progress(
+    first: Res<FirstRun>,
+    mut bar: Query<&mut Visibility, With<ProgressBar>>,
+    mut fill: Query<&mut Node, With<ProgressFill>>,
+    mut text: Query<&mut Text, (With<ProgressText>, Without<StatusText>)>,
+) {
+    let Ok(work) = first.work.lock() else {
+        return;
+    };
+    let converting = work.busy && !work.stage.is_empty();
+    for mut v in &mut bar {
+        *v = if converting {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+    for mut node in &mut fill {
+        node.width = percent(work.per_mille as f32 / 10.0);
+    }
+    let shown = if converting {
+        work.stage.clone()
+    } else {
+        String::new()
+    };
+    for mut t in &mut text {
+        if t.0 != shown {
+            t.0.clone_from(&shown);
+        }
+    }
+}
+
 fn activate(
     event: On<Activate>,
     buttons: Query<&Choice>,
@@ -171,6 +253,8 @@ fn activate(
         }
         work.busy = true;
         work.message.clear();
+        work.stage.clear();
+        work.per_mille = 0;
     }
     let work = first.work.clone();
     std::thread::spawn(move || {
@@ -192,20 +276,35 @@ fn activate(
             }
             return;
         };
-        say(format!(
-            "Converting {}: this takes a few minutes…",
-            picked.display()
-        ));
-        let result = crate::content::convert_chosen_aok(&picked, &mut |line| {
-            eprintln!("{line}");
-            say(line);
-        });
+        say(format!("Converting {}…", picked.display()));
+        let progress = {
+            let work = work.clone();
+            move |step: oar_convert::pipeline::Step| {
+                // Steps come fast and from several threads; the screen
+                // follows them a frame at a time, so only changes are kept.
+                if let Ok(mut w) = work.lock()
+                    && (w.per_mille != step.per_mille || w.stage.is_empty())
+                {
+                    w.per_mille = step.per_mille;
+                    w.stage = describe(&step);
+                }
+            }
+        };
+        let result = crate::content::convert_chosen_aok(
+            &picked,
+            &mut |line| eprintln!("{line}"),
+            Some(&progress),
+        );
         if let Ok(mut w) = work.lock() {
             match result {
-                Ok(()) => w.done = true,
+                Ok(()) => {
+                    w.per_mille = 1000;
+                    w.done = true;
+                }
                 Err(e) => {
                     eprintln!("{e}");
                     w.message = e;
+                    w.stage.clear();
                     w.busy = false;
                 }
             }
