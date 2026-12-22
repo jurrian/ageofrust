@@ -7,6 +7,11 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Fishing ships gather at each target's own rate:** as in The Age of Kings' data, a fishing ship takes 0.49 food a second from deep fish, 0.28 from shore fish and 0.21 from a fish trap (it took 0.49 from all of them). The villagers' rates and every resource amount were checked against the game's data and are right.
+- **Compatibility:** the converted data format is 47 and the protocol number 60, so this version cannot play against older ones; the game converts your data again at the next start.
+
 ## [0.37.0] - 2026-12-22
 
 ### Fixed

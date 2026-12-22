@@ -384,6 +384,7 @@ pub fn convert_units_with(
                 farm_capacity: source(dat, FARMER)
                     .and_then(|u| u32::try_from(u.object.head.resource_capacity).ok())
                     .filter(|&c| c > 0 && c != capacity),
+                class_rates: Vec::new(),
             });
         }
     }
@@ -395,16 +396,35 @@ pub fn convert_units_with(
         let Some(action) = unit.action.as_ref() else {
             continue;
         };
-        let fishing = dat
+        let fishing: Vec<_> = dat
             .unit_tasks
             .get(id)
             .and_then(|t| t.as_ref())
             .into_iter()
             .flatten()
-            .find(|t| t.kind == 5 && t.resource_in == i16::from(FISH_FOOD as i8));
-        let Some(task) = fishing else {
+            .filter(|t| t.kind == 5 && t.resource_in == i16::from(FISH_FOOD as i8))
+            .collect();
+        let Some(task) = fishing.first() else {
             continue;
         };
+        // Each target has the task's own value times the ship's work rate:
+        // 1.75 for deep fish, 1 for shore fish, 0.75 for the fish trap.
+        let mut class_rates: Vec<(i16, Fixed)> = Vec::new();
+        for t in &fishing {
+            let class = if t.class_id >= 0 {
+                Some(t.class_id)
+            } else {
+                usize::try_from(t.unit_id)
+                    .ok()
+                    .and_then(|u| source(dat, u))
+                    .map(|u| u.object.head.unit_class)
+            };
+            if let Some(class) = class
+                && !class_rates.iter().any(|(c, _)| *c == class)
+            {
+                class_rates.push((class, fixed(action.head.work_rate * t.work_value1)));
+            }
+        }
         let capacity = u32::try_from(unit.object.head.resource_capacity).unwrap_or(0);
         let rate = fixed(action.head.work_rate * task.work_value1);
         if capacity > 0 && rate > Fixed::ZERO {
@@ -421,6 +441,7 @@ pub fn convert_units_with(
                 herd_rate: None,
                 fish_rate: None,
                 farm_capacity: None,
+                class_rates,
             });
             for &site in &action.drop_sites {
                 if let Some(&b) = usize::try_from(site).ok().and_then(|s| index.get(&s))

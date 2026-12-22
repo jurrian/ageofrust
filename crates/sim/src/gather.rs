@@ -218,8 +218,11 @@ impl Sim {
         let herded = site_type.carcass.is_some_and(|c| c.herded);
         let hunted = carcass && !herded;
         let rate = gatherer
-            .herd_rate
-            .filter(|_| herded)
+            .class_rates
+            .iter()
+            .find(|(class, _)| *class == site_type.class)
+            .map(|&(_, rate)| rate)
+            .or(gatherer.herd_rate.filter(|_| herded))
             .or(gatherer.hunt_rate.filter(|_| carcass))
             .or(gatherer
                 .fish_rate
@@ -1001,7 +1004,10 @@ mod tests {
     /// Villagers 0 and 1, a town centre (2), a farm (3) at (8, 8) and the
     /// farm's type.
     fn farm_sim(wood: u32) -> (Sim, UnitTypeId) {
-        let data = farm_data();
+        farm_sim_with(farm_data(), wood)
+    }
+
+    fn farm_sim_with(data: Arc<GameData>, wood: u32) -> (Sim, UnitTypeId) {
         let farm = data.unit_type_id("farm").unwrap();
         let setup = GameSetup {
             seed: 3,
@@ -1034,6 +1040,25 @@ mod tests {
         assert_eq!(sim.unit(UnitId(1)).unwrap().task(), Task::Idle);
         // Units walk across a farm.
         assert!(sim.grid().cost(Tile::new(8, 8)).is_some());
+    }
+
+    #[test]
+    fn a_gatherer_takes_the_rate_of_the_class_of_its_site() {
+        // AoK's fishing ship has its own rate for each kind of site.
+        let mut data = (*farm_data()).clone();
+        data.unit_types[usize::from(VILLAGER.0)]
+            .gatherer
+            .as_mut()
+            .unwrap()
+            .class_rates = vec![(super::FARM_CLASS, Fixed::from_int(10))];
+        let (mut sim, _) = farm_sim_with(Arc::new(data), 0);
+        sim.step(&gather(&[0], 3)).unwrap();
+        while carried(&sim, 0) == Fixed::ZERO {
+            run(&mut sim, 1);
+            assert!(sim.tick() < 400, "the villager never began to gather");
+        }
+        run(&mut sim, 10);
+        assert!(carried(&sim, 0) >= Fixed::from_int(4));
     }
 
     #[test]
