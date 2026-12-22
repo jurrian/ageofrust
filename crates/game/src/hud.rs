@@ -681,7 +681,9 @@ pub fn action_buttons(
             name: t.name.clone(),
             key,
             cost: cost_text(cost),
-            affordable: affordable(cost),
+            // Greyed out too while the population has no room; the click
+            // still goes to the sim, which says why.
+            affordable: affordable(cost) && sim.population_refusal(player, id).is_none(),
             unlocked: true,
         });
     }
@@ -781,17 +783,27 @@ pub fn action_buttons(
     }
     for (n, (building, tech)) in research_options(sim, player, selected)
         .into_iter()
-        .take(9)
         .enumerate()
     {
         let t = data.tech(tech);
+        let [food, wood, gold, stone] = sim.tech_price(player, tech);
+        let price = Cost {
+            food,
+            wood,
+            gold,
+            stone,
+        };
         buttons.push(ActionButton {
             kind: ActionKind::Research(building, tech),
             name: t.name.clone(),
-            key: (n + 1).to_string(),
-            cost: cost_text(&t.cost),
-            affordable: affordable(&t.cost),
-            unlocked: true,
+            key: if n < 9 {
+                (n + 1).to_string()
+            } else {
+                String::new()
+            },
+            cost: cost_text(&price),
+            affordable: affordable(&price),
+            unlocked: sim.requirements_met(player, tech),
         });
     }
     buttons
@@ -851,10 +863,31 @@ fn messages(game: &Game) -> String {
     let sim = &game.sim;
     let mut lines = Vec::new();
     if let Some(t) = game.placing {
-        lines.push(format!(
-            "Placing {}: left click to build, right click or Esc to cancel",
-            sim.data().unit_type(t).name.replace('_', " ")
-        ));
+        let ty = sim.data().unit_type(t);
+        let name = ty.name.replace('_', " ");
+        if ty.class == oar_sim::build::WALL_CLASS {
+            let mut line =
+                format!("Placing {name}: drag to lay a wall, right click or Esc to cancel");
+            if let Some((from, to)) = game.placing_line {
+                let n = oar_sim::build::line_tiles(from, to)
+                    .into_iter()
+                    .filter(|&tile| sim.can_place(t, tile))
+                    .count();
+                let n = u32::try_from(n).unwrap_or(0);
+                let total = Cost {
+                    food: ty.cost.food * n,
+                    wood: ty.cost.wood * n,
+                    gold: ty.cost.gold * n,
+                    stone: ty.cost.stone * n,
+                };
+                line = format!("{name}: {n} segments, {}", cost_text(&total));
+            }
+            lines.push(line);
+        } else {
+            lines.push(format!(
+                "Placing {name}: left click to build, right click or Esc to cancel"
+            ));
+        }
     }
     if let Some((reason, _)) = &game.feedback {
         lines.push(reason.clone());
@@ -1136,8 +1169,13 @@ mod tests {
     }
 
     fn sim() -> Sim {
-        let data =
-            Arc::new(GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap());
+        // Room for the units the tests queue.
+        let ron = include_str!("../../../assets/sandbox.ron").replacen(
+            "pop_space: 5, trains: [\"villager\"]",
+            "pop_space: 25, trains: [\"villager\"]",
+            1,
+        );
+        let data = Arc::new(GameData::from_ron(&ron).unwrap());
         Sim::new(data.clone(), &sandbox::setup(&data)).unwrap()
     }
 
@@ -1383,7 +1421,7 @@ mod tests {
             v.stockpile,
             ["1000", "1000", "1000", "1000"].map(String::from)
         );
-        assert_eq!(v.population, "5/5");
+        assert_eq!(v.population, "5/25");
         assert_eq!(v.civ_age, "Britons, Dark Age");
     }
 
@@ -1405,7 +1443,7 @@ mod tests {
             "Wood 1000",
             "Gold 1000",
             "Stone 1000",
-            "Pop 5/5",
+            "Pop 5/25",
             "Britons",
             "Dark Age",
         ] {

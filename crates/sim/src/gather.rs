@@ -314,6 +314,11 @@ impl Sim {
     /// only those of the same gather `group` as the site that ran out: a
     /// forager goes to another bush, not to a farm or a deer.
     pub(crate) fn retarget(&mut self, i: usize, kind: ResourceKind, group: Option<u8>) {
+        self.retarget_kinds(i, &[kind], group);
+    }
+
+    /// [`Self::retarget`] over several kinds at once: the nearest site of any.
+    pub(crate) fn retarget_kinds(&mut self, i: usize, kinds: &[ResourceKind], group: Option<u8>) {
         let grouped = self
             .data
             .unit_types
@@ -335,7 +340,7 @@ impl Sim {
             // Only gaia's sites and one's own finished ones, as for a command.
             .filter(|u| u.owner.is_none() || (u.owner == owner && u.is_complete()))
             .filter(|u| !self.worked_by_another(u.id, i))
-            .filter(|u| self.type_of(u).supply.is_some_and(|s| s.kind == kind))
+            .filter(|u| self.type_of(u).supply.is_some_and(|s| kinds.contains(&s.kind)))
             .filter(|u| {
                 let g = self.type_of(u).gather_group;
                 !grouped || (g.is_some() && (group.is_none() || g == group))

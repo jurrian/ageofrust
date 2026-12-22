@@ -61,6 +61,114 @@ impl Sim {
             && !queued
     }
 
+    /// Whether the research building `building` lists `tech` for `player`, as
+    /// The Age of Kings does: it is theirs and finished, researches the tech,
+    /// their civilisation has it, it is not researched or queued yet, and the
+    /// technologies before it are done. What is still missing is only the
+    /// steps that buildings or ages give (two Dark Age buildings for the
+    /// Feudal Age): the button shows, greyed, until [`Sim::requirements_met`].
+    pub fn research_listed(&self, player: PlayerId, building: UnitId, tech: TechId) -> bool {
+        let Some(b) = self.unit(building) else {
+            return false;
+        };
+        let queued = self
+            .units
+            .iter()
+            .filter(|u| u.owner == Some(player))
+            .any(|u| u.queue.contains(&Production::Tech(tech)));
+        b.owner == Some(player)
+            && b.is_complete()
+            && self
+                .data
+                .tech(tech)
+                .researched_at_ids
+                .contains(&b.unit_type)
+            && !self.has_researched(player, tech)
+            && self.is_tech_available(player, tech)
+            && !queued
+            && self.hard_requirements_met(player, tech, 0)
+    }
+
+    /// Whether the requirements of `tech` that a player researches are done,
+    /// not counting the steps (flags buildings give, the ages' building
+    /// counts), which are looked through.
+    fn hard_requirements_met(&self, player: PlayerId, tech: TechId, depth: u8) -> bool {
+        let t = self.data.tech(tech);
+        let done = t
+            .requires_ids
+            .iter()
+            .filter(|&&r| {
+                let step = self.data.tech(r);
+                if step.automatic || step.researched_at.is_empty() {
+                    depth > 8 || self.hard_requirements_met(player, r, depth + 1)
+                } else {
+                    self.has_researched(player, r)
+                }
+            })
+            .count();
+        done >= t.requires_count.map_or(t.requires_ids.len(), usize::from)
+    }
+
+    /// Why `player` cannot research `tech` yet, in words for the button's
+    /// tooltip: the technologies and the buildings still missing. `None` when
+    /// the requirements are met.
+    pub fn missing_requirements(&self, player: PlayerId, tech: TechId) -> Option<String> {
+        if self.requirements_met(player, tech) {
+            return None;
+        }
+        let mut parts = Vec::new();
+        self.missing_parts(player, tech, &mut parts, 0);
+        parts.dedup();
+        Some(format!("requires {}", parts.join(", ")))
+    }
+
+    fn missing_parts(&self, player: PlayerId, tech: TechId, out: &mut Vec<String>, depth: u8) {
+        let t = self.data.tech(tech);
+        let pretty = |s: &str| s.replace('_', " ");
+        let needed = t.requires_count.map_or(t.requires_ids.len(), usize::from);
+        if needed < t.requires_ids.len() {
+            // "Any n of these": the buildings that give them, or the techs.
+            let mut names: Vec<String> = Vec::new();
+            for &r in &t.requires_ids {
+                let givers: Vec<String> = self
+                    .data
+                    .unit_types
+                    .iter()
+                    .filter(|u| u.completes_id == Some(r))
+                    .map(|u| pretty(&u.name))
+                    .collect();
+                if givers.is_empty() {
+                    names.push(pretty(&self.data.tech(r).name));
+                } else {
+                    names.extend(givers);
+                }
+            }
+            names.sort();
+            names.dedup();
+            out.push(format!("{needed} of: {}", names.join(", ")));
+            return;
+        }
+        for &r in &t.requires_ids {
+            if self.has_researched(player, r) {
+                continue;
+            }
+            let step = self.data.tech(r);
+            if step.automatic && depth < 8 {
+                self.missing_parts(player, r, out, depth + 1);
+            } else if let Some(u) = self
+                .data
+                .unit_types
+                .iter()
+                .find(|u| u.completes_id == Some(r))
+                .filter(|_| step.researched_at.is_empty())
+            {
+                out.push(format!("a {}", pretty(&u.name)));
+            } else {
+                out.push(pretty(&step.name));
+            }
+        }
+    }
+
     /// What `tech` costs `player`: the technology's price with the changes
     /// its civilisation has (the Byzantines' cheaper Imperial Age), never below 0.
     pub fn tech_price(&self, player: PlayerId, tech: TechId) -> [u32; 4] {
@@ -589,6 +697,12 @@ mod tests {
             ],
         );
         assert!(!one.can_research(P0, TC, FEUDAL));
+        // The button is there, greyed, and says what it waits for.
+        assert!(one.research_listed(P0, TC, FEUDAL));
+        assert_eq!(
+            one.missing_requirements(P0, FEUDAL).as_deref(),
+            Some("requires 2 of: archery range, barracks, house")
+        );
         let two = age_sim(
             "",
             vec![
@@ -703,6 +817,8 @@ mod tests {
                 unit(Some(P0), barracks, 4, 4),
                 unit(Some(P0), militia, 10, 10),
                 unit(Some(P1), militia, 12, 12),
+                // Room for the unit the last step trains.
+                unit(Some(P0), data.unit_type_id("house").unwrap(), 15, 15),
             ],
         };
         let mut sim = Sim::new(data, &setup).unwrap();

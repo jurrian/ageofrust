@@ -984,21 +984,25 @@ pub fn research_options(
 ) -> Vec<(UnitId, TechId)> {
     let techs =
         (0..sim.data().techs.len()).map(|t| TechId(u16::try_from(t).expect("tech IDs fit u16")));
-    selected
+    let mut options: Vec<(UnitId, TechId)> = selected
         .iter()
         .flat_map(|&b| {
             techs
                 .clone()
-                .filter(move |&t| sim.can_research(player, b, t))
+                .filter(move |&t| sim.research_listed(player, b, t))
                 .map(move |t| (b, t))
         })
-        .collect()
+        .collect();
+    // The data's own order of the panel's buttons.
+    options.sort_by_key(|&(_, t)| sim.data().tech(t).research_button);
+    options
 }
 
 /// While placing, shows the footprint under the cursor (green where it fits);
 /// left click orders the selected builders to build there, right click cancels.
 pub fn place(
     buttons: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
     cursor: Cursor,
     over_ui: Res<PointerOverUi>,
     mut game: ResMut<Game>,
@@ -1008,10 +1012,14 @@ pub fn place(
         return;
     }
     let Some(unit_type) = game.placing else {
+        game.placing_line = None;
         return;
     };
     if buttons.just_pressed(MouseButton::Right) {
-        game.placing = None;
+        // The first right click drops a half-dragged wall, the next the building.
+        if game.placing_line.take().is_none() {
+            game.placing = None;
+        }
         return;
     }
     let Some(pos) = cursor.world() else {
@@ -1024,16 +1032,69 @@ pub fn place(
         .footprint
         .expect("buildings have a footprint");
     let at = placement_anchor(view::phys_of(pos).tile(), size);
-    let color = if game.sim.can_place(unit_type, at) {
-        Color::srgb(0.2, 0.9, 0.3)
-    } else {
-        Color::srgb(0.9, 0.2, 0.2)
+    let wall = game.sim.data().unit_type(unit_type).class == oar_sim::build::WALL_CLASS;
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let outline = |gizmos: &mut Gizmos, at: Tile, color: Color| {
+        for t in footprint_tiles(at, size) {
+            let corners = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]
+                .map(|(ne, se)| view::phys_to_screen((t.ne + ne) as f32, (t.se + se) as f32));
+            gizmos.linestrip_2d(corners, color);
+        }
     };
-    for t in footprint_tiles(at, size) {
-        let corners = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]
-            .map(|(ne, se)| view::phys_to_screen((t.ne + ne) as f32, (t.se + se) as f32));
-        gizmos.linestrip_2d(corners, color);
+    let (green, red) = (Color::srgb(0.2, 0.9, 0.3), Color::srgb(0.9, 0.2, 0.2));
+    if wall {
+        // Walls are dragged out: press at one end, release at the other.
+        if buttons.just_pressed(MouseButton::Left) {
+            game.placing_line = Some((at, at));
+        }
+        if let Some((from, _)) = game.placing_line {
+            game.placing_line = Some((from, at));
+            for t in oar_sim::build::line_tiles(from, at) {
+                outline(
+                    &mut gizmos,
+                    t,
+                    if game.sim.can_place(unit_type, t) {
+                        green
+                    } else {
+                        red
+                    },
+                );
+            }
+            if buttons.just_released(MouseButton::Left) {
+                let units = able_to(&game.sim, &game.selected, Ability::Build(unit_type));
+                game.pending.push(CommandPayload::BuildLine {
+                    units,
+                    unit_type,
+                    from,
+                    to: at,
+                });
+                game.placing_line = None;
+                if !shift {
+                    game.placing = None;
+                }
+            }
+        } else {
+            outline(
+                &mut gizmos,
+                at,
+                if game.sim.can_place(unit_type, at) {
+                    green
+                } else {
+                    red
+                },
+            );
+        }
+        return;
     }
+    outline(
+        &mut gizmos,
+        at,
+        if game.sim.can_place(unit_type, at) {
+            green
+        } else {
+            red
+        },
+    );
     if buttons.just_pressed(MouseButton::Left) {
         let units = able_to(&game.sim, &game.selected, Ability::Build(unit_type));
         game.pending.push(CommandPayload::Build {
@@ -1041,7 +1102,9 @@ pub fn place(
             unit_type,
             at,
         });
-        game.placing = None;
+        if !shift {
+            game.placing = None;
+        }
     }
 }
 

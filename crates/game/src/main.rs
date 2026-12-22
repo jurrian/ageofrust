@@ -33,7 +33,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use oar_core::Phys2;
+use oar_core::{Phys2, Tile};
 use oar_data::{GameData, ResourceKind, UnitTypeId};
 use oar_net::{ClientLobby, DesyncReport, HostLobby, NetError, write_report};
 use oar_sim::{Command, CommandPayload, GameSetup, PlayerId, Sim, Task, Unit, UnitId};
@@ -432,6 +432,7 @@ fn start_game(
         selected: BTreeSet::new(),
         inspected: None,
         placing: None,
+        placing_line: None,
         action_page: 0,
         build_menu: None,
         focus: None,
@@ -677,6 +678,8 @@ pub struct Game {
     pub inspected: Option<UnitId>,
     /// The building type being placed, if any.
     pub placing: Option<UnitTypeId>,
+    /// The ends of the wall being dragged out while placing one.
+    pub placing_line: Option<(Tile, Tile)>,
     /// Which page of the action buttons is shown, when there are several.
     pub action_page: usize,
     /// The builder's menu of buildings that is open, if any.
