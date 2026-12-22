@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Units face the way they walk:** The Age of Kings' sprites start at south, the game at east, so units walked sideways; the angles are now reordered when converting (sprite stage version 7: the game converts your sprites again at the next start).
+- **Villagers use the right animations:** each job takes its working and carrying animations from The Age of Kings' own task data. Farmers get their own, repairers and builders hammer, and a gatherer without a working animation no longer shows the fighting one.
+- **Felled trees:** the trunk now lies for a few seconds, left or right, before fading, with the stump beneath it.
+
 ## [0.34.0] - 2026-12-20
 
 ### Changed
