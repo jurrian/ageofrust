@@ -204,41 +204,47 @@ fn add_game_systems(app: &mut App) {
     app.add_systems(
         Update,
         (
-            center_camera,
-            view::track_viewport,
-            pointer_over_ui,
-            minimap::click,
-            minimap::order,
+            // The lobby polls the connection here; nothing else of the
+            // game runs until the match starts.
+            advance_simulation,
             (
-                input::camera,
-                input::hotkeys,
-                groups::keys,
-                input::select,
-                input::place,
-                input::order,
+                center_camera,
+                view::track_viewport,
+                pointer_over_ui,
+                minimap::click,
+                minimap::order,
+                (
+                    input::camera,
+                    input::hotkeys,
+                    groups::keys,
+                    input::select,
+                    input::place,
+                    input::order,
+                )
+                    .chain()
+                    .run_if(|game: Option<Res<Game>>| game.is_some_and(|g| !g.menu_open)),
+                update_fog,
+                draw_fog,
+                (sync_views, draw_foundations).chain(),
+                arrows::draw,
+                draw_units,
+                animate_sprites,
+                animate_corpses,
+                draw_selection,
+                draw_health,
+                minimap::draw,
+                hud::draw,
+                (
+                    de_hud::update_top_bar,
+                    de_hud::update_selection,
+                    de_hud::update_queue,
+                    de_hud::show_tooltip,
+                )
+                    .chain(),
+                exit_at,
             )
                 .chain()
-                .run_if(|game: Option<Res<Game>>| game.is_some_and(|g| !g.menu_open)),
-            advance_simulation,
-            update_fog,
-            draw_fog,
-            (sync_views, draw_foundations).chain(),
-            arrows::draw,
-            draw_units,
-            animate_sprites,
-            animate_corpses,
-            draw_selection,
-            draw_health,
-            minimap::draw,
-            hud::draw,
-            (
-                de_hud::update_top_bar,
-                de_hud::update_selection,
-                de_hud::update_queue,
-                de_hud::show_tooltip,
-            )
-                .chain(),
-            exit_at,
+                .run_if(|game: Option<Res<Game>>| game.is_some_and(|g| !g.in_lobby())),
         )
             .chain()
             .run_if(in_state(AppState::Playing)),
@@ -302,6 +308,7 @@ fn add_lifecycle(app: &mut App, initial: AppState, stop_at: Option<u64>) {
         .init_resource::<view::Viewport>()
         .init_resource::<AiChoice>()
         .init_resource::<CivChoice>()
+        .init_resource::<lobby::Notice>()
         .init_resource::<EnemyChoice>()
         .insert_resource(StopAt(stop_at))
         .insert_state(initial)
@@ -689,6 +696,12 @@ impl Game {
         }
     }
 
+    /// Whether the players still wait in the network lobby: no game is
+    /// shown, heard or simulated until it starts.
+    pub fn in_lobby(&self) -> bool {
+        matches!(self.net, Net::Hosting(_) | Net::Joining(_))
+    }
+
     /// Whether the simulation waits: a single-player game with its menu open.
     pub fn paused(&self) -> bool {
         self.menu_open && matches!(self.net, Net::Offline)
@@ -710,7 +723,7 @@ fn start_network_game(game: &mut Game, content: &content::Content) -> Result<(),
             // The host starts the game from the lobby; a scripted run
             // (`--exit-at`) has nobody to press the button.
             if lobby.full() && game.stop_at.is_some() {
-                lobby::start_hosted(game, content)?;
+                lobby::start_hosted(game, content).map_err(NetError::Malformed)?;
             }
         }
         Net::Joining(lobby) => {

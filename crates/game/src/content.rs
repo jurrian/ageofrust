@@ -76,11 +76,20 @@ impl Content {
     /// the game, where the converted data has them.
     pub fn maps(&self) -> Vec<String> {
         match &self.origin {
-            Origin::Converted(dir) => ["arabia", "black_forest"]
-                .into_iter()
-                .filter(|m| dir.join("maps").join(format!("{m}.rms")).is_file())
-                .map(str::to_string)
-                .collect(),
+            Origin::Converted(dir) => {
+                // Every converted script, named in lower case, as `--map`
+                // does; Arabia, the default, comes first.
+                let mut maps: Vec<String> = std::fs::read_dir(dir.join("maps"))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.extension().is_some_and(|e| e == "rms"))
+                    .filter_map(|p| Some(p.file_stem()?.to_string_lossy().to_lowercase()))
+                    .collect();
+                maps.sort_by_key(|m| (m != "arabia", m.clone()));
+                maps
+            }
             Origin::Sandbox(_) => Vec::new(),
         }
     }

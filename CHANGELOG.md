@@ -7,6 +7,11 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Multiplayer lobby:** while players wait in the lobby, the game is not shown, heard or simulated behind it; the lobby is a plain screen until the host starts the match.
+- **Multiplayer start:** the lobby offers every converted Age of Kings map (Arabia first) and starts on one; a map that cannot start shows its reason in the lobby instead of ending the game.
+
 ## [0.34.0] - 2026-12-20
 
 ### Changed
