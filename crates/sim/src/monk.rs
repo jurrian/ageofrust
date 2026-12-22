@@ -440,6 +440,26 @@ mod tests {
     }
 
     #[test]
+    fn a_unit_stops_attacking_what_was_converted_to_its_side() {
+        let mut sim = game(
+            rules(0),
+            vec![
+                (Some(P0), MILITIA, 5, 5),
+                (Some(P1), MILITIA, 6, 5),
+                (Some(P0), MONK, 2, 2),
+            ],
+        );
+        sim.units[0].task = Task::Attack { target: UnitId(1) };
+        sim.units[1].owner = Some(P0); // converted
+        run(&mut sim, 2);
+        assert_eq!(sim.unit(UnitId(0)).unwrap().task, Task::Idle);
+        assert_eq!(
+            sim.unit(UnitId(1)).unwrap().hp,
+            sim.type_of(sim.unit(UnitId(1)).unwrap()).hp
+        );
+    }
+
+    #[test]
     fn nothing_converts_before_the_shortest_chant_is_over() {
         // Certain chance: still not before 4 seconds of chanting.
         let mut sim = game(

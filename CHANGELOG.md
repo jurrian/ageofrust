@@ -7,11 +7,35 @@ them under a new version heading.
 
 ## [Unreleased]
 
-## [0.45.3] - 2026-12-22
+## [0.45.7] - 2026-12-22
 
 ### Fixed
 
-- A villager's two build menus no longer mix: the walls, the gate and the towers are in the military menu (they were shown with the economic buildings), the Town Centre and the Wonder are in the economic one, and each menu lists its buildings in The Age of Kings' order. Convert the game again to get this (converted data format 53).
+- The villager's two build menus no longer mix: walls, the gate and towers are in the military menu, and each menu lists its buildings in The Age of Kings' order. Convert the game again.
+
+## [0.45.6] - 2026-12-22
+
+### Fixed
+
+- A Town Center you build is a drop-off point for resources like the first one, and villagers walk to the nearest drop-off, measured to the building's edge. Convert the game again; network play needs this version on both sides.
+
+## [0.45.5] - 2026-12-22
+
+### Added
+
+- A farm that runs empty is renewed by itself when you have the wood for a new one; the farmer keeps working it. Network play needs this version on both sides.
+
+## [0.45.4] - 2026-12-22
+
+### Fixed
+
+- A unit converted by a monk is no longer attacked by the converter's own forces: they stop and go idle. Network play needs this version on both sides.
+
+## [0.45.3] - 2026-12-22
+
+### Changed
+
+- After finishing a building, villagers go on to build an unfinished building of yours close by (within 6 tiles) before looking for resources. Network play needs this version on both sides.
 
 ## [0.45.2] - 2026-12-22
 
