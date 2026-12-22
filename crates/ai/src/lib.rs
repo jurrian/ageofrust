@@ -681,6 +681,7 @@ mod tests {
                     assert!(units.iter().all(own), "{c:?}")
                 }
                 CommandPayload::Train { building, .. }
+                | CommandPayload::CancelProduction { building, .. }
                 | CommandPayload::Research { building, .. } => assert!(own(building)),
                 CommandPayload::Reseed { farm } => assert!(own(farm)),
                 CommandPayload::Garrison { units, .. } => assert!(units.iter().all(own)),
