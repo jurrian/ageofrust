@@ -130,16 +130,37 @@ fn sync_buttons(
     mut commands: Commands,
     game: Res<Game>,
     content: Res<crate::content::Content>,
+    wasd: Option<Res<crate::bindings::WasdPan>>,
     skin: Option<Res<Skin>>,
     mut icons: ResMut<Icons>,
     mut images: ResMut<Assets<Image>>,
     grid: Query<Entity, With<ActionGrid>>,
     mut shown: Local<Shown>,
+    mut warned: Local<Vec<(String, String)>>,
 ) {
     let (Some(skin), Ok(grid)) = (skin, grid.single()) else {
         return;
     };
-    let buttons = visible_buttons(&game, content.hotkeys.as_deref());
+    let mut buttons = visible_buttons(&game, content.hotkeys.as_deref());
+    // A key the always-on layer owns does nothing here, so it is not shown.
+    let wasd = wasd.map(|w| *w).unwrap_or_default();
+    for b in &mut buttons {
+        let owned = crate::input::key_code(&b.key).is_some_and(|(code, mods)| {
+            crate::bindings::is_global(content.hotkeys.as_deref(), wasd, code, mods)
+        });
+        if owned {
+            b.key.clear();
+        }
+    }
+    for pair in crate::bindings::shown_collisions(&buttons) {
+        if !warned.contains(&pair) {
+            warn!(
+                "hotkeys: {} and {} share a key on one page; the first one wins",
+                pair.0, pair.1
+            );
+            warned.push(pair);
+        }
+    }
     let wanted: Vec<(ActionKind, bool)> = buttons
         .iter()
         .map(|b| (b.kind, b.affordable && b.unlocked))

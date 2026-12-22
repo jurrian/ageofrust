@@ -38,12 +38,13 @@ fn same_type_in_view(
         .collect()
 }
 
-/// Pans with WASD or arrow keys, zooms with the mouse wheel.
+/// Pans with the arrow keys (and WASD when the settings ask for it), zooms with the mouse wheel.
 pub fn camera(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>,
     mut wheel: MessageReader<MouseWheel>,
     content: Res<crate::content::Content>,
+    wasd: Option<Res<crate::bindings::WasdPan>>,
     camera: Single<(&mut Transform, &mut Projection), With<Camera2d>>,
 ) {
     let (mut transform, mut projection) = camera.into_inner();
@@ -52,13 +53,21 @@ pub fn camera(
     };
 
     let mut dir = Vec2::ZERO;
-    for (keys_for, d) in [
-        ([KeyCode::KeyW, KeyCode::ArrowUp], Vec2::Y),
-        ([KeyCode::KeyS, KeyCode::ArrowDown], Vec2::NEG_Y),
-        ([KeyCode::KeyA, KeyCode::ArrowLeft], Vec2::NEG_X),
-        ([KeyCode::KeyD, KeyCode::ArrowRight], Vec2::X),
+    // The letters pan only when asked for, and not as part of Ctrl+ or Alt+ keys.
+    let letters = wasd.is_some_and(|w| w.0)
+        && !keys.any_pressed([
+            KeyCode::ControlLeft,
+            KeyCode::ControlRight,
+            KeyCode::AltLeft,
+            KeyCode::AltRight,
+        ]);
+    for (letter, arrow, d) in [
+        (KeyCode::KeyW, KeyCode::ArrowUp, Vec2::Y),
+        (KeyCode::KeyS, KeyCode::ArrowDown, Vec2::NEG_Y),
+        (KeyCode::KeyA, KeyCode::ArrowLeft, Vec2::NEG_X),
+        (KeyCode::KeyD, KeyCode::ArrowRight, Vec2::X),
     ] {
-        if keys.any_pressed(keys_for) {
+        if keys.pressed(arrow) || (letters && keys.pressed(letter)) {
             dir += d;
         }
     }
@@ -154,7 +163,8 @@ pub fn select(
     let mut picked: Vec<_> = if is_click {
         pick_own(&game.sim, game.player, pos).into_iter().collect()
     } else {
-        own.clone().filter(|u| rect.contains(view::screen_of(u.pos)))
+        own.clone()
+            .filter(|u| rect.contains(view::screen_of(u.pos)))
             .map(|u| u.id)
             .collect()
     };
@@ -954,16 +964,16 @@ pub fn hotkeys(
     keys: Res<ButtonInput<KeyCode>>,
     mut game: ResMut<Game>,
     content: Res<crate::content::Content>,
+    wasd: Option<Res<crate::bindings::WasdPan>>,
 ) {
+    let wasd = wasd.map(|w| *w).unwrap_or_default();
     // Nothing to do on most frames.
     if keys.get_just_pressed().next().is_none() {
         return;
     }
     let game = &mut *game;
-    // Delete (or Backspace) deletes the selection, with no question asked.
-    if (keys.just_pressed(KeyCode::Delete) || keys.just_pressed(KeyCode::Backspace))
-        && !game.selected.is_empty()
-    {
+    // Delete deletes the selection, with no question asked.
+    if keys.just_pressed(KeyCode::Delete) && !game.selected.is_empty() {
         let units = game.selected.iter().copied().collect();
         game.pending.push(CommandPayload::Delete { units });
         return;
@@ -978,8 +988,12 @@ pub fn hotkeys(
         let pressed = crate::action_ui::visible_buttons(game, Some(table))
             .into_iter()
             .find(|b| {
-                key_code(&b.key)
-                    .is_some_and(|(code, needs)| keys.just_pressed(code) && needs == held)
+                // The always-on layer (camera, groups, menu) owns its keys.
+                key_code(&b.key).is_some_and(|(code, needs)| {
+                    keys.just_pressed(code)
+                        && needs == held
+                        && !crate::bindings::is_global(Some(table), wasd, code, needs)
+                })
             });
         if let Some(button) = pressed {
             perform(game, button.kind);
@@ -998,12 +1012,14 @@ pub fn hotkeys(
         let unit_type = data.unit_type_id(name).expect("sandbox data has the type");
         if keys.just_pressed(key) {
             perform(game, ActionKind::Build(unit_type));
+            return;
         }
     }
     for (key, name) in TRAIN_KEYS {
         let unit_type = data.unit_type_id(name).expect("sandbox data has the type");
         if keys.just_pressed(key) {
             perform(game, ActionKind::Train(unit_type));
+            return;
         }
     }
     let options = research_options(&game.sim, game.player, &game.selected);
@@ -1022,7 +1038,7 @@ pub fn hotkeys(
 }
 
 /// Keys for the research options, in [`research_options`] order.
-const RESEARCH_KEYS: [KeyCode; 9] = [
+pub(crate) const RESEARCH_KEYS: [KeyCode; 9] = [
     KeyCode::Digit1,
     KeyCode::Digit2,
     KeyCode::Digit3,

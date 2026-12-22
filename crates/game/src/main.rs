@@ -4,6 +4,7 @@ mod action_ui;
 mod arrows;
 mod audio;
 mod bench;
+mod bindings;
 mod content;
 mod cursors;
 mod de_hud;
@@ -138,7 +139,15 @@ fn main() -> AppExit {
     if options.mute {
         volumes.master = 0;
     }
+    let wasd_pan = bindings::WasdPan(
+        settings_file
+            .as_deref()
+            .map(settings::load)
+            .unwrap_or_default()
+            .wasd_pan,
+    );
     app.insert_resource(volumes)
+        .insert_resource(wasd_pan)
         .insert_resource(settings::SettingsFile(
             settings_file.filter(|_| !options.mute),
         ));
@@ -155,6 +164,7 @@ fn main() -> AppExit {
         Some(warning) => content::sandbox(Some(warning)),
         None => content::load(&options.content, options.ruleset),
     };
+    bindings::warn_of_collisions(content.hotkeys.as_deref(), wasd_pan);
     match content.notice() {
         Some(notice) => {
             info!("{notice}");

@@ -347,7 +347,11 @@ mod tests {
             },
         }])
         .unwrap();
-        let site = sim.units().iter().find(|u| u.unit_type == TOWN_CENTER).unwrap();
+        let site = sim
+            .units()
+            .iter()
+            .find(|u| u.unit_type == TOWN_CENTER)
+            .unwrap();
         assert!(!site.is_complete());
         let fog = seen(&sim);
         assert_eq!(

@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- Hotkeys no longer share keys with the camera: W, A, S and D are free for hotkeys, and the arrow keys pan (set `wasd_pan: true` in `settings.ron` to pan with the letters too). A key that the camera, a control group or the menu owns does nothing else, and its button no longer shows it. When two hotkeys share a key on one page, the game logs a warning naming both and keeps the first.
+
 ## [0.43.0] - 2026-12-22
 
 ### Added

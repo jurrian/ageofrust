@@ -94,6 +94,9 @@ impl Volumes {
 #[serde(default)]
 pub struct Settings {
     pub volumes: Volumes,
+    /// W, A, S and D pan the camera too. Off, they stay free for hotkeys;
+    /// the arrow keys always pan.
+    pub wasd_pan: bool,
 }
 
 /// Where settings live: the platform's config folder.
@@ -212,13 +215,20 @@ pub fn press_volume(
     buttons: Query<&VolumeButton>,
     mut volumes: ResMut<Volumes>,
     file: Res<SettingsFile>,
+    wasd: Option<Res<crate::bindings::WasdPan>>,
 ) {
     let Ok(&VolumeButton(channel, delta)) = buttons.get(event.entity) else {
         return;
     };
     volumes.change(channel, delta);
     if let Some(path) = &file.0
-        && let Err(e) = save(path, &Settings { volumes: *volumes })
+        && let Err(e) = save(
+            path,
+            &Settings {
+                volumes: *volumes,
+                wasd_pan: wasd.is_some_and(|w| w.0),
+            },
+        )
     {
         warn!("settings not saved to {}: {e}", path.display());
     }
