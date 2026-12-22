@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.45.2] - 2026-12-22
+
+### Added
+
+- A building with units inside flies a waving flag in its owner's colour, and a monastery holding a relic flies the relic flag, as in The Age of Kings. Converted data changes: the game converts again at the next start. The Unload button lets a relic out too.
+
+### Changed
+
+- A relic let out of a monastery lies on the ground again and any monk can pick it up. Players on older releases can no longer join (protocol 73).
+
 ## [0.45.1] - 2026-12-22
 
 ### Fixed

@@ -1507,6 +1507,14 @@ fn animate_sprites(
             _ => unit.carrying.map(|(kind, _)| job_name(kind)),
         };
         let mut layers = sprites::parts(&sheets.manifest, graphics, role, job, carrying);
+        // A building with units inside flies a flag.
+        let relic_inside = unit.garrisoned().iter().any(|g| sim.type_of(g).relic);
+        layers.extend(sprites::garrison_flags(
+            &sheets.manifest,
+            graphics,
+            !unit.garrisoned().is_empty(),
+            relic_inside,
+        ));
         // The trunk lies under the stump.
         if let Some(trunk) = &sprited.trunk {
             layers.insert(0, (trunk.clone(), 0, 0));
@@ -2217,6 +2225,7 @@ mod tests {
                     attack: None,
                     death: None,
                     annexes: Vec::new(),
+                    garrison_flags: Vec::new(),
                     jobs: Default::default(),
                 };
                 (t.name.clone(), graphics)

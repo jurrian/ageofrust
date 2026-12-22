@@ -13,6 +13,10 @@ pub struct SpriteManifest {
     pub graphics: BTreeMap<String, SpriteGraphic>,
     /// By unit type name.
     pub units: BTreeMap<String, UnitGraphics>,
+    /// The flag a building shows while a relic is inside (The Age of Kings'
+    /// monastery flag), by graphic name. See `U-RELIC-FLAG-1`.
+    #[serde(default)]
+    pub relic_flag: Option<String>,
 }
 
 /// One animated graphic: frames angle by angle.
@@ -66,6 +70,10 @@ pub struct UnitGraphics {
     /// offset, in drawing order.
     #[serde(default)]
     pub annexes: Vec<SpriteDelta>,
+    /// The flags a building shows while units are garrisoned in it: the
+    /// deltas of its garrison graphic.
+    #[serde(default)]
+    pub garrison_flags: Vec<SpriteDelta>,
     /// The villager's graphics per job: `food`, `wood`, `gold`, `stone`, `build`.
     #[serde(default)]
     pub jobs: BTreeMap<String, JobGraphics>,

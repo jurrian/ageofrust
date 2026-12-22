@@ -259,6 +259,11 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Ours:** each relic in a finished Monastery brings 1 gold every 2 seconds (0.5 a second, the figure that is known of the game from play, not from its files).
 - **Find it:** the executable's per-second resource update; whether the rate is a player slot.
 
+### U-RELIC-FLAG-1 The relic flag
+- **Known:** a building's garrison graphic (creatable `garrison_graphic`, such as `CRCH3GW`) holds the garrison flag `FLAG_GAR` as a delta at the flag's pixel offset. The data has unit 720 `FLAGM` (graphic `MFLAG`), which no graphic or building refers to.
+- **Ours:** a building holding a relic shows `FLAGM`'s standing graphic at the garrison flag's offsets in place of the garrison flag. A relic let out loses its owner and can be lifted by any monk.
+- **Find it:** the executable's code that picks the flag of a monastery with a relic.
+
 ## Siege
 
 ### U-SIEGE-1 Unpacking
