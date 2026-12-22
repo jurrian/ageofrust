@@ -7,9 +7,59 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.43.2] - 2026-12-22
+
 ### Fixed
 
 - **Town Center arrows show:** the Town Center now shoots its arrows at enemies in range (in the Age of Kings rules it shot none, because its arrow was missing from the converted data); the arrows grow with the villagers inside, as before. Simulation and converted data changed: the lobby refuses older releases and the data is converted again.
+- **Compatibility:** the converted data format is 50 and the protocol number 70, so this version cannot play against older ones; the game converts your data again at the next start.
+
+## [0.43.1] - 2026-12-22
+
+### Changed
+
+- **Felled trees stay felled:** a chopped-down tree's trunk now lies on the ground for ever beside its stump, and the stump no longer vanishes after a while. This changes the game's data and its rules for other players, so the lobby wants this release on both sides; run `oar-convert` again for the new data folder.
+- **Compatibility:** the converted data format is 49 and the protocol number 69, so this version cannot play against older ones; the game converts your data again at the next start.
+
+## [0.43.0] - 2026-12-22
+
+### Added
+
+- The Delete key (and Backspace) deletes the selected units and buildings: they die at once, and a deleted building lets its garrison out. Online games need the same release (protocol 65).
+- **Multiplayer:** the protocol number is 68, so this version cannot play against older ones.
+
+## [0.42.3] - 2026-12-22
+
+### Fixed
+
+- **Gatherers carry on when their resource runs out:** a villager whose sheep, deer, tree, bush, mine, fish or farm is used up or has rotted away goes on to the nearest one of the same kind within its search radius (4 tiles) of where it worked, and picks up a half-full load there instead of delivering first. A shepherd or hunter whose carcass is gone kills the nearest live animal of the same kind. A full villager delivers first and returns to the new one; only with nothing near does it deliver and go idle.
+- **Multiplayer:** the protocol number is 67, so this version cannot play against older ones.
+
+## [0.42.2] - 2026-12-22
+
+### Changed
+
+- **Training at the population limit:** you can order a unit when there is no room; it is paid and queued, but does not start until population is available, and you are told what is needed (houses, or the limit of 200). This replaces the refusal of 0.37.1, and the train buttons are no longer greyed out for lack of room.
+- **Multiplayer:** the protocol number is 66, so this version cannot play against older ones.
+
+## [0.42.1] - 2026-12-22
+
+### Added
+
+- **Double click selects all of a kind:** double clicking one of your units or buildings selects all of your units of the same type that are on screen; hold Shift to add them to the selection.
+
+## [0.42.0] - 2026-12-22
+
+### Added
+
+- **Cancel training and research:** click an icon in a building's queue to cancel it. The whole price comes back, the next item moves up and starts from zero, and a cancelled technology can be chosen again.
+- **Multiplayer:** the protocol number is 65, so this version cannot play against older ones.
+
+## [0.41.1] - 2026-12-22
+
+### Fixed
+
+- **Buildings see only once they are built:** a foundation no longer reveals the map around it; its line of sight switches on when construction finishes.
 
 ## [0.41.0] - 2026-12-22
 

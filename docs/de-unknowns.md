@@ -154,7 +154,7 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** the executable; measure in DE.
 
 ### U-ECO-4 Finding the next site and the drop-off
-- **Ours:** when a site runs out, the gatherer looks for the nearest site of the same kind within 10 tiles (`RETARGET_RANGE`). It delivers to the nearest own drop-off that is reachable, by straight-line distance.
+- **Ours:** when a site is gone (used up, rotted, decayed), the gatherer looks, around where the site was, for the nearest site of the same resource, gather group and sort (farm, hunted or herded carcass, other) within its `search_radius` (the villager's is 4 tiles in AoK's data; 10 tiles, `RETARGET_RANGE`, where a unit has none), ties to the lower ID; a hunter or shepherd of a carcass takes the nearest live animal that leaves that carcass type, and kills it. Whether AoK's search (`00414f00`) measures from the unit or from the lost target is not settled; ours measures from the lost site. A gatherer not yet full goes on to the new site without delivering; a full one delivers first. It delivers to the nearest own drop-off that is reachable, by straight-line distance.
 - **Known:** every gather task in the `.dat` has search mode 1 and search time 3.0, and a work range of 0 (0.1 for hunting); the converter drops them. What they mean is not known (lead: seconds between searches for a new site).
 - **Find it:** the executable, where the task's search fields are read; measure in DE.
 
@@ -225,14 +225,19 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** DE's lobby settings.
 
 ### U-PROD-3 Training when the population is full
-- **Ours:** a unit whose population does not fit is refused when ordered (alive plus queued units against the houses' space; nothing paid, see `U-POP-1`).
-- **Unknown:** whether AoK refuses at the order or lets it queue and wait.
+- **Ours (0.40.3):** a unit is always queued and paid when ordered (if affordable and the queue has room); it does not start while the population (units alive plus units already in production) has no room for it, see `U-POP-1`.
+- **Unknown:** whether AoK refuses at the order or lets it queue and wait (the user asked for queue and wait).
 - **Find it:** where `EMPIRES2.EXE` uses strings 3075 and 3046 (the train command handler).
+
+### U-PROD-5 Cancelling a queued item
+- **Ours:** clicking a queue icon cancels that item (`CancelProduction`): the whole price comes back, including for the item in progress, whose progress is lost; later items move up. A unit is refunded at the cost of its type now (an upgrade may have changed it since); a technology at its price for the civilisation. AoK's Delete key destroys the building, so there is no cancel hotkey.
+- **Unknown:** the exact refund in the executable (known from play to be the full cost).
+- **Find it:** the cancel handler of the queue in `EMPIRES2.EXE`.
 
 ### U-POP-1 How often the full-population message repeats
 - **Known:** `LANGUAGE.DLL` has "You need more houses to continue unit production." (3075), "You have reached your population limit." (3046) and "You need to build more houses." (3005); the population indicator flashes when houses are needed (string 43205).
 - **Ours:** a building whose unit is done but has no room tells its player once a second with 3075, or with 3046 at the limit of 200; the population number in the top bar turns red while that message shows (`Rejection::NeedHouses`, `PopulationLimit`).
-- **Ours, ordering:** training is refused at the order with the same message (no queue entry, nothing paid; queued units count as used). If houses are lost later, a queued unit that has not started waits without progress and the message repeats; one already in progress finishes and waits at the end.
+- **Ours, ordering:** training is queued and paid at the order whatever the room. A queue head that has not started waits at zero progress and the message repeats; when room appears it starts, buildings in id order, each start counting the units admitted before it. One already in progress is never halted; it finishes and waits at the end if houses were lost.
 - **Find it:** where `EMPIRES2.EXE` uses these strings, for when and how often; whether a sound plays.
 
 ### U-PROD-4 Where a trained unit appears
@@ -505,7 +510,7 @@ Probed the protection to judge whether to crack it. Findings:
 
 ## U-FELLED-TREE-HOLD: how long a felled trunk lies
 
-AoK's tree has a dying graphic (the trunk, `TREEA_SN`, two still variants) and a dead unit (the stump). The data holds no time for the trunk's life. The game shows the trunk for 5 seconds (`STILL_CORPSE_HOLD`), then fades it over 2 seconds, with the stump already placed. Source to read: the executable's dying-unit decay code.
+AoK's tree has a dying graphic (the trunk, `TREEA_SN`, two still variants) and a dead unit (the stump, which decays). The data holds no time for the trunk's life. **Settled by the user's decision (not by AoK):** a felled tree stays for ever. The converter gives a tree's stump no lifetime, and the game draws the stump with its tree's trunk graphic (the left or right variant from the stump's unit id). A stump saved by an older version no longer decays either. See `docs/aok-vs-de.md`. Source to read for AoK itself: the executable's dying-unit decay code.
 
 ## U-BUILD-LINE-1: how a dragged wall is laid out
 
@@ -514,3 +519,7 @@ Walls (unit class 27) are placed by dragging. The game lays a foundation on ever
 ## U-WALL-LINK-1: which wall graphic a segment shows
 
 AoK's wall graphics (`WALL1NNG` palisade, `WALL2NNW` stone, `WALL3NNW` fortified) have five angles that are not directions: the frames are 0 a run along the north-east tile axis, 1 along the south-east axis, 2 a tall post, 3 a run across the screen, 4 a run up the screen (read by looking at the exported frames). The executable's code that picks the frame from the neighbours is not read. The game (`wall_variant` in `crates/sim/src/build.rs`) looks at the eight tiles around a wall: a wall of the same type or a gate on one of the four lines (both ways of each line) shows that line's frame, an end piece too; two or more lines (a corner, a junction, a cross) or none at all show the post. Foundations count as neighbours, and so do other players' walls. Towers do not join walls. Source to read: the executable's wall-placement code.
+
+## U-DELETE-1: deleting a foundation, a building or a unit
+
+AoK's Delete key kills the player's selected objects. The game sets their hit points to 0 and lets the tick's death clean-up remove them (carcass, garrison ejected, defeat check); no refund is paid, also for a foundation. Whether AoK refunds some of a foundation's cost, and whether the Wonder or other units are barred from deletion, is not read from the executable. Source to read: the executable's delete-object command.

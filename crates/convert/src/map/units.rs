@@ -293,10 +293,16 @@ pub fn convert_units_with(
     let mut carcass_food: BTreeMap<usize, u32> = BTreeMap::new();
     let mut carcass: BTreeMap<usize, Carcass> = BTreeMap::new();
     let mut leftovers = Vec::new();
+    let mut stumps = Vec::new();
     for (t, &id) in types.iter_mut().zip(&ids) {
         if let Some(&left) = leftover_of(dat, id).and_then(|s| index.get(&s)) {
             t.leaves = Some(name_of[&ids[left]].clone());
             leftovers.push(left);
+            // A felled tree's stump stays forever (the user's decision,
+            // U-FELLED-TREE-HOLD); AoK's stump decays.
+            if source(dat, id).is_some_and(|u| u.object.head.unit_class == TREE_CLASS) {
+                stumps.push(left);
+            }
             if let Some(animal) = t.animal {
                 let head = source(dat, id).map(|u| &u.object.head);
                 let food = head
@@ -322,6 +328,9 @@ pub fn convert_units_with(
                 amount: food,
             });
         }
+    }
+    for left in stumps {
+        types[left].lifetime = None;
     }
     for (left, c) in carcass {
         types[left].carcass = Some(c);

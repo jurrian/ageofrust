@@ -1,0 +1,29 @@
+Age of Rust: getting started
+============================
+
+This download contains no game assets. The game plays by the rules of
+"Age of Empires II: The Age of Kings" and needs YOUR OWN copy of it: the 1999
+disc version (its data file starts with "VER 5.7").
+
+Any of these works:
+  - the folder the game is installed in (the one that holds GAME/DATA/EMPIRES2.DAT),
+  - the CD, or a copy of its folder,
+  - an ISO image of your own disc (an .iso file), read as it is, without mounting it.
+
+How to start
+  1. Run oar-game (oar-game.exe on Windows).
+  2. On the first start the game asks for your copy: "Choose folder..." or
+     "Choose ISO file...". It checks it and converts it.
+  3. The same works from the command line:  oar-convert convert --aok PATH
+
+The game remembers the path in aok-path.txt in its data folder, so it asks only
+once. To name it yourself, set the OAR_AOK_PATH environment variable to the
+folder or the .iso file. Nothing from the game is stored in this download; the
+converted files live in your user data folder and you can delete them at any time:
+  Windows: %APPDATA%\ageofrust
+  macOS:   ~/Library/Application Support/ageofrust
+  Linux:   ~/.local/share/ageofrust
+
+On macOS the executables are not signed: if the system blocks them, open them
+once with right-click > Open, or run: xattr -d com.apple.quarantine oar-game oar-convert
+See README.md for more.
