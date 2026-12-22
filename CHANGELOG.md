@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Added
+
+- **Double click selects all of a kind:** double clicking one of your units or buildings selects all of your units of the same type that are on screen; hold Shift to add them to the selection.
+
 ## [0.40.2] - 2026-12-22
 
 ### Fixed
