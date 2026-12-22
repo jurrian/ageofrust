@@ -78,6 +78,9 @@ impl Sim {
         if builders.is_empty() {
             return;
         }
+        // An upgraded building (the watch tower after Guard Tower) is built
+        // as what it has become.
+        let unit_type = self.current_form(player, unit_type);
         if !self.can_place(unit_type, at) {
             self.rejections.push(Rejected {
                 player,

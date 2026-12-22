@@ -270,6 +270,11 @@ pub enum Rejection {
     CannotTrade(UnitId),
     /// The unit cannot carry that, or the target is no relic or Monastery.
     CannotCarry(UnitId),
+    /// A building cannot finish a unit: the population has no room, and
+    /// there is room to build (`U-POP-1`).
+    NeedHouses,
+    /// The same at the population limit of 200.
+    PopulationLimit,
 }
 
 impl fmt::Display for Rejection {
@@ -295,6 +300,9 @@ impl fmt::Display for Rejection {
             Rejection::CannotTribute => write!(f, "cannot send tribute"),
             Rejection::CannotTrade(_) => write!(f, "cannot trade there"),
             Rejection::CannotCarry(_) => write!(f, "cannot carry that"),
+            // The Age of Kings' strings 3075 and 3046.
+            Rejection::NeedHouses => write!(f, "You need more houses to continue unit production."),
+            Rejection::PopulationLimit => write!(f, "You have reached your population limit."),
         }
     }
 }

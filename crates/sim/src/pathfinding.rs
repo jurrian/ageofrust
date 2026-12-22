@@ -46,7 +46,7 @@ const LINE_SAMPLES_PER_TILE: i64 = 8;
 /// Whether the straight line from `from` to `to` crosses only passable
 /// tiles of the same cost as `from`'s, never squeezing diagonally between
 /// two impassable corners. Such a line is the best path.
-fn clear_line(grid: &Grid, from: Phys2, to: Phys2) -> bool {
+pub(crate) fn clear_line(grid: &Grid, from: Phys2, to: Phys2) -> bool {
     let Some(cost) = grid.cost(from.tile()) else {
         return false;
     };

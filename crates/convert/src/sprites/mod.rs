@@ -43,19 +43,26 @@ fn roles(dat: &Dat, id: usize) -> [Option<usize>; 4] {
     ]
 }
 
-/// The villager's job variants: forager, lumberjack, gold miner, stone
-/// miner, builder, and the hunter, twice: shooting (`hunt`, whose work is
-/// its attack animation) and butchering a carcass (`butcher`). The last
-/// value is whether the work is the attack animation.
-const JOBS: [(&str, usize, bool); 7] = [
+/// The villager's job variants: forager, farmer, lumberjack, gold miner,
+/// stone miner, builder, repairer, and the hunter, twice: shooting (`hunt`,
+/// whose work is its attack animation) and butchering a carcass
+/// (`butcher`). The last value is whether the work is the attack animation.
+const JOBS: [(&str, usize, bool); 9] = [
     ("food", 120, false),
+    ("farm", 259, false),
     ("wood", 123, false),
     ("gold", 579, false),
     ("stone", 124, false),
     ("build", 118, false),
+    ("repair", 156, false),
     ("hunt", 122, true),
     ("butcher", 122, false),
 ];
+
+/// Task types whose own graphics are the carcass-butchering ones: AoK's
+/// hunt task (110) names its working graphic, the other tasks (gather 5,
+/// build 101, repair 106) show their work in the proceeding graphic.
+const HUNT_TASK: i16 = 110;
 
 /// Per job, the graphic ids of its idle, walk, work and carry-walk: from
 /// the variant, its gather command's sprites, and its attack graphic when
@@ -75,29 +82,23 @@ pub fn villager_jobs(dat: &Dat) -> BTreeMap<String, [Option<usize>; 4]> {
                 .and_then(Option::as_ref)
                 .map(Vec::as_slice)
                 .unwrap_or_default();
-            // DE names a job's work animation like its idle one: `…_taskA_…`.
-            let named_task = graphic(unit.object.head.idle_graphic0)
-                .and_then(|idle| dat.graphics[idle].as_ref())
-                .filter(|idle| idle.filename.contains("_idleA_"))
-                .map(|idle| idle.filename.replace("_idleA_", "_taskA_"))
-                .and_then(|name| {
-                    dat.graphics
-                        .iter()
-                        .position(|g| g.as_ref().is_some_and(|g| g.filename == name))
-                });
             let attack = unit
                 .combat
                 .as_ref()
                 .and_then(|c| graphic(c.tail.attack_sprite_id));
-            let work = attack
-                .filter(|_| shoots)
-                .or(named_task)
-                .or_else(|| commands.iter().find_map(|c| graphic(c.work_sprite_id)))
-                .or_else(|| {
-                    unit.combat
-                        .as_ref()
-                        .and_then(|c| graphic(c.tail.attack_sprite_id))
-                });
+            // A task shows its work in its proceeding graphic, a hunt task in
+            // its working one; a graphic is never the unit's fighting one
+            // unless the job is shooting.
+            let work = attack.filter(|_| shoots).or_else(|| {
+                commands.iter().find_map(|c| {
+                    let (first, second) = if c.kind == HUNT_TASK {
+                        (c.work_sprite_id, c.proceed_sprite_id)
+                    } else {
+                        (c.proceed_sprite_id, c.work_sprite_id)
+                    };
+                    graphic(first).or_else(|| graphic(second))
+                })
+            });
             let carry = commands.iter().find_map(|c| graphic(c.carry_sprite_id));
             let ids = [
                 graphic(unit.object.head.idle_graphic0),
@@ -236,7 +237,7 @@ impl Art<'_> {
                 if graphic.head.mirroring_mode == 0 {
                     return Ok(stored.into_iter().take(wanted).collect());
                 }
-                Ok(all_angles(stored, angles, per_angle))
+                Ok(east_first(all_angles(stored, angles, per_angle), angles, per_angle))
             }
         }
     }
@@ -263,6 +264,23 @@ fn all_angles(
         }
     }
     out
+}
+
+/// AoK counts angles from south, clockwise on screen; the game counts from
+/// east, clockwise (DE's order). Output angle o is AoK's angle (o + 3n/4)
+/// mod n, for n divisible by 4.
+fn east_first(
+    all: Vec<Option<pack::Image>>,
+    angles: u16,
+    per_angle: u16,
+) -> Vec<Option<pack::Image>> {
+    let (n, per) = (usize::from(angles), usize::from(per_angle));
+    if n <= 1 || n % 4 != 0 || all.len() < n * per {
+        return all;
+    }
+    (0..n * per)
+        .map(|i| all[((i / per + 3 * n / 4) % n) * per + i % per].clone())
+        .collect()
 }
 
 /// `image` flipped left to right, its anchor with it.
@@ -558,11 +576,13 @@ mod tests {
         });
         dat.unit_tasks = vec![None; 900];
         dat.unit_tasks[sample::LUMBERJACK] = Some(vec![UnitCommand {
-            work_sprite_id: 3,
+            proceed_sprite_id: 3,
+            work_sprite_id: -1,
             carry_sprite_id: 4,
             ..Default::default()
         }]);
         dat.unit_tasks[120] = Some(vec![UnitCommand {
+            proceed_sprite_id: -1,
             work_sprite_id: -1,
             carry_sprite_id: 7,
             ..Default::default()
@@ -571,25 +591,13 @@ mod tests {
         assert_eq!(jobs["wood"], [Some(1), Some(2), Some(3), Some(4)]);
         assert_eq!(
             jobs["food"],
-            [Some(5), None, Some(6), Some(7)],
-            "work falls back to the attack graphic"
+            [Some(5), None, None, Some(7)],
+            "a job never works in the unit's fighting graphic"
         );
         assert!(
             !jobs.contains_key("build"),
             "the builder is not in the sample"
         );
-        // A task graphic named like the idle one wins.
-        let named = |name: &str| {
-            Some(Graphic {
-                name: name.into(),
-                filename: name.into(),
-                head: GraphicHead::default(),
-                deltas: Vec::new(),
-                attack_sounds: Vec::new(),
-            })
-        };
-        dat.graphics[5] = named("u_vil_forager_idleA_x1");
-        dat.graphics[8] = named("u_vil_forager_taskA_x1");
-        assert_eq!(villager_jobs(&dat)["food"][2], Some(8));
     }
 }
+

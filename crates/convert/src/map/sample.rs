@@ -37,6 +37,8 @@ pub const MAA_UPGRADE: i16 = 222;
 /// A hidden technology that makes the archer available once Feudal Age is in.
 pub const ARCHER_AVAILABLE: i16 = 151;
 pub const MAN_AT_ARMS: usize = 75;
+/// The barracks as it looks in the Feudal Age, with more hit points.
+pub const BARRACKS_2: usize = 498;
 pub const ARCHER: usize = 4;
 /// A free British technology, applied at the start as a bonus.
 pub const BRITISH_BONUS: i16 = 140;
@@ -83,7 +85,7 @@ fn techs() -> Vec<Tech> {
     let mut techs = vec![Tech::default(); 230];
     techs[LOOM as usize] = tech(7022, TOWN_CENTER, 0, &[(3, 50)], &[], 0);
     techs[FORGING as usize] = tech(7035, TOWN_CENTER, 1, &[(0, 150)], &[FEUDAL], 1);
-    techs[FEUDAL as usize] = tech(7101, TOWN_CENTER, -1, &[(0, 500)], &[], 0);
+    techs[FEUDAL as usize] = tech(7101, TOWN_CENTER, 7, &[(0, 500)], &[], 0);
     techs[CASTLE as usize] = tech(
         7102,
         TOWN_CENTER,
@@ -93,7 +95,7 @@ fn techs() -> Vec<Tech> {
         1,
     );
     techs[COINAGE as usize] = tech(7023, TOWN_CENTER, 2, &[(0, 1)], &[], 0);
-    techs[MAA_UPGRADE as usize] = tech(7222, BARRACKS, -1, &[(0, 100), (3, 40)], &[FEUDAL], 1);
+    techs[MAA_UPGRADE as usize] = tech(7222, BARRACKS, 6, &[(0, 100), (3, 40)], &[FEUDAL], 1);
     techs[ARCHER_AVAILABLE as usize] = tech(0, 9999, -1, &[], &[FEUDAL], 1);
     let mut bonus = tech(0, 9999, 5, &[], &[], 0);
     bonus.head.civilization_id = 1;
@@ -146,6 +148,14 @@ fn effects() -> Vec<EffectBundle> {
         EffectBundle {
             name: "British bonus".into(),
             effects: vec![effect(5, VILLAGER as i16, -1, 0, 1.2)],
+        },
+        EffectBundle {
+            name: "Man-at-Arms".into(),
+            effects: vec![effect(3, MILITIA as i16, MAN_AT_ARMS as i16, -1, 0.0)],
+        },
+        EffectBundle {
+            name: "Feudal Age".into(),
+            effects: vec![effect(3, BARRACKS as i16, BARRACKS_2 as i16, -1, 0.0)],
         },
     ]
 }
@@ -225,7 +235,11 @@ pub fn dat() -> Dat {
     units[TOWN_CENTER] = Some(town_center);
     let mut barracks = unit(80, BARRACKS, 5135, "BRKS");
     barracks.object.head.radius_x = 1.5;
+    barracks.object.head.hit_points = 1200;
     barracks.creatable = Some(creatable(BUILDER, 50, &[(1, 175)]));
+    let mut barracks_2 = barracks.clone();
+    barracks_2.object.head.hit_points = 1500;
+    units[BARRACKS_2] = Some(barracks_2);
     units[BARRACKS] = Some(barracks);
     let mut militia = acting(unit(70, MILITIA, 5079, "MILITIA"), 0.0, &[]);
     militia.object.head.unit_class = 6;

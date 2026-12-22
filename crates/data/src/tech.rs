@@ -39,6 +39,14 @@ pub struct Tech {
     /// What it changes in the player's slots once researched.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slot_effects: Vec<SlotEffect>,
+    /// The unit types it turns into others once researched (militia into
+    /// men-at-arms): the units in play change, and buildings make the new type.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub upgrades: Vec<Upgrade>,
+    /// Some of its effects in the original game are not carried out by this
+    /// one yet; the interface says so.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unimplemented: bool,
     /// [`Tech::researched_at`] resolved on load.
     #[serde(skip)]
     pub researched_at_ids: Vec<UnitTypeId>,
@@ -58,8 +66,9 @@ pub struct Effect {
     pub op: Op,
     /// The operand.
     pub value: Fixed,
-    /// Name of the armor class changed; required for [`Attribute::Attack`] and
-    /// [`Attribute::Armor`], forbidden for the others.
+    /// Name of the armor class changed; required for [`Attribute::Attack`],
+    /// [`Attribute::SecondaryAttack`] and [`Attribute::Armor`], forbidden for
+    /// the others.
     #[serde(default)]
     pub class: Option<String>,
     /// [`Effect::units`] resolved on load.
@@ -68,6 +77,21 @@ pub struct Effect {
     /// [`Effect::class`] resolved on load.
     #[serde(skip)]
     pub class_id: Option<ArmorClassId>,
+}
+
+/// One unit type becoming another for a player (The Age of Kings' effect type 3).
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Upgrade {
+    /// Name of the unit type that is replaced.
+    pub from: String,
+    /// Name of the unit type it becomes.
+    pub to: String,
+    /// [`Upgrade::from`] resolved on load.
+    #[serde(skip)]
+    pub from_id: Option<UnitTypeId>,
+    /// [`Upgrade::to`] resolved on load.
+    #[serde(skip)]
+    pub to_id: Option<UnitTypeId>,
 }
 
 /// A change to one of the player's slots (see [`crate::slot`]).
@@ -125,6 +149,18 @@ pub enum Attribute {
     LineOfSight,
     /// Gatherer capacity.
     Capacity,
+    /// What a farmer carries at once (Heavy Plow), when it differs from
+    /// [`Attribute::Capacity`].
+    FarmCapacity,
+    /// Population space a building provides (the Chinese town centre).
+    PopSpace,
+    /// Most units a building or ship holds (Careening, Dry Dock).
+    GarrisonCapacity,
+    /// Most projectiles a building shoots at once with the units inside.
+    MaxVolley,
+    /// Attack of a volley's extra projectiles against one armor class
+    /// ([`Effect::class`]): the keep's arrows, the Chu Ko Nu's bolts.
+    SecondaryAttack,
     /// Gather rate of one resource kind.
     GatherRate(ResourceKind),
     /// Seconds between attacks.
@@ -252,9 +288,40 @@ impl Effect {
             }
             Attribute::LineOfSight => t.line_of_sight = op.on(t.line_of_sight, v),
             Attribute::Capacity => {
+                // The farmer is a villager too: its own capacity changes alike.
                 if let Some(g) = &mut t.gatherer {
                     g.capacity = op.on_int(g.capacity, v);
                     g.hunt_capacity = g.hunt_capacity.map(|c| op.on_int(c, v));
+                    g.farm_capacity = g.farm_capacity.map(|c| op.on_int(c, v));
+                }
+            }
+            Attribute::PopSpace => {
+                t.pop_space = u8::try_from(op.on_int(u32::from(t.pop_space), v)).unwrap_or(u8::MAX);
+            }
+            Attribute::GarrisonCapacity => {
+                if let Some(g) = &mut t.garrison {
+                    g.capacity =
+                        u8::try_from(op.on_int(u32::from(g.capacity), v)).unwrap_or(u8::MAX);
+                }
+            }
+            Attribute::MaxVolley => {
+                if let Some(a) = &mut t.attack {
+                    a.max_volley =
+                        u8::try_from(op.on_int(u32::from(a.max_volley), v)).unwrap_or(u8::MAX);
+                }
+            }
+            Attribute::FarmCapacity => {
+                if let Some(g) = &mut t.gatherer {
+                    g.farm_capacity = Some(op.on_int(g.farm_capacity.unwrap_or(g.capacity), v));
+                }
+            }
+            Attribute::SecondaryAttack => {
+                if let (Some(hits), Some(class)) = (
+                    t.attack.as_mut().and_then(|a| a.secondary.as_mut()),
+                    self.class_id,
+                ) && let Some(h) = hits.iter_mut().find(|h| h.class_id == class)
+                {
+                    h.amount = op.on_i32(h.amount, v);
                 }
             }
             Attribute::GatherRate(kind) => {

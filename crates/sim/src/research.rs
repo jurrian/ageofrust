@@ -123,10 +123,114 @@ impl Sim {
         self.complete_research(owner, tech);
     }
 
+    /// The unit type `unit_type` has become for `player` through the unit
+    /// upgrades researched (militia: the man-at-arms after Man-at-Arms). In
+    /// The Age of Kings an upgrade replaces the player's unit of the old type
+    /// with the new one, so what was the militia's button trains the new one.
+    pub fn current_form(&self, player: PlayerId, unit_type: UnitTypeId) -> UnitTypeId {
+        let mut form = unit_type;
+        // Each researched upgrade moves one step; chains are short.
+        for _ in 0..8 {
+            let next = self.players[usize::from(player.0)]
+                .research_order
+                .iter()
+                .flat_map(|&t| &self.data.tech(t).upgrades)
+                .find(|u| u.from_id == Some(form))
+                .and_then(|u| u.to_id);
+            match next {
+                Some(to) if to != form => form = to,
+                _ => break,
+            }
+        }
+        form
+    }
+
+    /// Whether a researched upgrade has replaced `unit_type` for `player` by
+    /// another, so that buildings no longer offer it.
+    pub fn is_upgraded_away(&self, player: PlayerId, unit_type: UnitTypeId) -> bool {
+        self.current_form(player, unit_type) != unit_type
+    }
+
+    /// The unit types that stand for `unit_type` for `player` now: itself and
+    /// what researched upgrades have made of it (the guard tower that the
+    /// Keep's watch-tower upgrade reaches).
+    fn forms(&self, player: PlayerId, unit_type: UnitTypeId) -> Vec<UnitTypeId> {
+        let mut forms = vec![unit_type];
+        let mut i = 0;
+        while i < forms.len() {
+            let from = forms[i];
+            for u in self.players[usize::from(player.0)]
+                .research_order
+                .iter()
+                .flat_map(|&t| &self.data.tech(t).upgrades)
+            {
+                if u.from_id == Some(from)
+                    && let Some(to) = u.to_id
+                    && !forms.contains(&to)
+                {
+                    forms.push(to);
+                }
+            }
+            i += 1;
+        }
+        forms
+    }
+
+    /// Turns `player`'s units of `from` (and what it has become) into `to`:
+    /// on the map, inside buildings and in the training queues. A unit keeps
+    /// its share of hit points and what it is doing (U-UPGRADE-1 in
+    /// `docs/de-unknowns.md`).
+    fn upgrade_units(&mut self, player: PlayerId, from: &[UnitTypeId], to: UnitTypeId) {
+        let p = usize::from(player.0);
+        let new_hp = self.players[p].types[usize::from(to.0)].hp;
+        let old_hp: Vec<(UnitTypeId, u32)> = from
+            .iter()
+            .map(|&t| (t, self.players[p].types[usize::from(t.0)].hp))
+            .collect();
+        let upgrade = |u: &mut crate::unit::Unit| {
+            if u.owner != Some(player) {
+                return false;
+            }
+            for q in &mut u.queue {
+                if let Production::Unit(t) = q
+                    && from.contains(t)
+                {
+                    *q = Production::Unit(to);
+                }
+            }
+            let Some(&(_, max)) = old_hp.iter().find(|(t, _)| *t == u.unit_type) else {
+                return false;
+            };
+            u.unit_type = to;
+            if max > 0 {
+                let hp = u64::from(u.hp) * u64::from(new_hp) / u64::from(max);
+                u.hp = u32::try_from(hp).unwrap_or(new_hp).clamp(1, new_hp.max(1));
+            }
+            true
+        };
+        let mut changed = false;
+        for u in &mut self.units {
+            changed |= upgrade(u);
+            for g in &mut u.garrisoned {
+                upgrade(g);
+            }
+        }
+        if changed {
+            self.rebuild_blocked();
+        }
+    }
+
     /// Marks a tech researched and applies its effects to the player's unit types.
     pub(crate) fn complete_research(&mut self, player: PlayerId, tech: TechId) {
         let p = usize::from(player.0);
         let data = self.data.clone();
+        // What each upgrade's old type stands for, before this tech counts.
+        let upgrades: Vec<(Vec<UnitTypeId>, UnitTypeId)> = data
+            .tech(tech)
+            .upgrades
+            .iter()
+            .filter_map(|u| Some((self.forms(player, u.from_id?), u.to_id?)))
+            .collect();
         for (id, gained) in self.players[p].apply_tech(&data, tech) {
             for u in self
                 .units
@@ -136,6 +240,10 @@ impl Sim {
                 // Stand-in, see U-COMBAT-9 in `docs/de-unknowns.md`.
                 u.hp += gained;
             }
+        }
+        for (from, to) in upgrades {
+            let from: Vec<UnitTypeId> = from.into_iter().filter(|&t| t != to).collect();
+            self.upgrade_units(player, &from, to);
         }
         self.settle(player);
     }
@@ -571,5 +679,45 @@ mod tests {
         let paid = sim.tech_price(P0, FEUDAL);
         assert_eq!(paid[0], plain[0].saturating_sub(100));
         assert_eq!(paid[3], 0);
+    }
+
+    #[test]
+    fn an_upgrade_turns_the_players_units_and_their_button_into_the_new_type() {
+        let text = include_str!("../../../assets/sandbox.ron").replace(
+            r#"(name: "feudal_age", cost: (food: 500), research_time: 130, researched_at: ["town_center"]),"#,
+            r#"(name: "feudal_age", cost: (food: 500), research_time: 130, researched_at: ["town_center"]),
+        (name: "upgrade", research_time: 1, researched_at: ["barracks"], upgrades: [(from: "militia", to: "spearman")]),"#,
+        );
+        let data = std::sync::Arc::new(oar_data::GameData::from_ron(&text).unwrap());
+        let militia = data.unit_type_id("militia").unwrap();
+        let spearman = data.unit_type_id("spearman").unwrap();
+        let barracks = data.unit_type_id("barracks").unwrap();
+        let upgrade = data.tech_id("upgrade").unwrap();
+        let setup = GameSetup {
+            seed: 3,
+            players: 2,
+            resources: [1000; 4],
+            civs: vec![CivId(0); 2],
+            map: Map::new(20, 20, TerrainId(0)),
+            units: vec![
+                unit(Some(P0), barracks, 4, 4),
+                unit(Some(P0), militia, 10, 10),
+                unit(Some(P1), militia, 12, 12),
+            ],
+        };
+        let mut sim = Sim::new(data, &setup).unwrap();
+        sim.units[1].hp = 20; // half of the militia's 40
+        sim.units[0].queue.push(Production::Unit(militia));
+        sim.complete_research(P0, FEUDAL);
+        sim.complete_research(P0, upgrade);
+
+        let (mine, theirs) = (&sim.units[1], &sim.units[2]);
+        assert_eq!((mine.unit_type, mine.hp), (spearman, 22), "45 × 20 / 40");
+        assert_eq!(theirs.unit_type, militia, "only the researching player's");
+        assert_eq!(sim.units[0].queue, [Production::Unit(spearman)]);
+        assert!(sim.is_upgraded_away(P0, militia) && !sim.is_upgraded_away(P1, militia));
+        // The militia's button now trains the spearman.
+        sim.enqueue(P0, UnitId(0), militia);
+        assert_eq!(sim.units[0].queue[1], Production::Unit(spearman));
     }
 }

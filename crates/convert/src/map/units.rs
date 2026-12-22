@@ -370,7 +370,6 @@ pub fn convert_units_with(
                     .and_then(|u| u.action.as_ref())
                     .map(|a| fixed(a.head.work_rate))
                     .filter(|&r| r > Fixed::ZERO),
-                farm_rate: work_rate(dat, FARMER),
                 // Each variant carries as much as its own data says (the
                 // gather action reads the variant's capacity, `00404850`).
                 hunt_capacity: hunter
@@ -378,6 +377,13 @@ pub fn convert_units_with(
                     .filter(|&c| c > 0 && c != capacity),
                 herd_rate: work_rate(dat, SHEPHERD),
                 fish_rate: work_rate(dat, FISHERMAN),
+                farm_rate: source(dat, FARMER)
+                    .and_then(|u| u.action.as_ref())
+                    .map(|a| fixed(a.head.work_rate))
+                    .filter(|&r| r > Fixed::ZERO),
+                farm_capacity: source(dat, FARMER)
+                    .and_then(|u| u32::try_from(u.object.head.resource_capacity).ok())
+                    .filter(|&c| c > 0 && c != capacity),
             });
         }
     }
@@ -414,6 +420,7 @@ pub fn convert_units_with(
                 hunt_capacity: None,
                 herd_rate: None,
                 fish_rate: None,
+                farm_capacity: None,
             });
             for &site in &action.drop_sites {
                 if let Some(&b) = usize::try_from(site).ok().and_then(|s| index.get(&s))
@@ -448,6 +455,9 @@ pub fn convert_units_with(
         let Some(&(_, first_time)) = kept.first() else {
             continue;
         };
+        if let Some(l) = c.first_location() {
+            types[me].train_button = u8::try_from(l.button_id).unwrap_or(0);
+        }
         if Some(first_time) != c.first_location().map(|l| l.train_time) {
             types[me].create_time = Some(at_least(
                 Fixed::from_int(i32::from(first_time)),
@@ -792,6 +802,7 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         cost,
         create_time,
         train_times: Vec::new(),
+        train_button: 0,
         pop_cost: storage(POP_COST).map_or(0, |n| u8::try_from(n).unwrap_or(u8::MAX)),
         pop_space: storage(POP_SPACE).map_or(0, |n| u8::try_from(n).unwrap_or(u8::MAX)),
         trains: Vec::new(),

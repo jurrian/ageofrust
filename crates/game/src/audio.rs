@@ -430,7 +430,7 @@ pub fn play_cues(
 
 /// The music state the player is in.
 pub fn wanted_music(state: AppState, game: Option<&Game>) -> &'static str {
-    let Some(game) = game.filter(|_| state == AppState::Playing) else {
+    let Some(game) = game.filter(|g| state == AppState::Playing && !g.in_lobby()) else {
         return "menu";
     };
     let sim = &game.sim;
@@ -627,7 +627,7 @@ pub fn ambience(
     if *timer <= 0.0 {
         *timer = 0.5;
         let playing = state.is_some_and(|s| *s.get() == AppState::Playing);
-        let mix = match game.as_deref().filter(|_| playing) {
+        let mix = match game.as_deref().filter(|g| playing && !g.in_lobby()) {
             Some(game) => ambience_mix(&view_terrains(game, &sounds.manifest, &hearing)),
             None => Vec::new(),
         };
@@ -706,7 +706,7 @@ pub fn game_events(
     mut cues: ResMut<Cues>,
     mut watch: Local<Watch>,
 ) {
-    let Some(game) = game else {
+    let Some(game) = game.filter(|g| !g.in_lobby()) else {
         *watch = Watch::default();
         return;
     };

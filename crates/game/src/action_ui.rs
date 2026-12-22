@@ -68,6 +68,19 @@ pub fn label(b: &ActionButton) -> String {
     format!("{name}{key}{cost}{locked}")
 }
 
+/// The tooltip of a button: its label, and for a technology that the game
+/// does not carry out in full yet, that it is not implemented yet. Such a
+/// technology can still be researched, for what of it the game does.
+fn tooltip(sim: &oar_sim::Sim, b: &ActionButton) -> String {
+    let text = label(b);
+    match b.kind {
+        ActionKind::Research(_, tech) if sim.data().tech(tech).unimplemented => {
+            format!("{text} ({})", crate::de_hud::NOT_IMPLEMENTED.to_lowercase())
+        }
+        _ => text,
+    }
+}
+
 /// The grid the buttons were built in and what they offered, with whether
 /// each was affordable.
 type Shown = (Option<Entity>, Vec<(ActionKind, bool)>);
@@ -144,7 +157,7 @@ fn sync_buttons(
             };
             grid.spawn((
                 ActionNode { kind: b.kind },
-                crate::de_hud::Tooltip(label(b)),
+                crate::de_hud::Tooltip(tooltip(&game.sim, b)),
                 Button,
                 Hovered::default(),
                 IconFrame,

@@ -12,7 +12,6 @@ use crate::command::{
 };
 use crate::grid::{Grid, footprint_tiles};
 use crate::map::Map;
-use crate::pathfinding::find_path;
 use crate::unit::{Task, Unit, UnitId};
 
 /// Everything needed to start a game; with the commands it fully determines the game.
@@ -577,15 +576,11 @@ impl Sim {
             }
             CommandPayload::Resign => self.defeated[usize::from(player.0)] = true,
             CommandPayload::Move { units, target } => {
-                for &id in units {
-                    let Some(i) = self.owned(player, id) else {
-                        continue;
-                    };
-                    if let Some(path) = find_path(&self.grid_of(i), self.units[i].pos, *target) {
-                        self.units[i].path = path;
-                        self.units[i].task = Task::Move;
-                    }
-                }
+                let units: Vec<usize> = units
+                    .iter()
+                    .filter_map(|&id| self.owned(player, id))
+                    .collect();
+                self.order_move(&units, *target);
             }
             CommandPayload::Attack { units, target } => self.order_attack(player, units, *target),
             CommandPayload::Convert { units, target } => self.order_convert(player, units, *target),
@@ -710,6 +705,7 @@ impl Sim {
                 _ => self.walk(i),
             }
         }
+        self.separate();
         for i in 0..self.units.len() {
             if !self.units[i].queue.is_empty() {
                 self.produce(i);

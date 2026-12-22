@@ -86,7 +86,7 @@ What was found (2026-12-19):
 
 - **AoK's algorithm is not documented online.** Searches found no technical description of the original pathfinder. What exists is forum reports (units that turn away from a briefly blocked choke point, trouble with gates and walls) and DE patch notes: DE "replaced the legacy short path finder" ([Update 95810](https://www.ageofempires.com/news/preview-age-of-empires-ii-definitive-edition-update-95810/)), which says the original has a short-range and a longer-range layer. A forum reply says that units moving out of the way of a blocked unit is a *new* feature of DE (not confirmed as an official statement), and DE's scenario editor has a "Collide & Correcting" option for it. So in AoK units most likely block each other and do not make room.
 - **AoK's pathfinder has not been found in its executable yet.** It has no path strings and was not reachable by name. The one 8-direction offset table I found (`0x65e4cc`) belongs to the terrain-border blending (`FUN_005d8b30`), not to paths. It needs a search by structure (heap or open-list code, terrain-restriction lookups) and may take hours.
-- **Ours** (`crates/sim/src/pathfinding.rs`): a flow field with Dijkstra over the whole map per request, 8 directions, no unit-against-unit collision (`U-MOVE-1`; the repository's issue #2 reports units walking through each other).
+- **Ours** (`crates/sim/src/pathfinding.rs`): a flow field with Dijkstra over the whole map per request, 8 directions, units keep apart only at rest and groups spread around their target; walking units still pass through each other (`U-MOVE-1`, a stand-in; issue #2).
 
 Decision, to be revisited after reading AoK's code:
 
