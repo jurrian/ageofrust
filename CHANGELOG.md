@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Units keep their own spacing:** walking, working and fighting units no longer stack on one spot: villagers at one tree, builders at one foundation, units leaving a building or walking to the same point are pushed apart softly, without holding anyone up. Old replays and the lobby need this version (replay format 7, protocol 65).
+
 ## [0.41.1] - 2026-12-22
 
 ### Fixed

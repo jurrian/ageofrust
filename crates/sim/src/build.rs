@@ -51,7 +51,10 @@ impl Sim {
         let own = unit.unit_type.0 + 1;
         let at = unit.pos.tile();
         wall_variant(|ne, se| {
-            let tile = Tile { ne: at.ne + ne, se: at.se + se };
+            let tile = Tile {
+                ne: at.ne + ne,
+                se: at.se + se,
+            };
             self.map
                 .index(tile)
                 .is_some_and(|i| self.wall_tiles[i] == own || self.wall_tiles[i] == GATE_LINK)
@@ -384,7 +387,11 @@ mod tests {
         assert_eq!(wall_variant(with(&[(1, -1)])), 4);
         assert_eq!(wall_variant(with(&[(1, 0), (0, 1)])), 2, "a corner");
         assert_eq!(wall_variant(with(&[])), 2, "alone");
-        assert_eq!(wall_variant(with(&[(0, -1), (0, 1), (-1, -1)])), 1, "inside a bend");
+        assert_eq!(
+            wall_variant(with(&[(0, -1), (0, 1), (-1, -1)])),
+            1,
+            "inside a bend"
+        );
     }
 
     use super::wall_variant;
