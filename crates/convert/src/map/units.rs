@@ -461,6 +461,30 @@ pub fn convert_units_with(
             }
         }
     }
+    // The villager's task names one Town Centre (109) as drop site; the one
+    // you build (621) is the same building by head unit, so it takes the same.
+    let family_heads = families(dat, &ids);
+    for &id in family_heads.keys() {
+        let members: Vec<usize> = family_of(&family_heads, id)
+            .into_iter()
+            .filter(|m| index.contains_key(m))
+            .collect();
+        let mut all: Vec<ResourceKind> = Vec::new();
+        for m in &members {
+            for &k in &types[index[m]].dropsite {
+                if !all.contains(&k) {
+                    all.push(k);
+                }
+            }
+        }
+        for m in &members {
+            for &k in &all {
+                if !types[index[m]].dropsite.contains(&k) {
+                    types[index[m]].dropsite.push(k);
+                }
+            }
+        }
+    }
     for t in &mut types {
         t.dropsite.sort();
     }
@@ -1119,6 +1143,11 @@ mod tests {
             trains(&built),
             trains("town_center"),
             "the building a villager builds trains what the starting one does"
+        );
+        assert_eq!(
+            get(&units.types, &built).dropsite,
+            get(&units.types, "town_center").dropsite,
+            "and takes the same resources"
         );
     }
 

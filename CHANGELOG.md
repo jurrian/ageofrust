@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.45.2] - 2026-12-22
+
+### Fixed
+
+- A Town Centre you build is now a drop-off point for every resource, like the one you start with, and villagers walk to the nearest one. Convert the game again (data format 53). Villagers pick the drop-off nearest to the building's edge, so a big Town Centre is not passed over. The protocol number is 73.
+
 ## [0.45.1] - 2026-12-22
 
 ### Fixed
