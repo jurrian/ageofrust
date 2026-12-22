@@ -35,8 +35,8 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 ## Movement
 
 ### U-MOVE-1 Units colliding and pushing
-- **Ours:** only building footprints block the way; units walk through each other and stand on top of each other (`Sim::grid`, `crates/sim/src/sim.rs`).
-- **Known:** DE units keep apart and push each other; the rules are not in the data.
+- **Ours:** building footprints block the way. Each unit takes room of its AoK collision size (`radius`, from the data's `collision_size`): a group ordered to one point gets spots around it on a square lattice one collision diameter (of the group's largest unit) apart, nearest spots first, in the order the command lists the units, bent onto the end of the one route to the point; an idle unit that overlaps another standing unit (idle or working, land with land, ships with ships) steps away from it each tick, at most its walking step, never onto a tile it cannot enter (of two on one spot, the later unit steps off, in a direction set by its id). Walking units pass through each other and do not push working units (`crates/sim/src/collision.rs`).
+- **Known:** DE units keep apart and push each other; the rules are not in the data. AoK has formations for groups (U-MOVE-2) and, by forum reports, units that block each other rather than make room; its obstruction code is not read yet.
 - **Find it:** the executable (the movement code), or measure in DE.
 
 ### U-MOVE-2 Group movement and formations

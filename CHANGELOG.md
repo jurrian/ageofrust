@@ -7,6 +7,11 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Units no longer stand on top of each other:** a group sent to one point spreads out around it, and idle units that overlap step apart, each keeping the room its size in The Age of Kings' data gives it. They are never pushed into buildings, trees or water. Walking units still pass through each other for now.
+- **Multiplayer:** the protocol number is 57 and the replay format 6, so this version cannot play against older ones or play back older replays.
+
 ## [0.34.0] - 2026-12-20
 
 ### Changed
