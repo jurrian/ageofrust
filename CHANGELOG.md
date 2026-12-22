@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.45.2] - 2026-12-22
+
+### Changed
+
+- After finishing a building, villagers go on to build an unfinished building of yours close by (within 6 tiles) before looking for resources. Network play needs this version on both sides.
+
 ## [0.45.1] - 2026-12-22
 
 ### Fixed

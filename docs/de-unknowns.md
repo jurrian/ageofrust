@@ -208,6 +208,11 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** AoK's exact rule for a camp's builders (data's auto-target fields) and its radius.
 - **Find it:** the unit AI after a finished Build action in the executable.
 
+### U-ECO-15 Builders go on to a nearby foundation
+- **Ours:** when a building is finished, its builders go on to the nearest unfinished foundation of the same owner within 6 tiles (`NEARBY_BUILD_RADIUS`, `build.rs`), before the resource search of `U-ECO-14`; walls keep their own rule (the nearest unbuilt segment at any distance).
+- **Unknown:** whether and how far AoK's unit AI looks for another building; the radius is a stand-in.
+- **Find it:** the unit AI after a finished Build action in the executable.
+
 ### U-ECO-13 Resource slots whose meaning is unknown
 - Raiding Productivity 50 (slot 213), Building Housing Rate 20 (slot 62), Tax Gather Rate 32000 (slot 63), Salvage Decay Rate 5 (slot 65). Research Cost and Time Modifiers (slots 85, 86) are written by the game's code.
 - **Find it:** the executable: the code that reads each slot.
