@@ -566,7 +566,10 @@ pub fn convert_units_with(
         if let (Some(arrow), Some(attack)) = (arrow, types[at].attack.as_mut())
             && attack.projectile.is_none()
             && unit.building.is_some()
-            && unit.combat.as_ref().is_some_and(|c| c.tail.projectile_id0 < 0)
+            && unit
+                .combat
+                .as_ref()
+                .is_some_and(|c| c.tail.projectile_id0 < 0)
             && attack.range > Fixed::ONE
             && let Some(p) = projectile_unit(arrow, dat, report)
         {
@@ -966,7 +969,11 @@ fn convert_attack(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option
 
 /// The projectile an attack shoots: its unit's speed and arc.
 fn projectile_of(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option<Projectile> {
-    projectile_unit(usize::try_from(combat.tail.projectile_id0).ok()?, dat, report)
+    projectile_unit(
+        usize::try_from(combat.tail.projectile_id0).ok()?,
+        dat,
+        report,
+    )
 }
 
 /// The projectile of unit `id`: its speed and arc.
@@ -1231,7 +1238,10 @@ mod tests {
             if let Some(Some(tc)) = civ.units.get_mut(sample::TOWN_CENTER) {
                 tc.building = Some(BuildingPart::default());
                 tc.combat = Some(CombatPart {
-                    attacks: vec![HitType { class: 3, amount: 5 }],
+                    attacks: vec![HitType {
+                        class: 3,
+                        amount: 5,
+                    }],
                     tail: CombatTail {
                         attack_speed: 2.0,
                         weapon_range_max: 6.0,

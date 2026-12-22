@@ -27,7 +27,7 @@ macro_rules! say {
 /// it are made again.
 const SPRITES_VERSION: u32 = 7;
 const SOUNDS_VERSION: u32 = 2;
-const UI_VERSION: u32 = 4;
+const UI_VERSION: u32 = 5;
 
 /// One step of a conversion under way: the stage it is in and how far.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -428,7 +428,10 @@ pub fn convert_install(
         if let (Ruleset::Aok, Some(aok)) = (install.ruleset, install.aok) {
             // The Age of Kings' interface: its icons, buttons and cursors from
             // `interfac.drs`, the panels drawn.
-            let civs = crate::map::civ_name_list(&rules.dat);
+            let civs: Vec<(String, i8)> = crate::map::civ_name_list(&rules.dat)
+                .into_iter()
+                .zip(rules.dat.civs.iter().skip(1).map(|c| c.icon_set))
+                .collect();
             let icons =
                 crate::aok::interface::export(aok, &out.join("ui"), &wanted, &civs, report)?;
             say!(say, "wrote {icons} unit, building and technology icons");

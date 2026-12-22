@@ -187,7 +187,7 @@ pub fn export(
     aok: &Path,
     ui: &Path,
     wanted: &[Wanted],
-    civs: &[String],
+    civs: &[(String, i8)],
     report: &mut Report,
 ) -> Result<usize, String> {
     let files = drs::files(&drs::read(aok, "interfac.drs")?)?;
@@ -199,7 +199,8 @@ pub fn export(
     let art = Interfac { files, palette };
     let icons = write_icons(&art, ui, wanted, report)?;
     write_resource_icons(&art, ui, report)?;
-    draw(ui, civs)?;
+    draw(ui)?;
+    write_hud(&art, ui, civs, report)?;
     Ok(icons)
 }
 
@@ -276,7 +277,7 @@ fn write_resource_icons(art: &Interfac, ui: &Path, report: &mut Report) -> Resul
 }
 
 /// Everything the skin loads that AoK has no loose picture of, drawn.
-fn draw(ui: &Path, civs: &[String]) -> Result<(), String> {
+fn draw(ui: &Path) -> Result<(), String> {
     let buttons = ui.join("menu/buttons");
     for s in ALL {
         button(96, 48, s, None).save(&buttons.join(format!("button_small_{s}.png")))?;
@@ -329,29 +330,74 @@ fn draw(ui: &Path, civs: &[String]) -> Result<(), String> {
         states(&icons, prefix, &ALL, (48, 48), Some(color))?;
     }
     states(&icons, "menu_techtree", &THREE, (48, 48), Some(GOLD))?;
-    // One panel style for every civilisation: AoK's panels do not differ.
-    let style = panels.join("WEST");
-    panel(1750, 276, FILL).save(&style.join("resource-panel.png"))?;
-    panel(1920, 54, FILL).save(&style.join("topbar.png"))?;
-    panel(660, 413, shade(FILL, -22)).save(&style.join("command-panel_extended.png"))?;
-    panel(1368, 413, shade(FILL, 18)).save(&style.join("single-selection-panel.png"))?;
-    panel(860, 413, shade(FILL, -22)).save(&style.join("map-panel.png"))?;
-    panel(756, 276, FILL).save(&style.join("menu-panel.png"))?;
-    for (age, tint) in [
-        ("dark", [90, 90, 90]),
-        ("feudal", [70, 120, 70]),
-        ("castle", [70, 90, 160]),
-        ("imperial", [170, 130, 40]),
-    ] {
-        for s in THREE {
-            let mut c = button(150, 130, s, None);
-            c.rect(20, 20, 110, 90, [tint[0], tint[1], tint[2], 255]);
-            c.diamond(28, GOLD);
-            c.save(&style.join(format!("shield_{age}_age_west_{s}.png")))?;
+    Ok(())
+}
+
+/// The whole-screen interface pictures, by screen size: 800 x 600 from
+/// resource 51101, 1024 x 768 from 51121 and 1280 x 1024 from 51141, one per
+/// civilisation in the data file's order (the first civilisation is 51101,
+/// 51121 and 51141). Each is a picture of the screen with the top strip and
+/// the bottom panel drawn and the rest transparent.
+/// The sizes: width, height, resource of the first civilisation, height of
+/// the top strip, first row of the bottom panel and the two columns where
+/// the bottom panel is cut into its left, middle and right parts.
+pub const HUD_SIZES: [(u32, u32, i32, u32, u32, u32, u32); 3] = [
+    (800, 600, 51101, 25, 455, 214, 508),
+    (1024, 768, 51121, 25, 593, 277, 680),
+    (1280, 1024, 51141, 32, 806, 337, 850),
+];
+/// The width of the top strip's resource boxes, and of the slice of the
+/// strip beside them that is stretched across the rest of the screen.
+pub const TOP_BOXES: u32 = 388;
+const TOP_FILL: (u32, u32) = (400, 16);
+
+/// Writes `aokhud/<width>/<civ>_<piece>.png` for every size and civilisation
+/// and the civilisations' picture numbers in `civ_styles.ron`.
+fn write_hud(
+    art: &Interfac,
+    ui: &Path,
+    civs: &[(String, i8)],
+    report: &mut Report,
+) -> Result<(), String> {
+    for (n, _) in civs.iter().enumerate() {
+        for (width, height, first, top, y0, cut_l, cut_r) in HUD_SIZES {
+            let id = first + i32::try_from(n).unwrap_or(0);
+            let Some(Some(f)) = art.frames(id).and_then(|f| f.into_iter().next()) else {
+                report.note("interface pictures missing");
+                continue;
+            };
+            if (f.width, f.height) != (width, height) {
+                report.note("interface pictures of an unexpected size");
+                continue;
+            }
+            let screen = Canvas {
+                width,
+                height,
+                rgba: f.rgba.clone(),
+            };
+            let dir = ui.join("aokhud").join(width.to_string());
+            let name = |piece: &str| dir.join(format!("{}_{piece}.png", n + 1));
+            screen.cut(0, 0, TOP_BOXES, top).save(&name("top_left"))?;
+            screen
+                .cut(TOP_FILL.0, 0, TOP_FILL.1, top)
+                .save(&name("top_fill"))?;
+            let bottom = height - y0;
+            screen
+                .cut(0, y0, cut_l, bottom)
+                .save(&name("bottom_left"))?;
+            screen
+                .cut(cut_l, y0, cut_r - cut_l, bottom)
+                .save(&name("bottom_mid"))?;
+            screen
+                .cut(cut_r, y0, width - cut_r, bottom)
+                .save(&name("bottom_right"))?;
         }
     }
-    let styles: std::collections::BTreeMap<&String, &str> =
-        civs.iter().map(|c| (c, "WEST")).collect();
+    let styles: std::collections::BTreeMap<&String, String> = civs
+        .iter()
+        .enumerate()
+        .map(|(n, (name, _))| (name, (n + 1).to_string()))
+        .collect();
     std::fs::write(
         ui.join("civ_styles.ron"),
         ron::ser::to_string(&styles).map_err(|e| e.to_string())?,
@@ -367,17 +413,14 @@ mod tests {
     fn the_drawn_interface_has_every_file_the_skin_loads() {
         let dir = std::env::temp_dir().join(format!("oar-aok-ui-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        draw(&dir, &["britons".into()]).unwrap();
+        draw(&dir).unwrap();
         for file in [
             "menu/buttons/button_small_disabled.png",
             "ingame/panels/npanel_br_4k.png",
             "ingame/panels/blank_icon_clicked.png",
-            "ingame/panels/WEST/topbar.png",
-            "ingame/panels/WEST/shield_imperial_age_west_active.png",
             "ingame/icons/menu_objectives_hover.png",
             "ingame/icons/menu_techtree_active.png",
             "ingame/staticons/range.png",
-            "civ_styles.ron",
         ] {
             assert!(dir.join(file).is_file(), "{file}");
         }
