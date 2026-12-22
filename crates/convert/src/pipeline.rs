@@ -76,9 +76,7 @@ pub fn read_dat(game_path: &Path) -> Result<(Dat, usize), String> {
 
 /// Reads The Age of Kings' data file, and the number of bytes it inflates to.
 pub fn read_aok(aok_path: &Path) -> Result<(crate::aok::AokDat, usize), String> {
-    let dat_path = aok_path.join(crate::aok::DAT_PATH);
-    let packed =
-        std::fs::read(&dat_path).map_err(|e| format!("cannot read {}: {e}", dat_path.display()))?;
+    let packed = crate::aok::source::AokSource::open(aok_path)?.read(crate::aok::DAT_PATH)?;
     let bytes = dat::inflate(&packed)?;
     let dat = crate::aok::AokDat::read(&bytes).map_err(|e| e.to_string())?;
     Ok((dat, bytes.len()))
@@ -395,11 +393,10 @@ fn aok_rules(de: &Dat, aok_path: &Path) -> Result<Rules, String> {
     let (aok, _) = read_aok(aok_path)?;
     let mut dat = crate::aok::adapt::to_dat(&aok);
     crate::aok::adapt::borrow_terrain_art(&mut dat);
-    let language_path = aok_path.join(crate::aok::LANGUAGE_PATH);
-    let language = std::fs::read(&language_path)
-        .map_err(|e| format!("cannot read {}: {e}", language_path.display()))?;
+    let source = crate::aok::source::AokSource::open(aok_path)?;
+    let language = source.read(crate::aok::LANGUAGE_PATH)?;
     let strings = crate::aok::language::strings(&language)?;
-    let packed = std::fs::read(aok_path.join(crate::aok::DAT_PATH)).unwrap_or_default();
+    let packed = source.read(crate::aok::DAT_PATH).unwrap_or_default();
     let fingerprint = Fingerprint::default()
         .with(&packed)
         .with(&language)

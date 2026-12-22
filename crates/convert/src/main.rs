@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use oar_convert::game;
 use oar_data::Ruleset;
 
-const USAGE: &str = "usage: oar-convert info [--game PATH]\n       oar-convert convert [--game PATH] [--ruleset aok|de] [--aok PATH] [--out DIR] [--no-sprites | --sprites-only]\n\n--game is the Definitive Edition install, whose art every ruleset uses.\n--ruleset says whose rules are written; the default is aok (The Age of Kings), which needs --aok, the folder of its install (remembered for next time, or set OAR_AOK_PATH).\n--no-sprites leaves out sprites and sounds.";
+const USAGE: &str = "usage: oar-convert info [--game PATH]\n       oar-convert convert [--game PATH] [--ruleset aok|de] [--aok PATH] [--out DIR] [--no-sprites | --sprites-only]\n\n--game is the Definitive Edition install, whose art every ruleset uses.\n--ruleset says whose rules are written; the default is aok (The Age of Kings), which needs --aok, the folder of its install, its CD folder or an .iso file of the disc (remembered for next time, or set OAR_AOK_PATH).\n--no-sprites leaves out sprites and sounds.";
 
 fn main() -> ExitCode {
     match run(std::env::args().skip(1).collect()) {
@@ -57,13 +57,13 @@ fn run(args: Vec<String>) -> Result<(), String> {
         let root = oar_convert::paths::data_root(os, env);
         let aok = if ruleset == Ruleset::Aok {
             let found = aok_path
-                .filter(|p| p.join(oar_convert::aok::DAT_PATH).is_file())
+                .filter(|p| oar_convert::aok::source::has_game(p))
                 .or_else(|| {
                     root.as_deref().and_then(|r| {
                         oar_convert::paths::find_aok(r, env("OAR_AOK_PATH").map(PathBuf::from))
                     })
                 })
-                .ok_or("The Age of Kings was not found; give the folder with GAME/DATA/EMPIRES2.DAT in it with --aok PATH")?;
+                .ok_or("The Age of Kings was not found; give the folder (or an .iso of the disc) with GAME/DATA/EMPIRES2.DAT in it with --aok PATH")?;
             if let Some(root) = &root {
                 let _ = oar_convert::paths::remember_aok(root, &found);
             }
