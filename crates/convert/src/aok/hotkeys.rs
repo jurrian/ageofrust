@@ -11,9 +11,10 @@ use crate::dat::Dat;
 use crate::strings::Strings;
 
 /// The buildings of a villager's economic menu; every other building a
-/// villager builds is in the military menu (`U-HUD-3`: the split is taken
-/// from the Definitive Edition's menus, AoK's own is in its executable).
-const ECONOMIC: [&str; 11] = [
+/// villager builds is in the military menu (`U-HUD-3`: the data file gives
+/// each building its button slot in the builder's panel but not which of the
+/// two menus it is in, as the slots of both menus overlap).
+const ECONOMIC: [&str; 12] = [
     "house",
     "mill",
     "mining_camp",
@@ -25,6 +26,7 @@ const ECONOMIC: [&str; 11] = [
     "monastery",
     "university",
     "town_center",
+    "wonder",
 ];
 
 /// The key a data file's string number stands for: a single letter or digit.
@@ -62,12 +64,19 @@ pub fn table(dat: &Dat, strings: &Strings, text: &BTreeMap<u32, String>) -> Hotk
         let Some(unit) = dat.civs.iter().find_map(|c| c.units.get(id)?.as_ref()) else {
             continue;
         };
-        let Some(key) = key_of(text, unit.object.head.hot_keys) else {
-            continue;
-        };
+        let key = key_of(text, unit.object.head.hot_keys);
         let action = format!("{}_{}", name.to_uppercase(), "MAKE");
-        if unit.unit_type == 80 {
-            // A building: its key is in the builder's panel.
+        if unit.unit_type == 80
+            && (key.is_some()
+                || unit
+                    .creatable
+                    .as_ref()
+                    .is_some_and(|c| c.locations().next().is_some()))
+        {
+            // A building: its key is in the builder's panel. A builder's
+            // building whose key is not a single letter (walls, towers, the
+            // gate) still gets its menu, with no key.
+            let key = key.clone().unwrap_or_default();
             let context = if ECONOMIC.contains(&name.as_str()) {
                 "economic"
             } else {
@@ -78,6 +87,7 @@ pub fn table(dat: &Dat, strings: &Strings, text: &BTreeMap<u32, String>) -> Hotk
                 .or_default()
                 .push(hotkey(&action, &key, Some(context), name));
         }
+        let Some(key) = key else { continue };
         for location in unit.creatable.iter().flat_map(|c| c.locations()) {
             let Some(building) = usize::try_from(location.building_id)
                 .ok()

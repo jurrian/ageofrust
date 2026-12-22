@@ -248,4 +248,43 @@ mod real_file {
         let ron = ron::ser::to_string_pretty(&data, ron::ser::PrettyConfig::default()).unwrap();
         oar_data::GameData::from_ron(&ron).expect("the game's loader accepts the data");
     }
+
+    /// Every building a villager builds is in exactly one menu, keyed or not:
+    /// walls, the gate and towers have no one-letter key but are military.
+    #[test]
+    fn each_building_a_villager_builds_is_in_one_menu() {
+        let Some(game) = std::env::var_os("OAR_AOK_PATH") else {
+            eprintln!("skipped: set OAR_AOK_PATH to the Age of Kings folder");
+            return;
+        };
+        let game = std::path::Path::new(&game);
+        let packed = std::fs::read(game.join("GAME/DATA/EMPIRES2.DAT")).unwrap();
+        let aok = AokDat::read(&crate::dat::inflate(&packed).unwrap()).unwrap();
+        let pe = std::fs::read(game.join("GAME/LANGUAGE.DLL")).unwrap();
+        let strings = super::language::strings(&pe).unwrap();
+        let text = super::language::read_strings(&pe).unwrap();
+        let keys = super::hotkeys::table(&super::adapt::to_dat(&aok), &strings, &text);
+        let in_menu = |menu: &str| -> Vec<&str> {
+            keys.groups["villager"]
+                .iter()
+                .filter(|h| h.context.as_deref() == Some(menu))
+                .map(|h| h.targets[0].as_str())
+                .collect()
+        };
+        let (economic, military) = (in_menu("economic"), in_menu("military"));
+        for b in ["house", "mill", "farm", "town_center", "wonder"] {
+            assert!(economic.contains(&b), "{b} economic: {economic:?}");
+        }
+        for b in [
+            "barracks",
+            "castle",
+            "stone_wall",
+            "palisade_wall",
+            "gate",
+            "watch_tower",
+        ] {
+            assert!(military.contains(&b), "{b} military: {military:?}");
+        }
+        assert!(economic.iter().all(|b| !military.contains(b)));
+    }
 }

@@ -103,7 +103,7 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 ### U-COMBAT-11 Projectiles and accuracy
 - **Ours:** an attack whose unit has a projectile does not hurt at once: the arrow leaves after the attack's launch delay, flies at the projectile's speed, and hurts only if it lands within the target's radius (inside the footprint for a building) (`crates/sim/src/shots.rs`). One roll against the accuracy decides whether it is aimed true; a miss lands at a uniform spot inside a disc of the dispersion's radius around the target. The aim point is the target's place when the arrow leaves (no leading). A shot is dropped if its shooter or target is gone before it leaves; an arrow in flight still hurts after its shooter died. The arc is not used: arrows fly straight. Attacks without a projectile (melee, and the sandbox's archers) hit at once.
 - **Known:** the `.dat` gives accuracy, dispersion, the frame at which the projectile leaves (read as seconds into the attack: the launch delay), the projectile unit's speed and arc (`crates/convert/src/map/units.rs`).
-- **Unknown:** whether a miss is a uniform disc or another shape; whether accuracy is rolled per arrow or also depends on range, elevation or target size; the hit test (radius or something else); whether DE's arrows can hit other units on the way (stray hits) or friends; whether the target is led; the meaning of the projectile's arc; the minimum range; what happens to an arrow whose shooter is killed before it leaves; what blast width and blast levels do to a landed arrow.
+- **Unknown:** whether a miss is a uniform disc or another shape; whether accuracy is rolled per arrow or also depends on range, elevation or target size; the hit test (radius or something else); whether DE's arrows can hit other units on the way (stray hits) or friends; whether the target is led; the meaning of the projectile's arc; the minimum range; what happens to an arrow whose shooter is killed before it leaves; what blast width and blast levels do to a landed arrow. (0.46.0: the projectile is drawn with its own converted graphic, facing the way it flies; the arc still is not used.)
 - **Find it:** the executable (the projectile code, task type 7 Attack); measure in DE (shoot at a standing, a walking and a distant target and count).
 
 ### U-COMBAT-12 Buildings that shoot
@@ -208,6 +208,11 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** AoK's exact rule for a camp's builders (data's auto-target fields) and its radius.
 - **Find it:** the unit AI after a finished Build action in the executable.
 
+### U-ECO-15 Builders go on to a nearby foundation
+- **Ours:** when a building is finished, its builders go on to the nearest unfinished foundation of the same owner within 6 tiles (`NEARBY_BUILD_RADIUS`, `build.rs`), before the resource search of `U-ECO-14`; walls keep their own rule (the nearest unbuilt segment at any distance).
+- **Unknown:** whether and how far AoK's unit AI looks for another building; the radius is a stand-in.
+- **Find it:** the unit AI after a finished Build action in the executable.
+
 ### U-ECO-13 Resource slots whose meaning is unknown
 - Raiding Productivity 50 (slot 213), Building Housing Rate 20 (slot 62), Tax Gather Rate 32000 (slot 63), Salvage Decay Rate 5 (slot 65). Research Cost and Time Modifiers (slots 85, 86) are written by the game's code.
 - **Find it:** the executable: the code that reads each slot.
@@ -258,6 +263,11 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Known:** relics carried to a Monastery are kept in it (tasks 132 and 136); the player's slot 7 counts them; no gold rate is in the data or was found in the executable.
 - **Ours:** each relic in a finished Monastery brings 1 gold every 2 seconds (0.5 a second, the figure that is known of the game from play, not from its files).
 - **Find it:** the executable's per-second resource update; whether the rate is a player slot.
+
+### U-RELIC-FLAG-1 The relic flag
+- **Known:** a building's garrison graphic (creatable `garrison_graphic`, such as `CRCH3GW`) holds the garrison flag `FLAG_GAR` as a delta at the flag's pixel offset. The data has unit 720 `FLAGM` (graphic `MFLAG`), which no graphic or building refers to.
+- **Ours:** a building holding a relic shows `FLAGM`'s standing graphic at the garrison flag's offsets in place of the garrison flag. A relic let out loses its owner and can be lifted by any monk.
+- **Find it:** the executable's code that picks the flag of a monastery with a relic.
 
 ## Siege
 
@@ -508,9 +518,9 @@ Probed the protection to judge whether to crack it. Findings:
 - **What makes it slow:** no symbols and no game class names, encrypted fields (`field ^ K1 ^ K2`, `pointer + K`), virtual calls, and functions split into chunks. Count on hours per rule.
 - **A good way in:** start from an XS function that reads the value (the 190 XS signatures are in `~/.cache/oar-re/xs_signatures.txt`), or from a resource slot number or task type number used as a constant, then follow the field to the code that uses it.
 
-## U-FELLED-TREE-HOLD: how long a felled trunk lies
+## U-FELLED-TREE-1: when a tree lies, and what is left
 
-AoK's tree has a dying graphic (the trunk, `TREEA_SN`, two still variants) and a dead unit (the stump, which decays). The data holds no time for the trunk's life. **Settled by the user's decision (not by AoK):** a felled tree stays for ever. The converter gives a tree's stump no lifetime, and the game draws the stump with its tree's trunk graphic (the left or right variant from the stump's unit id). A stump saved by an older version no longer decays either. See `docs/aok-vs-de.md`. Source to read for AoK itself: the executable's dying-unit decay code.
+AoK's tree has a dying graphic (the trunk lying, `TREEA_SN`, two still variants) and a dead unit (the stump). The data does not say when a tree changes to the lying graphic. **Stand-in, from the user's description of AoK:** a tree lies felled from the first wood taken off it and until it is empty, drawn with its dying graphic (the left or right variant from the tree's unit id) and no longer blocking: units walk across it, so they can reach the next tree in a forest. When it is empty the tree is gone and only its stump is left, drawn alone, passable, and staying for ever (the data holds no lifetime for it: the user's decision, see `docs/aok-vs-de.md`). Source to read: the executable's resource-depletion and dying-unit code.
 
 ## U-BUILD-LINE-1: how a dragged wall is laid out
 
@@ -528,7 +538,7 @@ Resolved for the game screen: `interfac.drs` holds the in-game interface as whol
 
 ## U-HUD-3: villager menus and default keys of the Age of Kings ruleset
 
-The key of each unit, building and technology is the letter in AoK's language file that its data record names. The split of a villager's buildings into the economic and military menus (`ECONOMIC` in `crates/convert/src/aok/hotkeys.rs`), the keys of the menu buttons (Q, W), repair, stop, garrison, ungarrison, the control group keys (digits, Ctrl and Shift digits) and the idle villager key (.) are the Definitive Edition's menus and AoK's well known defaults, not read from the executable. Source to read: the executable's command panel and hotkey table.
+The key of each unit, building and technology is the letter in AoK's language file that its data record names. The split of a villager's buildings into the economic and military menus (`ECONOMIC` in `crates/convert/src/aok/hotkeys.rs`; the data file gives each building its slot in the builder's panel, 1 to 13, which the menu's order follows, but the slots of the two menus overlap and nothing in the file names the menu; walls, gate and towers have no one-letter key and are still in the military menu), the keys of the menu buttons (Q, W), repair, stop, garrison, ungarrison, the control group keys (digits, Ctrl and Shift digits) and the idle villager key (.) are the Definitive Edition's menus and AoK's well known defaults, not read from the executable. Source to read: the executable's command panel and hotkey table.
 
 ## U-SND-1: sound events and music of the Age of Kings ruleset
 
@@ -548,3 +558,7 @@ AoK's Delete key kills the player's selected objects. The game sets their hit po
 
 **Ours:** a chat line goes to every other player and shows as `Player N: text` for 8 seconds in the message area; the sender's colour and the allies-only prefix are not done, and the line is not saved or replayed.
 **Find it:** the executable's chat handler and its string table (the team chat prefix).
+
+## U-FARM-RENEW-1: automatic renewal of an emptied farm
+
+Ordered by the user; AoK has no such rule. The game renews a farm at the tick it empties when its owner can pay the farm's whole cost at that moment; the farm takes its full food at once. There is no per-player toggle, and no queue for an owner who lacks the wood later (the farm is dead, as in AoK). DE's exact rule (when it pays, whether it waits for wood) is not read.

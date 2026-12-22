@@ -123,6 +123,19 @@ fn annexes(dat: &Dat, id: usize) -> Vec<(usize, f32, f32)> {
         .collect()
 }
 
+/// The garrison graphic of a unit, if it has one.
+fn garrison_graphic(dat: &Dat, id: usize) -> Option<&crate::dat::graphics::Graphic> {
+    let g = source(dat, id)?
+        .creatable
+        .as_ref()
+        .map(|c| c.tail.garrison_graphic)?;
+    dat.graphics.get(usize::try_from(g).ok()?)?.as_ref()
+}
+
+/// The graphic of the flag a monastery shows with a relic inside: the
+/// standing graphic of The Age of Kings' unit 720 ("FLAGM").
+const RELIC_FLAG_UNIT: usize = 720;
+
 /// Screen pixels of an offset in tiles: a tile is 96 by 48 pixels.
 fn tile_to_pixels(a: f32, b: f32) -> (i32, i32) {
     (
@@ -144,6 +157,16 @@ pub fn graphics_of(dat: &Dat, units: &BTreeMap<usize, String>) -> Vec<usize> {
         .flat_map(|id| roles(dat, id))
         .flatten()
         .collect();
+    for &id in units.keys() {
+        if let Some(g) = garrison_graphic(dat, id) {
+            todo.extend(
+                g.deltas
+                    .iter()
+                    .filter_map(|d| usize::try_from(d.graphic_id).ok()),
+            );
+        }
+    }
+    todo.extend(roles(dat, RELIC_FLAG_UNIT)[0]);
     if units.contains_key(&crate::map::VILLAGER) {
         todo.extend(villager_jobs(dat).values().flatten().flatten());
     }
@@ -407,6 +430,28 @@ pub fn export(
     report: &mut Report,
 ) -> Result<(SpriteManifest, u64), String> {
     std::fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
+    // The projectiles the units shoot are drawn too: arrows, stones, bolts.
+    let mut with_missiles = units.clone();
+    for &id in units.keys() {
+        let Some(unit) = source(dat, id) else {
+            continue;
+        };
+        let shots = [
+            unit.combat.as_ref().map(|c| i32::from(c.tail.projectile_id0)),
+            unit.creatable.as_ref().map(|c| c.tail.projectile_id1),
+        ];
+        for m in shots.into_iter().flatten() {
+            if let Ok(m) = usize::try_from(m)
+                && let Ok(small) = u16::try_from(m)
+                && source(dat, m).is_some()
+            {
+                with_missiles
+                    .entry(m)
+                    .or_insert_with(|| oar_data::missile_name(small));
+            }
+        }
+    }
+    let units = &with_missiles;
     let todo = graphics_of(dat, units);
     progress(0, todo.len());
     let next = AtomicUsize::new(0);
@@ -466,9 +511,30 @@ pub fn export(
                 })
             })
             .collect();
+        let garrison_flags = garrison_graphic(dat, id)
+            .map(|g| {
+                g.deltas
+                    .iter()
+                    .filter_map(|d| {
+                        let flag = dat
+                            .graphics
+                            .get(usize::try_from(d.graphic_id).ok()?)?
+                            .as_ref()?;
+                        exported
+                            .contains(&usize::try_from(d.graphic_id).ok()?)
+                            .then(|| SpriteDelta {
+                                graphic: flag.filename.clone(),
+                                offset_x: d.offset_x.into(),
+                                offset_y: d.offset_y.into(),
+                            })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         manifest.units.insert(
             name.clone(),
             UnitGraphics {
+                garrison_flags,
                 idle: name_of(idle),
                 walk: name_of(walk),
                 attack: name_of(attack),
@@ -493,6 +559,10 @@ pub fn export(
             },
         );
     }
+    manifest.relic_flag = roles(dat, RELIC_FLAG_UNIT)[0]
+        .filter(|g| exported.contains(g))
+        .and_then(|g| dat.graphics[g].as_ref())
+        .map(|gr| gr.filename.clone());
     Ok((manifest, bytes))
 }
 

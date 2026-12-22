@@ -449,40 +449,43 @@ pub const PAGE_SIZE: usize = 14;
 /// Where the grid has room for every button, there is no paging.
 pub const GRID_SLOTS: usize = 15;
 
-/// The place of a building among the others in the build menu: the economy
-/// first, then the military, then the defences. Unlisted buildings come after.
-/// This order is the game's own choice, not yet checked against DE's pages.
+/// The place of a building among the others in the build menus: the order of
+/// the button slots the Age of Kings' data file gives them in the builder's
+/// panel (economic: house, mill, mining camp, lumber camp, dock, farm,
+/// blacksmith, market, monastery, university, town centre, wonder; military:
+/// barracks, archery range, stable, siege workshop, outpost, palisade, stone
+/// wall, watch tower, gate, castle). Unlisted buildings come after.
 pub fn build_rank(name: &str) -> usize {
     const ORDER: [&str; 30] = [
         "house",
         "mill",
-        "lumber_camp",
         "mining_camp",
-        "farm",
+        "lumber_camp",
         "dock",
-        "market",
-        "town_center",
+        "farm",
         "blacksmith",
-        "university",
+        "market",
         "monastery",
+        "university",
+        "town_center",
+        "wonder",
         "barracks",
         "archery_range",
         "stable",
         "siege_workshop",
-        "castle",
         "outpost",
         "palisade_wall",
         "stone_wall",
         "fortified_wall",
-        "palisade_gate",
-        "gate",
         "watch_tower",
         "guard_tower",
         "keep",
         "bombard_tower",
         "krepost",
         "donjon",
-        "wonder",
+        "palisade_gate",
+        "gate",
+        "castle",
         "feitoria",
     ];
     ORDER.iter().position(|&n| n == name).unwrap_or(ORDER.len())

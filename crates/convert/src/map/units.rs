@@ -299,7 +299,7 @@ pub fn convert_units_with(
             t.leaves = Some(name_of[&ids[left]].clone());
             leftovers.push(left);
             // A felled tree's stump stays forever (the user's decision,
-            // U-FELLED-TREE-HOLD); AoK's stump decays.
+            // U-FELLED-TREE-1); AoK's stump decays.
             if source(dat, id).is_some_and(|u| u.object.head.unit_class == TREE_CLASS) {
                 stumps.push(left);
             }
@@ -457,6 +457,30 @@ pub fn convert_units_with(
                     && !types[b].dropsite.contains(&ResourceKind::Food)
                 {
                     types[b].dropsite.push(ResourceKind::Food);
+                }
+            }
+        }
+    }
+    // The villager's task names one Town Centre (109) as drop site; the one
+    // you build (621) is the same building by head unit, so it takes the same.
+    let family_heads = families(dat, &ids);
+    for &id in family_heads.keys() {
+        let members: Vec<usize> = family_of(&family_heads, id)
+            .into_iter()
+            .filter(|m| index.contains_key(m))
+            .collect();
+        let mut all: Vec<ResourceKind> = Vec::new();
+        for m in &members {
+            for &k in &types[index[m]].dropsite {
+                if !all.contains(&k) {
+                    all.push(k);
+                }
+            }
+        }
+        for m in &members {
+            for &k in &all {
+                if !types[index[m]].dropsite.contains(&k) {
+                    types[index[m]].dropsite.push(k);
                 }
             }
         }
@@ -1001,6 +1025,7 @@ fn projectile_unit(id: usize, dat: &Dat, report: &mut Report) -> Option<Projecti
             .missile
             .as_ref()
             .is_some_and(|m| m.penetration_mode == 1),
+        sprite: u16::try_from(id).ok(),
     })
 }
 
@@ -1119,6 +1144,11 @@ mod tests {
             trains(&built),
             trains("town_center"),
             "the building a villager builds trains what the starting one does"
+        );
+        assert_eq!(
+            get(&units.types, &built).dropsite,
+            get(&units.types, "town_center").dropsite,
+            "and takes the same resources"
         );
     }
 

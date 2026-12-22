@@ -207,6 +207,31 @@ pub fn parts(
     layers
 }
 
+/// The flags a building shows for what is inside it: a relic gets the relic
+/// flag, other garrisoned units the garrison flag, at the offsets of the
+/// building's garrison graphic.
+pub fn garrison_flags(
+    manifest: &SpriteManifest,
+    unit: &UnitGraphics,
+    units_inside: bool,
+    relic_inside: bool,
+) -> Vec<(String, i32, i32)> {
+    if !units_inside && !relic_inside {
+        return Vec::new();
+    }
+    unit.garrison_flags
+        .iter()
+        .filter_map(|d| {
+            let name = if relic_inside {
+                manifest.relic_flag.as_ref()?
+            } else {
+                &d.graphic
+            };
+            Some((name.clone(), d.offset_x, d.offset_y))
+        })
+        .collect()
+}
+
 pub fn load_png(path: &Path) -> Option<Image> {
     let bytes = std::fs::read(path).ok()?;
     Image::from_buffer(
@@ -345,8 +370,8 @@ mod tests {
     };
 
     use super::{
-        PLAYER_RGB, Role, SheetCache, corpse_alpha, death_frame, facing, frame_index, graphic_for,
-        parts, role, role_of, tint,
+        PLAYER_RGB, Role, SheetCache, corpse_alpha, death_frame, facing, frame_index,
+        garrison_flags, graphic_for, parts, role, role_of, tint,
     };
 
     fn graphic(
@@ -456,6 +481,31 @@ mod tests {
             "unknown jobs fall back"
         );
         assert_eq!(shown(Role::Idle, None, false).as_deref(), Some("idle"));
+    }
+
+    #[test]
+    fn garrisoned_buildings_fly_a_flag_and_relics_their_own() {
+        let manifest = SpriteManifest {
+            relic_flag: Some("relic".into()),
+            ..Default::default()
+        };
+        let unit = UnitGraphics {
+            garrison_flags: vec![SpriteDelta {
+                graphic: "flag".into(),
+                offset_x: -72,
+                offset_y: -225,
+            }],
+            ..Default::default()
+        };
+        assert!(garrison_flags(&manifest, &unit, false, false).is_empty());
+        assert_eq!(
+            garrison_flags(&manifest, &unit, true, false),
+            vec![("flag".to_string(), -72, -225)]
+        );
+        assert_eq!(
+            garrison_flags(&manifest, &unit, true, true),
+            vec![("relic".to_string(), -72, -225)]
+        );
     }
 
     #[test]
