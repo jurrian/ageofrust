@@ -75,6 +75,10 @@ impl Sim {
             match self.free_tile_around(b, self.type_of(&unit).naval) {
                 Some(tile) => {
                     unit.pos = tile.center();
+                    // A relic let out lies free again, for any monk to lift.
+                    if self.type_of(&unit).relic {
+                        unit.owner = None;
+                    }
                     unit.task = Task::Idle;
                     unit.path.clear();
                     let at = self
