@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Changed
+
+- **The Age of Kings needs only The Age of Kings:** converting your copy (folder, CD or ISO) no longer asks for the Definitive Edition. Sprites, terrain, sounds, icons, cursors, text and the default keys all come from the Age of Kings files. Reconvert once (data format 49).
+- **The first-run screen shows progress:** after you choose the folder or ISO, a progress bar and the current step (reading the data, sprites 123/485, sounds, interface) are shown while it converts, and the game starts by itself when it is done. A failure shows the reason and lets you choose again.
+- **The Age of Kings interface:** unit, building and technology icons and the resource icons are the original's; the panels and buttons are drawn plainly until the original look is rebuilt.
+
 ## [0.42.1] - 2026-12-22
 
 ### Added

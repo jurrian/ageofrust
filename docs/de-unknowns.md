@@ -519,3 +519,15 @@ Walls (unit class 27) are placed by dragging. The game lays a foundation on ever
 ## U-WALL-LINK-1: which wall graphic a segment shows
 
 AoK's wall graphics (`WALL1NNG` palisade, `WALL2NNW` stone, `WALL3NNW` fortified) have five angles that are not directions: the frames are 0 a run along the north-east tile axis, 1 along the south-east axis, 2 a tall post, 3 a run across the screen, 4 a run up the screen (read by looking at the exported frames). The executable's code that picks the frame from the neighbours is not read. The game (`wall_variant` in `crates/sim/src/build.rs`) looks at the eight tiles around a wall: a wall of the same type or a gate on one of the four lines (both ways of each line) shows that line's frame, an end piece too; two or more lines (a corner, a junction, a cross) or none at all show the post. Foundations count as neighbours, and so do other players' walls. Towers do not join walls. Source to read: the executable's wall-placement code.
+
+## U-HUD-2: panels, buttons and frames of the Age of Kings ruleset
+
+AoK draws its in-game interface as whole background pictures per screen size (`interfac.drs`), which the game's layout (placed panels, sliced buttons) cannot use. The converter draws the panels, button frames, age shields, stat icons and minimap/menu buttons itself in plain bevelled colours (`crates/convert/src/aok/interface.rs`), and takes only the unit, building, technology, resource and command icons and the cursors from AoK's SLPs. Building icons come from SLP 50706 (one of four per-style sets, 50705 to 50708, the others not compared). There is no AoK font file (the original uses system fonts), so the game's default font is used. Source to read: how the original cuts its panel pictures and which fonts it asks for.
+
+## U-HUD-3: villager menus and default keys of the Age of Kings ruleset
+
+The key of each unit, building and technology is the letter in AoK's language file that its data record names. The split of a villager's buildings into the economic and military menus (`ECONOMIC` in `crates/convert/src/aok/hotkeys.rs`), the keys of the menu buttons (Q, W), repair, stop, garrison, ungarrison, the control group keys (digits, Ctrl and Shift digits) and the idle villager key (.) are the Definitive Edition's menus and AoK's well known defaults, not read from the executable. Source to read: the executable's command panel and hotkey table.
+
+## U-SND-1: sound events and music of the Age of Kings ruleset
+
+Units, graphics and building sounds are found through the data file's sound table and played from `sounds.drs`. The interface and game events (button click, error, age up, civilisation jingle, under attack) are not named in the data file; only `tech_researched` is mapped (to `ready.wav`, by its name). The rest and the sounds of `interfac.drs` (50300 to 50367) wait for the executable's sound table. The music is MP3 in `GAME/SOUND/STREAM`, which the game cannot play yet, so there is none. 35 sound files the table names are not in `sounds.drs`.
