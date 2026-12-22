@@ -313,7 +313,9 @@ pub fn convert_install(
     let fp = Fingerprint::default()
         .with(&game_fp.to_le_bytes())
         .with(&UI_VERSION.to_le_bytes())
-        .with(&[u8::from(install.aok.is_some() && install.ruleset == Ruleset::Aok)])
+        .with(&[u8::from(
+            install.aok.is_some() && install.ruleset == Ruleset::Aok,
+        )])
         .with_debug(&styles)
         .with_debug(&rules.civ_art)
         .with_debug(&wanted)

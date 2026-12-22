@@ -851,10 +851,31 @@ fn messages(game: &Game) -> String {
     let sim = &game.sim;
     let mut lines = Vec::new();
     if let Some(t) = game.placing {
-        lines.push(format!(
-            "Placing {}: left click to build, right click or Esc to cancel",
-            sim.data().unit_type(t).name.replace('_', " ")
-        ));
+        let ty = sim.data().unit_type(t);
+        let name = ty.name.replace('_', " ");
+        if ty.class == oar_sim::build::WALL_CLASS {
+            let mut line =
+                format!("Placing {name}: drag to lay a wall, right click or Esc to cancel");
+            if let Some((from, to)) = game.placing_line {
+                let n = oar_sim::build::line_tiles(from, to)
+                    .into_iter()
+                    .filter(|&tile| sim.can_place(t, tile))
+                    .count();
+                let n = u32::try_from(n).unwrap_or(0);
+                let total = Cost {
+                    food: ty.cost.food * n,
+                    wood: ty.cost.wood * n,
+                    gold: ty.cost.gold * n,
+                    stone: ty.cost.stone * n,
+                };
+                line = format!("{name}: {n} segments, {}", cost_text(&total));
+            }
+            lines.push(line);
+        } else {
+            lines.push(format!(
+                "Placing {name}: left click to build, right click or Esc to cancel"
+            ));
+        }
     }
     if let Some((reason, _)) = &game.feedback {
         lines.push(reason.clone());

@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Added
+
+- **Walls are dragged out:** choose a palisade, stone or fortified wall, press where it starts, drag and let go where it ends: a line of wall segments is laid (only on free tiles, as many as you can pay for; the message line shows the count and cost), and your builders raise them one after the other. Right click or Esc cancels; Shift keeps placing. The message is also in the lobby's protocol: `PROTOCOL_VERSION` is 59.
+
 ## [0.36.0] - 2026-12-22
 
 ### Fixed
