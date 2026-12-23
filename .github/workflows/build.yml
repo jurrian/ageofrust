@@ -4,9 +4,11 @@ name: Build executables
 # The archives hold NO game assets: the game converts the player's own copy of
 # The Age of Kings on first start.
 
+# Runs only for a pushed v* tag: a tag is a marked release, so ordinary
+# commits and version bumps cost no build minutes. workflow_dispatch is for a
+# manual trial build (it makes artifacts but no Release).
 on:
   push:
-    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -80,10 +82,12 @@ jobs:
         with:
           name: ${{ env.ARCHIVE }}
           path: ${{ env.ASSET }}
-          retention-days: 30
+          retention-days: 1 # only a hand-over to the release job; the Release keeps the files
           if-no-files-found: error
 
-  # Extra: on a pushed v* tag, attach the archives to a GitHub Release.
+  # A pushed v* tag becomes a GitHub Release with the archives as its assets:
+  # public downloads from GitHub's CDN, no login, no expiry (artifacts need a
+  # login and expire).
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
@@ -91,12 +95,18 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      - name: Release notes from the changelog
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '/^## \[/ { if (on) exit; on = index($0, "[" v "]") > 0; next } on' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then echo "No changelog entry for $version." > notes.md; fi
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
