@@ -3553,7 +3553,7 @@ dependencies = [
 
 [[package]]
 name = "oar-ai"
-version = "0.48.1"
+version = "0.48.2"
 dependencies = [
  "oar-core",
  "oar-data",
@@ -3563,7 +3563,7 @@ dependencies = [
 
 [[package]]
 name = "oar-bench"
-version = "0.48.1"
+version = "0.48.2"
 dependencies = [
  "oar-ai",
  "oar-core",
@@ -3575,7 +3575,7 @@ dependencies = [
 
 [[package]]
 name = "oar-convert"
-version = "0.48.1"
+version = "0.48.2"
 dependencies = [
  "cab",
  "lewton",
@@ -3593,7 +3593,7 @@ dependencies = [
 
 [[package]]
 name = "oar-core"
-version = "0.48.1"
+version = "0.48.2"
 dependencies = [
  "ron",
  "serde",
@@ -3601,7 +3601,7 @@ dependencies = [
 
 [[package]]
 name = "oar-data"
-version = "0.48.1"
+version = "0.48.2"
 dependencies = [
  "oar-core",
  "ron",
@@ -3610,7 +3610,7 @@ dependencies = [
 
 [[package]]
 name = "oar-game"
-version = "0.48.1"
+version = "0.48.2"
 dependencies = [
  "bevy",
  "oar-ai",
@@ -3630,7 +3630,7 @@ dependencies = [
 
 [[package]]
 name = "oar-maps"
-version = "0.48.1"
+version = "0.48.2"
 dependencies = [
  "oar-core",
  "oar-data",
@@ -3641,7 +3641,7 @@ dependencies = [
 
 [[package]]
 name = "oar-net"
-version = "0.48.1"
+version = "0.48.2"
 dependencies = [
  "oar-core",
  "oar-data",
@@ -3656,7 +3656,7 @@ dependencies = [
 
 [[package]]
 name = "oar-sim"
-version = "0.48.1"
+version = "0.48.2"
 dependencies = [
  "oar-core",
  "oar-data",

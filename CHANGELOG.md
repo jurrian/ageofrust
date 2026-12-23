@@ -15,6 +15,14 @@ them under a new version heading.
 
 - Saves use a new format that also keeps the bell and the villagers' remembered work; older saves still load.
 
+## [0.48.2] - 2026-12-23
+
+### Fixed
+
+- Units attacking the same target move around it instead of staying stacked on top of each other.
+- Archers and other ranged units shoot a target they cannot walk up to, such as one across water or behind trees, instead of giving up.
+- Old replays no longer play, and network play needs this version on both sides.
+
 ## [0.48.1] - 2026-12-23
 
 ### Fixed
