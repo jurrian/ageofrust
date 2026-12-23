@@ -7,6 +7,8 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.47.2] - 2026-12-23
+
 ### Fixed
 
 - Sheep, boars, wolves and hawks are much quieter: as in The Age of Kings, their idle cries are only heard now and then (the sheep on about one in 25 of its idle movements), not on every one. The game converts its data again on this version.
