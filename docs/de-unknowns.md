@@ -74,9 +74,10 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** the executable, or measure in DE.
 
 ### U-COMBAT-6 When the damage lands, and the swing
-- **Ours:** the damage lands at the start of the attack. The attacker then stands still for the rest of its attack animation before it chases (the swing). A new order takes effect at once.
-- **Known:** the `.dat` has `frame_delay` (the frame where the hit lands) and `interrupt_frame`, both parsed.
-- **Find it:** measure in DE (the TODO "Attack swing" item says how).
+- **Known (executable):** the attack action (`00401930`, `004015f0`, `00402230`) shows the attack graphic in a loop (the unit's set-graphic, `0048cae0`, does not restart a graphic already shown; the animation is `0041b2c0`). When the reload has passed, it starts the reload again, then strikes when the animation passes the strike frame: half the frame count without a projectile, `frame_delay` with one. After the strike it lets the loop finish (or the reload pass). While it waits, a shooter shows its standing graphic and a melee unit keeps swinging. A melee blow is not checked for range again.
+- **Ours:** the same (`swing_at`, `combat.rs`), except that turning to face the target takes no time, a shooter's reload starts with its animation, and a new order to another target drops an armed blow.
+- **Not read:** whether anything else restarts the animation in a fight, which would change when melee blows land.
+- **Find it:** time a long fight in AoK (two militia, or a villager on a building, counting hits against swings).
 
 ### U-COMBAT-7 Choosing targets
 - **Ours:** an idle military unit attacks the nearest enemy in its line of sight, with ties going to the lower id. Villagers never seek fights (`seek_enemy`, `combat.rs`). There are no stances.

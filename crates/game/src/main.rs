@@ -40,7 +40,9 @@ use bevy::prelude::*;
 use oar_core::{Phys2, Tile};
 use oar_data::{GameData, ResourceKind, UnitTypeId};
 use oar_net::{ClientLobby, DesyncReport, HostLobby, NetError, write_report};
-use oar_sim::{Command, CommandPayload, GameSetup, PlayerId, Sim, Task, Unit, UnitId};
+use oar_sim::{
+    AttackAnimation, Command, CommandPayload, GameSetup, PlayerId, Sim, Task, Unit, UnitId,
+};
 
 use crate::fog::Fog;
 use crate::net::{Mode, Net};
@@ -1467,7 +1469,23 @@ fn animate_sprites(
                 sprited.facing = Some(d.to_angle());
             }
         }
-        let role = sprites::role_of(sim.type_of(unit).footprint.is_some(), moving, working);
+        let mut role = sprites::role_of(sim.type_of(unit).footprint.is_some(), moving, working);
+        // An attacker's animation keeps time with its blows.
+        let seconds = |ticks: u32| ticks as f32 / oar_sim::TICKS_PER_SECOND as f32;
+        let attack = if moving {
+            AttackAnimation::Free
+        } else {
+            sim.attack_animation(unit.id)
+        };
+        let (attack_time, shooting) = match attack {
+            AttackAnimation::Free => (None, false),
+            AttackAnimation::Stand => {
+                role = sprites::Role::Idle;
+                (None, false)
+            }
+            AttackAnimation::Swinging(t) => (Some(seconds(t)), false),
+            AttackAnimation::Shooting(t) => (Some(seconds(t)), true),
+        };
         let carrying = unit
             .carrying
             .is_some_and(|(_, amount)| amount > oar_core::Fixed::ZERO);
@@ -1507,6 +1525,16 @@ fn animate_sprites(
                 .map(|s| job_name(s.kind)),
             _ => unit.carrying.map(|(kind, _)| job_name(kind)),
         };
+        // A shooter whose attack animation is over stands until it shoots.
+        if let Some(t) = attack_time
+            && shooting
+            && sprites::graphic_for(graphics, role, job, carrying)
+                .and_then(|name| sheets.manifest.graphics.get(name))
+                .is_some_and(|g| t >= f32::from(g.frames_per_angle) * g.frame_time.to_f32())
+        {
+            role = sprites::Role::Idle;
+        }
+        let attack_time = attack_time.filter(|_| role == sprites::Role::Work);
         let mut layers = sprites::parts(&sheets.manifest, graphics, role, job, carrying);
         // A tree that has been cut but holds wood lies felled; when it is
         // empty only its stump is left (`U-FELLED-TREE-1`).
@@ -1561,6 +1589,9 @@ fn animate_sprites(
                 // A trunk has finished falling.
                 let index = if is_trunk {
                     sprites::death_frame(graphic, angle, f32::MAX)
+                } else if let Some(t) = attack_time {
+                    // Once through; a pause holds the last frame.
+                    sprites::death_frame(graphic, angle, t)
                 } else {
                     sprites::frame_index(graphic, angle, elapsed)
                 };

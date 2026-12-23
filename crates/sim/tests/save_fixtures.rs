@@ -63,6 +63,7 @@ fn facts(n: u32) -> Facts {
         13 => FACTS_6,
         14 => FACTS_6,
         15 => FACTS_6,
+        16 => FACTS_16,
         _ => panic!("no facts for fixture format-{n}; add a row to facts()"),
     }
 }
@@ -128,6 +129,20 @@ const FACTS_5: Facts = FACTS_4;
 /// Format 6: the same game; units now carry a monk's faith and healing, and
 /// tasks include converting and healing, none of which this game has.
 const FACTS_6: Facts = FACTS_5;
+
+/// Format 16: melee swings, none here; written a tick sooner into the game.
+const FACTS_16: Facts = Facts {
+    tick: 594,
+    unit_list: &[
+        (0, Some(0), "town_center", 2400, 1, None),
+        (1, Some(0), "villager", 40, 0, Some(607852)),
+        (2, Some(0), "villager", 40, 0, Some(655360)),
+        (4, None, "tree", 20, 0, None),
+        (5, None, "tree", 20, 0, None),
+        (6, None, "tree", 20, 0, None),
+    ],
+    ..FACTS_6
+};
 
 /// Parses `format-N.save.ron` with N a plain number without leading zeros.
 fn parse_fixture_name(name: &str) -> Result<u32, String> {

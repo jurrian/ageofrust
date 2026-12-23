@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- Attack animations and swing sounds keep time with the hits, as in The Age of Kings: a shooter plays its attack once for each shot and then stands, and a melee attacker swings without pause, its blows landing at the middle of a swing. Melee hits so keep the reload time on average, but the gap between two can be a swing shorter or longer. The game converts its data again; saves from earlier versions load; old replays no longer play, and network play needs this version on both sides.
+
 ## [0.47.1] - 2026-12-22
 
 ### Added

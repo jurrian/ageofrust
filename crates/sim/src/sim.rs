@@ -746,6 +746,10 @@ impl Sim {
         self.index_units();
         for i in 0..self.units.len() {
             self.units[i].cooldown = self.units[i].cooldown.saturating_sub(1);
+            if !matches!(self.units[i].task, Task::Attack { .. }) {
+                self.units[i].swing = 0;
+                self.units[i].stroke = 0;
+            }
             self.seek_enemy(i);
             self.recharge_faith(i);
             let unit = &self.units[i];
