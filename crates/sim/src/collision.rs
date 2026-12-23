@@ -139,19 +139,22 @@ impl Sim {
             let id = self.units[i].id;
             let mut push = (0i64, 0i64);
             let here = me.pos.tile();
-            let neighbours = (here.se - reach..=here.se + reach)
-                .filter(|&se| (0..height).contains(&se))
-                .flat_map(|se| {
-                    let (a, z) = (
-                        (here.ne - reach).clamp(0, width - 1),
-                        (here.ne + reach).clamp(0, width - 1),
-                    );
-                    let row = (se * width) as usize;
-                    by_tile[start[row + a as usize]..start[row + z as usize + 1]]
-                        .iter()
-                        .map(|&j| j as usize)
-                });
-            for j in neighbours {
+            let (start, by_tile) = (&start, &by_tile);
+            let neighbours = || {
+                (here.se - reach..=here.se + reach)
+                    .filter(|&se| (0..height).contains(&se))
+                    .flat_map(move |se| {
+                        let (a, z) = (
+                            (here.ne - reach).clamp(0, width - 1),
+                            (here.ne + reach).clamp(0, width - 1),
+                        );
+                        let row = (se * width) as usize;
+                        by_tile[start[row + a as usize]..start[row + z as usize + 1]]
+                            .iter()
+                            .map(|&j| j as usize)
+                    })
+            };
+            for j in neighbours() {
                 let Some(other) = info[j] else { continue };
                 if j == i || other.naval != me.naval {
                     continue;
@@ -209,23 +212,84 @@ impl Sim {
             } else {
                 self.grid_for(me.naval)
             };
-            let before = work.map(|j| self.gap_at(i, me.pos, j));
-            let reach_of = crate::combat::contact() / Fixed::from_int(2);
-            let to = [
+            // How far from its work a push may take a worker: a fighter as far
+            // as its attack reaches, so those on one spot can move around the
+            // target, others only to the larger of where they stand and 3/8.
+            let limit = work.map(|j| {
+                let held = match self.units[i].task {
+                    // A little inside the reach, so that a target
+                    // that stirs does not send it walking again.
+                    Task::Attack { .. } => {
+                        self.reach(i, j) - crate::combat::contact() / Fixed::from_int(8)
+                    }
+                    _ => crate::combat::contact() / Fixed::from_int(2),
+                };
+                self.gap_at(i, me.pos, j).max(held)
+            });
+            // A fighter only takes a step that leaves it less on top of others,
+            // so a crowd too big for the room around its target comes to rest.
+            let fighting = me.weight == 1 && matches!(self.units[i].task, Task::Attack { .. });
+            let crowding = |p: Phys2| -> i64 {
+                neighbours()
+                    .filter(|&j| j != i)
+                    .filter_map(|j| info[j])
+                    .filter(|other| other.naval == me.naval)
+                    .map(|other| {
+                        let (ax, ay) = (
+                            p.ne.raw() - other.pos.ne.raw(),
+                            p.se.raw() - other.pos.se.raw(),
+                        );
+                        let distance = ((ax * ax + ay * ay) as u64).isqrt() as i64;
+                        let overlap = (me.radius + other.radius - distance).max(0);
+                        overlap * overlap
+                    })
+                    .sum()
+            };
+            let crowded = fighting.then(|| crowding(me.pos));
+            let half = Phys2::new(
+                Fixed::from_raw(delta.ne.raw() / 2),
+                Fixed::from_raw(delta.se.raw() / 2),
+            );
+            let steps: &[Phys2] = &[
                 delta,
                 Phys2::new(delta.ne, Fixed::ZERO),
                 Phys2::new(Fixed::ZERO, delta.se),
-            ]
-            .into_iter()
-            .map(|d| me.pos + d)
-            .find(|&p| {
-                grid.cost(p.tile()).is_some()
-                    && match (work, before) {
-                        // A worker stays within reach of its work.
-                        (Some(j), Some(before)) => self.gap_at(i, p, j) <= before.max(reach_of),
-                        _ => true,
-                    }
-            });
+                // A fighter whose whole step would only trade one overlap
+                // for a worse one tries half of it.
+                half,
+            ];
+            // Around a unit, the same steps kept at the distance allowed: a
+            // slide around the target.
+            let slide = work
+                .zip(limit)
+                .filter(|&(j, _)| fighting && self.type_of(&self.units[j]).footprint.is_none())
+                .map(|(j, limit)| {
+                    let centre = self.units[j].pos;
+                    // The gap at the target's own centre is minus both radii.
+                    let far = limit - self.gap_at(i, centre, j) - Fixed::from_ratio(1, 256);
+                    [delta, half].map(|d| {
+                        let out = me.pos + d - centre;
+                        let length = out.length();
+                        if length > far {
+                            centre + out.scale(far / length)
+                        } else {
+                            me.pos + d
+                        }
+                    })
+                });
+            let to = steps[..if fighting { 4 } else { 3 }]
+                .iter()
+                .map(|&d| me.pos + d)
+                .chain(slide.into_iter().flatten())
+                .find(|&p| {
+                    grid.cost(p.tile()).is_some()
+                        && match (work, limit) {
+                            // A worker stays within reach of its work.
+                            (Some(j), Some(limit)) => self.gap_at(i, p, j) <= limit,
+                            _ => true,
+                        }
+                        && crowded.is_none_or(|c| crowding(p) < c)
+                });
             if let Some(to) = to {
                 info[i] = Some(Body { pos: to, ..me });
             }
@@ -291,6 +355,8 @@ fn spots_around(centre: Phys2, spacing: Fixed, count: usize) -> Vec<Phys2> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use oar_core::{Fixed, Phys2, Tile};
     use oar_data::{CivId, TerrainId, UnitTypeId};
 
@@ -422,6 +488,57 @@ mod tests {
             }
         }
         assert!(villagers.iter().any(|u| u.carrying.is_some()));
+    }
+
+    #[test]
+    fn units_attacking_one_target_spread_around_it_and_come_to_rest() {
+        let mut units = vec![(1, Tile::new(10, 8))];
+        units.extend((0..16).map(|k| (1, Tile::new(2 + k % 4, 7 + k / 4))));
+        let mut data = (*data()).clone();
+        data.unit_types[1].hp = 10_000;
+        let mut setup = GameSetup {
+            seed: 1,
+            players: 2,
+            resources: [0; 4],
+            civs: vec![CivId(0); 2],
+            map: Map::new(16, 16, TerrainId(0)),
+            units: units
+                .iter()
+                .map(|&(t, tile)| StartUnit {
+                    owner: Some(PlayerId(0)),
+                    unit_type: UnitTypeId(t),
+                    pos: tile.center(),
+                })
+                .collect(),
+        };
+        setup.units[0].owner = Some(PlayerId(1));
+        let mut s = Sim::new(Arc::new(data), &setup).unwrap();
+        s.step(&[Command {
+            tick: 0,
+            player: PlayerId(0),
+            payload: CommandPayload::Attack {
+                units: (1..17).map(UnitId).collect(),
+                target: UnitId(0),
+            },
+        }])
+        .unwrap();
+        for _ in 0..600 {
+            s.step(&[]).unwrap();
+        }
+        let before: Vec<Phys2> = s.units().iter().map(|u| u.pos).collect();
+        let units = s.units();
+        for (i, a) in units.iter().enumerate() {
+            // All of them reach the target, and none sits on another.
+            assert!(i == 0 || s.gap(i, 0) <= s.reach(i, 0), "{:?}", a.id);
+            for b in &units[i + 1..] {
+                let apart = (a.pos - b.pos).length();
+                assert!(apart > Fixed::from_ratio(35, 100), "{:?} {:?}", a.id, b.id);
+            }
+        }
+        for _ in 0..100 {
+            s.step(&[]).unwrap();
+        }
+        assert!(s.units().iter().zip(&before).all(|(u, p)| u.pos == *p));
     }
 
     #[test]

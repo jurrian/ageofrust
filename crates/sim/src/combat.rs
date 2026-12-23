@@ -6,7 +6,7 @@
 //! (see [`damage`]), at least 1. Units at 0 hp are removed at the end of the
 //! tick; a player left without units is defeated.
 
-use oar_core::{Fixed, Phys2};
+use oar_core::{Fixed, Phys2, Tile};
 use oar_data::{Animal, Attack, GameData, MELEE, PIERCE, UnitType};
 
 use crate::command::{PlayerId, Rejected, Rejection, TICKS_PER_SECOND};
@@ -205,13 +205,59 @@ impl Sim {
             };
             match path {
                 Some(path) if !path.is_empty() => self.units[i].path = path,
-                _ => {
-                    self.idle(i);
-                    return;
-                }
+                _ => match self.path_into_range(i, j) {
+                    Some(path) => self.units[i].path = path,
+                    None => {
+                        self.idle(i);
+                        return;
+                    }
+                },
             }
         }
         self.walk(i);
+    }
+
+    /// For a unit that shoots at unit `j` and cannot walk up to it, such as
+    /// one across water or among trees: the way to the nearest tile it can
+    /// reach and shoot from. The path it already follows is kept while that
+    /// still ends in range.
+    fn path_into_range(&self, i: usize, j: usize) -> Option<Vec<Phys2>> {
+        let Task::Attack { .. } = self.units[i].task else {
+            return None;
+        };
+        let attack = self.attack_against(i, j).0;
+        // Melee has to get there itself.
+        if attack.range <= Fixed::ONE {
+            return None;
+        }
+        let (range, min_range) = (attack.range, attack.min_range);
+        let shoots_from = |p: Phys2| {
+            let gap = self.gap_at(i, p, j);
+            gap <= range && gap >= min_range
+        };
+        if self.units[i]
+            .path
+            .last()
+            .is_some_and(|&end| shoots_from(end))
+        {
+            return Some(self.units[i].path.clone());
+        }
+        let target = self.units[j].pos.tile();
+        let size = i32::from(self.type_of(&self.units[j]).footprint.unwrap_or(1));
+        let around = crate::buckets::tiles_up(range) + size;
+        let grid = self.grid_of(i);
+        let from = self.units[i].pos;
+        let mut spots: Vec<(Fixed, i32, i32)> = (-around..=around)
+            .flat_map(|se| (-around..=around).map(move |ne| Tile::new(ne, se)))
+            .map(|d| Tile::new(target.ne + d.ne, target.se + d.se))
+            .filter(|&t| grid.cost(t).is_some() && shoots_from(t.center()))
+            .map(|t| ((t.center() - from).length(), t.se, t.ne))
+            .collect();
+        spots.sort();
+        spots
+            .into_iter()
+            .find_map(|(_, se, ne)| find_path(&grid, from, Tile::new(ne, se).center()))
+            .filter(|path| !path.is_empty())
     }
 
     /// Points idle military unit `i` at the nearest enemy in its line of sight
@@ -599,6 +645,11 @@ impl Sim {
         }
     }
 
+    /// The widest gap from which unit `i` still hits unit `j`.
+    pub(crate) fn reach(&self, i: usize, j: usize) -> Fixed {
+        self.attack_against(i, j).0.range + contact()
+    }
+
     /// Gap between unit `i`'s edge and unit `j`'s edge or footprint, in tiles.
     pub(crate) fn gap(&self, i: usize, j: usize) -> Fixed {
         self.gap_at(i, self.units[i].pos, j)
@@ -927,6 +978,34 @@ mod tests {
         sim.step(&attack(&sim, &[0], 1)).unwrap();
         assert_eq!(hp(&sim, 1), Some(40 - 3), "4 pierce against 1 pierce armor");
         assert_eq!(sim.unit(UnitId(0)).unwrap().pos, start);
+    }
+
+    #[test]
+    fn archers_shoot_across_water_they_cannot_cross() {
+        let mut map = Map::new(20, 20, TerrainId(0));
+        for se in 0..20 {
+            map.set(Tile::new(10, se), TerrainId(4));
+        }
+        let setup = GameSetup {
+            seed: 11,
+            players: 2,
+            resources: [0; 4],
+            civs: vec![CivId(0); 2],
+            map,
+            units: vec![
+                unit(Some(P0), ARCHER, 2, 5),
+                unit(Some(P1), VILLAGER, 12, 5),
+            ],
+        };
+        let mut s = Sim::new(data_with(&[]), &setup).unwrap();
+        let commands = attack(&s, &[0], 1);
+        s.step(&commands).unwrap();
+        for _ in 0..400 {
+            s.step(&[]).unwrap();
+        }
+        let target = s.unit(UnitId(1));
+        assert!(target.is_none_or(|t| t.hp < s.type_of(t).hp));
+        assert!(s.unit(UnitId(0)).unwrap().pos.tile().ne < 10);
     }
 
     #[test]

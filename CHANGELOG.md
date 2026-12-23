@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- Units attacking the same target move around it instead of staying stacked on top of each other.
+- Archers and other ranged units shoot a target they cannot walk up to, such as one across water or behind trees, instead of giving up.
+- Replays made with earlier versions no longer load, and network play needs this version on both sides.
+
 ## [0.47.1] - 2026-12-22
 
 ### Added
