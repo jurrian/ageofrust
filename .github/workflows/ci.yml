@@ -1,9 +1,10 @@
 name: CI
 
-# Runs only for a pushed v* tag (a marked release), or by hand.
+# Runs for every push to main, or by hand. A release (build.yml) requires this
+# to have passed on the tagged commit.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
   workflow_dispatch:
 
 env:

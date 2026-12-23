@@ -4,7 +4,8 @@ name: Build executables
 # The archives hold NO game assets: the game converts the player's own copy of
 # The Age of Kings on first start.
 
-# Runs only for a pushed v* tag: a tag is a marked release, so ordinary
+# Runs only for a pushed v* tag, and builds only after CI has passed on main for
+# the tagged commit. A tag is a marked release, so ordinary
 # commits and version bumps cost no build minutes. workflow_dispatch is for a
 # manual trial build (it makes artifacts but no Release).
 on:
@@ -23,7 +24,33 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # CI runs on the push to main; wait for its result rather than testing again.
+  ci-passed:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read # gh run watch reads annotations
+    steps:
+      - name: Wait for CI on main
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # The tag may be pushed together with main, so the run can take a moment to appear.
+          for _ in $(seq 30); do
+            id=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --branch main --event push --json databaseId --jq '.[0].databaseId // empty')
+            [ -n "$id" ] && break
+            sleep 10
+          done
+          if [ -z "$id" ]; then
+            echo "::error::No CI run on main for $GITHUB_SHA. Tag the newest commit of a push to main."
+            exit 1
+          fi
+          gh run watch "$id" --exit-status --interval 30
+
   build:
+    needs: ci-passed
     strategy:
       fail-fast: false
       matrix:
