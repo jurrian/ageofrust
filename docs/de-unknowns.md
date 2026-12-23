@@ -562,3 +562,15 @@ AoK's Delete key kills the player's selected objects. The game sets their hit po
 ## U-FARM-RENEW-1: automatic renewal of an emptied farm
 
 Ordered by the user; AoK has no such rule. The game renews a farm at the tick it empties when its owner can pay the farm's whole cost at that moment; the farm takes its full food at once. There is no per-player toggle, and no queue for an owner who lacks the wood later (the farm is dead, as in AoK). DE's exact rule (when it pays, whether it waits for wood) is not read.
+
+## U-AI-1: what AoK's computer player does that ours does not
+
+**Known:** the levels are read from the AI scripts (`gamedata.drs`, the "petersen" `.per` rules) and `EMPIRES2.EXE`: difficulty is 0 (Hardest) to 4 (Easiest); the attack timers, `unit-max`, enemy-sighted response, age, house and upgrade gates in `crates/ai/src/level.rs`; Hardest's 500 of each resource per age (`005904dd`) and over and over in the Imperial Age. Not taken over yet:
+
+- The scripts' random personalities (`rush-control`, `combat-arm`, diplomacy, taunts, resigning, walls, towers, monks, siege, navy, the market).
+- `ability-to-dodge-missiles` and `ability-to-maintain-distance` (100 on Easiest down to 0), `sn-consecutive-idle-unit-limit`.
+- The executable's unit-level effects: on Easy and Easiest a computer player's unit looks for targets only within a half or a third of a range (`00584b90`), and repairing is scaled by a difficulty byte (`0052dc20`).
+
+**Stand-in:** the AI's own play (`crates/ai`): the villager counts to save for an age (22, 28, 40), gatherer shares, building order, target choice, and wave sizes counted on every level above Easiest as 10 soldiers, 20 against a castle. It also sees the whole map, where AoK's explores.
+
+**Find it:** the rest of the `.per` files; the three functions named.

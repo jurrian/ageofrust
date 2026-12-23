@@ -56,6 +56,10 @@ pub struct PlayerSave {
     /// been bought minus sold of each; absent when nothing has been traded.
     #[serde(default)]
     pub market: Option<([i64; 3], [i32; 3])>,
+    /// For a player the computer plays: its level, and the tick of its next
+    /// timed gift of resources.
+    #[serde(default)]
+    pub computer: Option<(crate::computer::Difficulty, Option<u64>)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

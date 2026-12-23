@@ -32,6 +32,12 @@ pub struct Command {
 /// What a command does.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum CommandPayload {
+    /// The computer plays this player, at this level. Only before the game's
+    /// first tick; later it does nothing.
+    SetComputer {
+        /// The level.
+        difficulty: crate::computer::Difficulty,
+    },
     /// The player gives up and is defeated.
     Resign,
     /// The units gather from the `target` site, delivering to the nearest dropsite.

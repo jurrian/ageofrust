@@ -15,6 +15,7 @@ use super::schema::{
     MapSave, PlayerSave, ProductionSave, ShotPhaseSave, ShotSave, SimSave, TaskSave, UnitSave,
 };
 use crate::command::PlayerId;
+use crate::computer::Computer;
 use crate::map::Map;
 use crate::shots::ShotPhase;
 use crate::sim::{PlayerState, Sim};
@@ -66,6 +67,7 @@ impl Sim {
                     .market
                     .moved()
                     .then(|| (p.market.prices.map(Fixed::raw), p.market.net)),
+                computer: p.computer.map(|c| (c.difficulty, c.bonus_at)),
             })
             .collect();
 
@@ -260,6 +262,10 @@ impl Sim {
                 state.market.prices = prices.map(Fixed::from_raw);
                 state.market.net = net;
             }
+            state.computer = p.computer.map(|(difficulty, bonus_at)| Computer {
+                difficulty,
+                bonus_at,
+            });
             players.push(state);
         }
 

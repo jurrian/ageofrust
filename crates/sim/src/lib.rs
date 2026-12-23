@@ -11,6 +11,7 @@ pub mod civ;
 mod collision;
 pub mod combat;
 pub mod command;
+pub mod computer;
 pub mod garrison;
 pub mod gather;
 pub mod grid;
@@ -37,6 +38,7 @@ pub use command::{
     Cheat, Command, CommandError, CommandPayload, PlayerId, Rejected, Rejection, TICKS_PER_SECOND,
     Tick,
 };
+pub use computer::Difficulty;
 pub use map::Map;
 pub use market::TRADED;
 pub use sim::{GameSetup, SetupError, Sim, StartUnit};

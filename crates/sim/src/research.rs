@@ -353,6 +353,7 @@ impl Sim {
             let from: Vec<UnitTypeId> = from.into_iter().filter(|&t| t != to).collect();
             self.upgrade_units(player, &from, to);
         }
+        self.age_gift(player, &data.tech(tech).name);
         self.settle(player);
     }
 

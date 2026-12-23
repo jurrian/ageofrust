@@ -430,7 +430,9 @@ impl Sim {
             _ => Fixed::ZERO,
         };
         let whole = |v: Fixed| v.raw() >> Fixed::FRAC_BITS;
-        let mut new = (old + per_tick).min(capacity);
+        // A load can be more than this site's gatherer carries (a farmer's
+        // turned to another job): it is kept and delivered.
+        let mut new = (old + per_tick).min(capacity.max(old));
         let left = self.units[j].supply_left.expect("site has supply");
         // Whole units leave the site as the carried amount crosses them.
         let wanted = whole(new) - whole(old);
@@ -684,6 +686,15 @@ mod tests {
             .unwrap()
             .carrying
             .map_or(Fixed::ZERO, |(_, a)| a)
+    }
+
+    #[test]
+    fn a_load_larger_than_the_villager_carries_is_delivered_whole() {
+        let mut sim = sim_with(100, units());
+        sim.units[0].carrying = Some((ResourceKind::Wood, Fixed::from_int(25)));
+        sim.step(&gather(&[0], 1)).unwrap();
+        run(&mut sim, 400);
+        assert!(sim.stockpile(P0)[WOOD] >= 25);
     }
 
     #[test]

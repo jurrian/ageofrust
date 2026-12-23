@@ -7,6 +7,18 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Added
+
+- Difficulty levels for the computer player, as in The Age of Kings: Easiest, Easy, Moderate (the default), Hard and Hardest, chosen on the start screen. They decide how often and from which age the computer attacks, how many soldiers answer an intruder, how far it grows and what it researches; Easiest and Easy wait for you before advancing, and Hardest is given resources as AoK's computer is. The level is saved with the game; older saves play at Moderate. Network play needs this version on both sides.
+
+### Changed
+
+- The computer player plays much better: it keeps training villagers and building houses, builds lumber and mining camps next to what it gathers, finishes abandoned foundations, advances through the ages, researches upgrades, trains what counters your army, attacks in waves and defends its town.
+
+### Fixed
+
+- The game no longer crashes when a farm or other building is laid over a dead farm.
+
 ## [0.47.1] - 2026-12-22
 
 ### Added

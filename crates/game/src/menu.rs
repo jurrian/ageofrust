@@ -57,6 +57,24 @@ pub enum Action {
     CyclePlayers,
     /// The host chooses the next map.
     CycleMap,
+    /// Choose the computer's next difficulty level.
+    CycleDifficulty,
+}
+
+/// The difficulty the computer players of the next single player game play at.
+#[derive(Resource, Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct ChosenDifficulty(pub oar_sim::Difficulty);
+
+/// The level after `difficulty`, the easiest after the hardest.
+fn next_difficulty(difficulty: oar_sim::Difficulty) -> oar_sim::Difficulty {
+    let all = oar_sim::Difficulty::ALL;
+    let at = all.iter().position(|&d| d == difficulty).unwrap_or(0);
+    all[(at + 1) % all.len()]
+}
+
+/// The difficulty button's text, with The Age of Kings' name for the level.
+fn difficulty_label(difficulty: oar_sim::Difficulty) -> String {
+    format!("  Difficulty: {}  ", difficulty.name())
 }
 
 /// Which page of the in-game menu shows.
@@ -143,10 +161,11 @@ pub fn add(app: &mut App) {
         .init_resource::<MenuPage>()
         .init_resource::<Slots>()
         .init_resource::<SavesFolder>()
+        .init_resource::<ChosenDifficulty>()
         .add_systems(OnEnter(AppState::Menu), spawn)
         .add_systems(
             Update,
-            (show_status, hover).run_if(in_state(AppState::Menu)),
+            (show_status, show_difficulty, hover).run_if(in_state(AppState::Menu)),
         )
         .add_systems(
             Update,
@@ -163,6 +182,7 @@ fn spawn(
     launch: Res<Launch>,
     volumes: Res<Volumes>,
     skin: Option<Res<Skin>>,
+    difficulty: Res<ChosenDifficulty>,
 ) {
     let skin = skin.as_deref();
     commands
@@ -225,7 +245,19 @@ fn spawn(
                         ));
                         label(panel, "Name");
                         field(panel, Field::Name, &launch.name, true);
-                        button(panel, skin, Action::Play, "Play the sandbox");
+                        // In one row: a button more would push the last
+                        // ones off a low window.
+                        panel
+                            .spawn(Node {
+                                column_gap: px(8.0),
+                                justify_content: JustifyContent::SpaceBetween,
+                                ..default()
+                            })
+                            .with_children(|row| {
+                                button(row, skin, Action::Play, "  Play the sandbox  ");
+                                let level = difficulty_label(difficulty.0);
+                                button(row, skin, Action::CycleDifficulty, &level);
+                            });
                         label(panel, "Port");
                         field(panel, Field::Port, &DEFAULT_PORT.to_string(), false);
                         button(panel, skin, Action::Host, "Host a game");
@@ -344,6 +376,7 @@ fn activate(
     cameras: Query<(&Transform, &Projection), With<Camera2d>>,
     mut commands: Commands,
     mut notice: ResMut<crate::lobby::Notice>,
+    mut difficulty: ResMut<ChosenDifficulty>,
 ) {
     let Ok(&MenuButton(action)) = buttons.get(event.entity) else {
         return;
@@ -359,6 +392,10 @@ fn activate(
         Action::Play => Choice::Play,
         Action::Host => Choice::Host,
         Action::Join => Choice::Join,
+        Action::CycleDifficulty => {
+            difficulty.0 = next_difficulty(difficulty.0);
+            return;
+        }
         Action::Quit => {
             exit.write(AppExit::Success);
             return;
@@ -487,6 +524,26 @@ fn show_status(status: Res<MenuStatus>, mut line: Query<&mut Text, With<StatusLi
     if status.is_changed() {
         for mut text in &mut line {
             text.0.clone_from(&status.0);
+        }
+    }
+}
+
+fn show_difficulty(
+    difficulty: Res<ChosenDifficulty>,
+    buttons: Query<(&MenuButton, &Children)>,
+    mut texts: Query<&mut Text>,
+) {
+    if !difficulty.is_changed() {
+        return;
+    }
+    for (button, children) in &buttons {
+        if button.0 != Action::CycleDifficulty {
+            continue;
+        }
+        for &child in children {
+            if let Ok(mut text) = texts.get_mut(child) {
+                text.0 = difficulty_label(difficulty.0);
+            }
         }
     }
 }

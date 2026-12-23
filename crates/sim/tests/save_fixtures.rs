@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use oar_data::GameData;
+use oar_sim::Difficulty;
 use oar_sim::replay::Replay;
 use oar_sim::save::{
     ClientSave, FogSave, SAVE_FORMAT, SaveFile, ShotPhaseSave, ShotSave, SimSave, from_text, peek,
@@ -63,6 +64,7 @@ fn facts(n: u32) -> Facts {
         13 => FACTS_6,
         14 => FACTS_6,
         15 => FACTS_6,
+        16 => FACTS_16,
         _ => panic!("no facts for fixture format-{n}; add a row to facts()"),
     }
 }
@@ -128,6 +130,20 @@ const FACTS_5: Facts = FACTS_4;
 /// Format 6: the same game; units now carry a monk's faith and healing, and
 /// tasks include converting and healing, none of which this game has.
 const FACTS_6: Facts = FACTS_5;
+/// Written a tick earlier in the replay than format 6's was: the first
+/// villager has not gathered as much.
+const FACTS_16: Facts = Facts {
+    tick: 594,
+    unit_list: &[
+        (0, Some(0), "town_center", 2400, 1, None),
+        (1, Some(0), "villager", 40, 0, Some(607852)),
+        (2, Some(0), "villager", 40, 0, Some(655360)),
+        (4, None, "tree", 20, 0, None),
+        (5, None, "tree", 20, 0, None),
+        (6, None, "tree", 20, 0, None),
+    ],
+    ..FACTS_6
+};
 
 /// Parses `format-N.save.ron` with N a plain number without leading zeros.
 fn parse_fixture_name(name: &str) -> Result<u32, String> {
@@ -434,6 +450,8 @@ fn write_fixture_for_the_current_format() {
                         arrives: at + 9,
                     }),
                 ];
+                // The computer plays the first player.
+                save.players[0].computer = Some((Difficulty::Hardest, Some(at + 100)));
                 let state = Sim::from_save(data.clone(), &save).unwrap().checksum();
                 let file = SaveFile {
                     format: SAVE_FORMAT,

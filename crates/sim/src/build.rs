@@ -141,7 +141,15 @@ impl Sim {
             return;
         }
         if let Some(site) = self.place_site(player, unit_type, at) {
-            for i in builders {
+            self.send_builders(&builders, site);
+        }
+    }
+
+    /// Sends the builders to `site`. By id, as laying a foundation removes
+    /// what it is built over, which moves the units after it.
+    fn send_builders(&mut self, builders: &[UnitId], site: UnitId) {
+        for &id in builders {
+            if let Some(i) = self.index_of(id) {
                 self.start_build(i, site);
             }
         }
@@ -186,30 +194,26 @@ impl Sim {
             }
         }
         match first {
-            Some(site) => {
-                for i in builders {
-                    self.start_build(i, site);
-                }
-            }
+            Some(site) => self.send_builders(&builders, site),
             None if self.rejections.is_empty() => self.reject(player, Rejection::CannotBuildThere),
             None => {}
         }
     }
 
-    /// The indices of the units that can build `unit_type`; rejects the others.
+    /// The units that can build `unit_type`; rejects the others.
     fn builders_of(
         &mut self,
         player: PlayerId,
         units: &[UnitId],
         unit_type: UnitTypeId,
-    ) -> Vec<usize> {
+    ) -> Vec<UnitId> {
         let mut builders = Vec::new();
         for &id in units {
             let Some(i) = self.owned(player, id) else {
                 continue;
             };
             if self.type_of(&self.units[i]).build_ids.contains(&unit_type) {
-                builders.push(i);
+                builders.push(id);
             } else {
                 self.rejections.push(Rejected {
                     player,
@@ -401,6 +405,21 @@ const NEARBY_BUILD_RADIUS: i32 = 6;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn building_over_a_dead_farm_keeps_the_builder() {
+        let mut data = (*data()).clone();
+        data.unit_types[usize::from(TREE.0)].built_on = true;
+        data.unit_types[usize::from(TREE.0)].supply = None;
+        data.unit_types[usize::from(TREE.0)].footprint = None;
+        let units = vec![unit(None, TREE, 5, 5), unit(Some(P0), VILLAGER, 3, 3)];
+        let mut sim = sim_with_data(std::sync::Arc::new(data), [500; 4], units);
+        sim.step(&build(&sim, &[1], HOUSE, 5, 5)).unwrap();
+        assert!(matches!(
+            sim.unit(UnitId(1)).unwrap().task(),
+            Task::Build { .. }
+        ));
+    }
+
     #[test]
     fn a_wall_shows_the_line_it_joins_and_a_post_where_lines_meet() {
         let with = |tiles: &'static [(i32, i32)]| move |ne, se| tiles.contains(&(ne, se));

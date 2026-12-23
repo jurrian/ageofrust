@@ -526,6 +526,8 @@ fn spawn_camera(mut commands: Commands) {
 /// stay out: those places are for people.
 fn host_saved(game: &mut Game, launch: &Launch, port: u16) {
     let addr = (std::net::Ipv4Addr::UNSPECIFIED, port).into();
+    // The computer's places are taken by people, who get no computer's gifts.
+    game.sim.forget_computers();
     let state = ron::ser::to_string(&game.sim.to_save());
     let opened = state
         .map_err(|e| NetError::Malformed(format!("the saved state: {e}")))
@@ -1059,7 +1061,12 @@ fn draw_foundations(
 
 /// Runs as many fixed ticks as real time demands, applying pending orders on
 /// the first; in a network game, only ticks every player's input arrived for.
-fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>, content: Res<content::Content>) {
+fn advance_simulation(
+    time: Res<Time>,
+    mut game: ResMut<Game>,
+    content: Res<content::Content>,
+    difficulty: Option<Res<menu::ChosenDifficulty>>,
+) {
     if game.paused() {
         game.accumulator = Duration::ZERO;
         return;
@@ -1090,6 +1097,16 @@ fn advance_simulation(time: Res<Time>, mut game: ResMut<Game>, content: Res<cont
                         payload,
                     })
                     .collect();
+                // The first tick tells the simulation what the computer
+                // players' level is, so saves and replays keep it.
+                if at == 0 {
+                    let difficulty = difficulty.as_deref().map(|d| d.0).unwrap_or_default();
+                    commands.extend(game.ai.iter().map(|&player| Command {
+                        tick: at,
+                        player,
+                        payload: CommandPayload::SetComputer { difficulty },
+                    }));
+                }
                 if game.script {
                     commands.extend(oar_bench::script(&game.sim, at, oar_bench::FIGHT_AT));
                 }

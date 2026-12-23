@@ -57,6 +57,8 @@ pub(crate) struct PlayerState {
     pub(crate) slots: std::collections::BTreeMap<u16, Fixed>,
     /// The prices of the Market and what has been traded.
     pub(crate) market: crate::market::Market,
+    /// Set for a player the computer plays.
+    pub(crate) computer: Option<crate::computer::Computer>,
 }
 
 impl PlayerState {
@@ -85,6 +87,7 @@ impl PlayerState {
             civ,
             slots,
             market: crate::market::Market::new(),
+            computer: None,
         }
     }
 
@@ -481,6 +484,7 @@ impl Sim {
         // so checksums already cover the generator's state.
         self.rng.next_u64();
         self.update_units();
+        self.timed_gifts();
         self.tick += 1;
         Ok(self.checksum())
     }
@@ -540,6 +544,7 @@ impl Sim {
                 p.market.net.hash_state(&mut h);
             }
         }
+        self.hash_computers(&mut h);
         h.finish()
     }
 
@@ -613,6 +618,7 @@ impl Sim {
             }
             CommandPayload::Resign => self.defeated[usize::from(player.0)] = true,
             CommandPayload::Cheat(cheat) => self.cheat(player, *cheat),
+            CommandPayload::SetComputer { difficulty } => self.set_computer(player, *difficulty),
             CommandPayload::Move { units, target } => {
                 let units: Vec<usize> = units
                     .iter()
