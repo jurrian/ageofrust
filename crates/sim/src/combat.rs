@@ -1,18 +1,20 @@
 //! Combat: units attack, take damage and die; players without units are defeated.
 //!
 //! An attacker walks toward its target until the gap between them is within
-//! its range, then hits whenever its reload has passed. Hits are instant and
-//! deal the sum over the attack's armour classes of `max(0, attack - armor)`
+//! its range. A shooter shoots whenever its reload has passed. A melee
+//! attacker swings without pause, as AoK's attack action does (`00401930`,
+//! `004015f0`): once its reload has passed, the reload starts again and the
+//! blow lands when the looping swing next reaches its middle frame. Hits deal the sum over the attack's armour classes of `max(0, attack - armor)`
 //! (see [`damage`]), at least 1. Units at 0 hp are removed at the end of the
 //! tick; a player left without units is defeated.
 
-use oar_core::{Fixed, Phys2};
+use oar_core::{Fixed, Phys2, Tile};
 use oar_data::{Animal, Attack, GameData, MELEE, PIERCE, UnitType};
 
 use crate::command::{PlayerId, Rejected, Rejection, TICKS_PER_SECOND};
 use crate::pathfinding::find_path;
 use crate::sim::Sim;
-use crate::unit::{Task, UnitId};
+use crate::unit::{STROKE_ARMED, STROKE_RECOVERING, Task, UnitId};
 
 /// How far, in tiles, a hit animal runs (a stand-in: see [`Sim::react`]).
 /// Stand-in, see U-ECO-6 in `docs/de-unknowns.md`.
@@ -23,6 +25,34 @@ pub(crate) fn ticks(seconds: Fixed) -> u32 {
     let ticks = seconds * Fixed::from_int(i32::try_from(TICKS_PER_SECOND).expect("small constant"));
     let whole = (ticks.raw() + (1 << Fixed::FRAC_BITS) - 1) >> Fixed::FRAC_BITS;
     u32::try_from(whole).expect("fits u32 ticks")
+}
+
+/// Where a unit's attack animation is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AttackAnimation {
+    /// The unit attacks nothing: no rule ties its animation.
+    Free,
+    /// It stands: it has not swung yet, or waits for its reload.
+    Stand,
+    /// A melee attacker, this many ticks into the current loop of its swing.
+    Swinging(u32),
+    /// A shooter, this many ticks after it began to shoot: its animation
+    /// plays once, then it stands.
+    Shooting(u32),
+}
+
+/// The ticks of a swing and, within it, of its strike, for an attack whose
+/// blow follows its animation: one without a projectile and with an
+/// animation in the data.
+pub fn melee_swing(attack: &Attack) -> Option<(u32, u32)> {
+    if attack.projectile.is_some() || attack.launch <= Fixed::ZERO {
+        return None;
+    }
+    // A frame time is stored to 1/65536 s, so a length of whole ticks can
+    // come out a hair above them.
+    let slack = Fixed::from_ratio(1, 200);
+    let (cycle, strike) = (ticks(attack.swing - slack), ticks(attack.launch - slack));
+    (strike < cycle).then_some((cycle, strike))
 }
 
 /// The damage `attack` deals to `target`: for each class the attack lists,
@@ -111,6 +141,10 @@ impl Sim {
                 });
                 continue;
             }
+            // A blow aimed at another target is dropped.
+            if self.units[i].task != (Task::Attack { target }) {
+                self.units[i].stroke = 0;
+            }
             self.units[i].task = Task::Attack { target };
             self.units[i].path.clear();
         }
@@ -133,6 +167,7 @@ impl Sim {
         let (attack, _) = self.attack_against(i, j);
         let (range, reload, swing) = (attack.range, ticks(attack.reload), ticks(attack.swing));
         let min_range = attack.min_range;
+        let melee = melee_swing(attack);
         // A target it picked itself: a defensive unit gives up past 5 tiles
         // from where it stood, a standing one past half a tile, and walks
         // back (`00418930`); a standing unit does not chase at all.
@@ -163,7 +198,10 @@ impl Sim {
             self.units[i].path.clear();
             // Too close to shoot at: stand-in, see U-COMBAT-12 in `docs/de-unknowns.md`.
             let too_close = self.gap(i, j) < min_range;
-            if !too_close && self.units[i].cooldown == 0 && self.units[i].is_complete() {
+            let ready = !too_close && self.units[i].is_complete();
+            if let Some(swing) = melee {
+                self.swing_at(i, j, swing, ready.then_some(reload));
+            } else if ready && self.units[i].cooldown == 0 {
                 self.hit(i, j);
             }
             return;
@@ -175,13 +213,48 @@ impl Sim {
         }
 
         // Still playing the animation of the last hit: it finishes before the
-        // attacker chases a target that moved out of reach.
-        if self.units[i].cooldown + swing > reload {
+        // attacker chases a target that moved out of reach. A melee blow that
+        // is on its way still lands.
+        if let Some(timing) = melee {
+            let u = &self.units[i];
+            if u.stroke == STROKE_ARMED || (u.stroke == STROKE_RECOVERING && u.cooldown > 0) {
+                self.units[i].path.clear();
+                self.swing_at(i, j, timing, None);
+                return;
+            }
+        } else if self.units[i].cooldown + swing > reload {
             self.units[i].path.clear();
             return;
         }
 
+        self.units[i].swing = 0;
+        self.units[i].stroke = 0;
         self.approach(i, j);
+    }
+
+    /// One tick of melee unit `i`'s swing at unit `j`: the loop of `cycle`
+    /// ticks moves on, an armed blow lands as it reaches `strike`, and, with
+    /// `reload` given (the target is in reach), a unit whose reload has
+    /// passed arms the next blow.
+    fn swing_at(&mut self, i: usize, j: usize, (cycle, strike): (u32, u32), reload: Option<u32>) {
+        let elapsed = self.units[i].swing % cycle;
+        self.units[i].swing = elapsed + 1;
+        if self.units[i].stroke == STROKE_ARMED && elapsed == strike {
+            // The reload has run since the blow was armed.
+            let cooldown = self.units[i].cooldown;
+            self.hit(i, j);
+            self.units[i].cooldown = cooldown;
+            self.units[i].stroke = STROKE_RECOVERING;
+        } else if self.units[i].stroke == STROKE_RECOVERING && elapsed == 0 {
+            self.units[i].stroke = 0;
+        }
+        if let Some(reload) = reload
+            && self.units[i].stroke != STROKE_ARMED
+            && self.units[i].cooldown == 0
+        {
+            self.units[i].cooldown = reload;
+            self.units[i].stroke = STROKE_ARMED;
+        }
     }
 
     /// One step of unit `i` towards unit `j`: a new path when it has none or
@@ -205,13 +278,59 @@ impl Sim {
             };
             match path {
                 Some(path) if !path.is_empty() => self.units[i].path = path,
-                _ => {
-                    self.idle(i);
-                    return;
-                }
+                _ => match self.path_into_range(i, j) {
+                    Some(path) => self.units[i].path = path,
+                    None => {
+                        self.idle(i);
+                        return;
+                    }
+                },
             }
         }
         self.walk(i);
+    }
+
+    /// For a unit that shoots at unit `j` and cannot walk up to it, such as
+    /// one across water or among trees: the way to the nearest tile it can
+    /// reach and shoot from. The path it already follows is kept while that
+    /// still ends in range.
+    fn path_into_range(&self, i: usize, j: usize) -> Option<Vec<Phys2>> {
+        let Task::Attack { .. } = self.units[i].task else {
+            return None;
+        };
+        let attack = self.attack_against(i, j).0;
+        // Melee has to get there itself.
+        if attack.range <= Fixed::ONE {
+            return None;
+        }
+        let (range, min_range) = (attack.range, attack.min_range);
+        let shoots_from = |p: Phys2| {
+            let gap = self.gap_at(i, p, j);
+            gap <= range && gap >= min_range
+        };
+        if self.units[i]
+            .path
+            .last()
+            .is_some_and(|&end| shoots_from(end))
+        {
+            return Some(self.units[i].path.clone());
+        }
+        let target = self.units[j].pos.tile();
+        let size = i32::from(self.type_of(&self.units[j]).footprint.unwrap_or(1));
+        let around = crate::buckets::tiles_up(range) + size;
+        let grid = self.grid_of(i);
+        let from = self.units[i].pos;
+        let mut spots: Vec<(Fixed, i32, i32)> = (-around..=around)
+            .flat_map(|se| (-around..=around).map(move |ne| Tile::new(ne, se)))
+            .map(|d| Tile::new(target.ne + d.ne, target.se + d.se))
+            .filter(|&t| grid.cost(t).is_some() && shoots_from(t.center()))
+            .map(|t| ((t.center() - from).length(), t.se, t.ne))
+            .collect();
+        spots.sort();
+        spots
+            .into_iter()
+            .find_map(|(_, se, ne)| find_path(&grid, from, Tile::new(ne, se).center()))
+            .filter(|path| !path.is_empty())
     }
 
     /// Points idle military unit `i` at the nearest enemy in its line of sight
@@ -383,6 +502,38 @@ impl Sim {
             return (hunt, true);
         }
         (t.attack.as_ref().expect("attackers have an attack"), false)
+    }
+
+    /// How the attack animation of unit `id` stands, for drawing it in step
+    /// with its blows.
+    pub fn attack_animation(&self, id: UnitId) -> AttackAnimation {
+        let Some(i) = self.index_of(id) else {
+            return AttackAnimation::Free;
+        };
+        let u = &self.units[i];
+        let t = self.type_of(u);
+        let Task::Attack { target } = u.task else {
+            return AttackAnimation::Free;
+        };
+        let Some(j) = self.index_of(target) else {
+            return AttackAnimation::Free;
+        };
+        if t.attack.is_none() || t.footprint.is_some() {
+            return AttackAnimation::Free;
+        }
+        let (attack, _) = self.attack_against(i, j);
+        if melee_swing(attack).is_some() {
+            return match u.swing.checked_sub(1) {
+                Some(elapsed) => AttackAnimation::Swinging(elapsed),
+                None => AttackAnimation::Stand,
+            };
+        }
+        // A shot starts the reload, so the time since it is what has run of
+        // the reload. A siege weapon that still unpacks has not shot.
+        if u.cooldown == 0 || (attack.unpack > Fixed::ZERO && !u.unpacked) {
+            return AttackAnimation::Stand;
+        }
+        AttackAnimation::Shooting(ticks(attack.reload).saturating_sub(u.cooldown))
     }
 
     /// Unit `i` attacks unit `j` and starts reloading. A hit lands at once; a
@@ -599,6 +750,11 @@ impl Sim {
         }
     }
 
+    /// The widest gap from which unit `i` still hits unit `j`.
+    pub(crate) fn reach(&self, i: usize, j: usize) -> Fixed {
+        self.attack_against(i, j).0.range + contact()
+    }
+
     /// Gap between unit `i`'s edge and unit `j`'s edge or footprint, in tiles.
     pub(crate) fn gap(&self, i: usize, j: usize) -> Fixed {
         self.gap_at(i, self.units[i].pos, j)
@@ -717,7 +873,7 @@ impl Sim {
 mod tests {
     use std::sync::Arc;
 
-    use oar_core::Tile;
+    use oar_core::{Fixed, Tile};
     use oar_data::{CivId, GameData, Hit, TerrainId, UnitTypeId};
 
     use crate::command::{Command, CommandPayload, PlayerId, Rejected, Rejection};
@@ -766,6 +922,38 @@ mod tests {
 
     fn sim(units: Vec<StartUnit>) -> Sim {
         sim_of(data_with(&[]), units)
+    }
+
+    /// A melee swing loops while the attacker is in reach: each reload arms
+    /// one blow, which lands when the loop next reaches its strike, so blows
+    /// follow the animation rather than the reload (`00401930`).
+    #[test]
+    fn a_melee_blow_lands_at_the_strike_of_the_looping_swing() {
+        let mut data = (*data_with(&[(MILITIA, 1000)])).clone();
+        let a = data.unit_types[usize::from(MILITIA.0)]
+            .attack
+            .as_mut()
+            .unwrap();
+        a.reload = Fixed::from_int(2);
+        // A loop of 30 ticks that strikes 14 ticks in; the reload is 40.
+        a.swing = Fixed::from_ratio(3, 2);
+        a.launch = Fixed::from_ratio(7, 10);
+        let mut sim = sim_of(
+            Arc::new(data),
+            vec![unit(Some(P0), MILITIA, 5, 5), unit(Some(P1), MILITIA, 6, 5)],
+        );
+        let mut hits = Vec::new();
+        let mut hp = 1000;
+        sim.step(&attack(&sim, &[0], 1)).unwrap();
+        for tick in 1..140 {
+            sim.step(&[]).unwrap();
+            let now = sim.unit(UnitId(1)).unwrap().hp;
+            if now != hp {
+                hp = now;
+                hits.push(tick);
+            }
+        }
+        assert_eq!(hits, [14, 44, 104, 134]);
     }
 
     /// On random battles of units and buildings, the enemy a unit finds in
@@ -927,6 +1115,34 @@ mod tests {
         sim.step(&attack(&sim, &[0], 1)).unwrap();
         assert_eq!(hp(&sim, 1), Some(40 - 3), "4 pierce against 1 pierce armor");
         assert_eq!(sim.unit(UnitId(0)).unwrap().pos, start);
+    }
+
+    #[test]
+    fn archers_shoot_across_water_they_cannot_cross() {
+        let mut map = Map::new(20, 20, TerrainId(0));
+        for se in 0..20 {
+            map.set(Tile::new(10, se), TerrainId(4));
+        }
+        let setup = GameSetup {
+            seed: 11,
+            players: 2,
+            resources: [0; 4],
+            civs: vec![CivId(0); 2],
+            map,
+            units: vec![
+                unit(Some(P0), ARCHER, 2, 5),
+                unit(Some(P1), VILLAGER, 12, 5),
+            ],
+        };
+        let mut s = Sim::new(data_with(&[]), &setup).unwrap();
+        let commands = attack(&s, &[0], 1);
+        s.step(&commands).unwrap();
+        for _ in 0..400 {
+            s.step(&[]).unwrap();
+        }
+        let target = s.unit(UnitId(1));
+        assert!(target.is_none_or(|t| t.hp < s.type_of(t).hp));
+        assert!(s.unit(UnitId(0)).unwrap().pos.tile().ne < 10);
     }
 
     #[test]

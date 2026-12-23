@@ -561,7 +561,15 @@ pub fn de_buttons(
     let mut military = false;
     let mut shown_builds = Vec::new();
     for mut b in buttons {
-        b.key = key_of(&b.name).map(&label).unwrap_or_default();
+        let command = match b.kind {
+            ActionKind::TownBell { .. } => Some("TOWN_BELL"),
+            ActionKind::BackToWork(_) => Some("BACK_TO_WORK"),
+            _ => None,
+        };
+        b.key = match command {
+            Some(action) => hotkeys.command(action).map(&label).unwrap_or_default(),
+            None => key_of(&b.name).map(&label).unwrap_or_default(),
+        };
         if matches!(b.kind, ActionKind::Build(_)) {
             // A building DE gives no menu goes with the economic ones.
             let context = key_of(&b.name)
@@ -699,6 +707,32 @@ pub fn action_buttons(
                 affordable: true,
                 unlocked: true,
             });
+        }
+    }
+    // A Town Center has a bell; villagers inside a Town Center, tower or
+    // Castle can be sent back to their work.
+    for unit in selected.iter().filter_map(|&id| sim.unit(id)) {
+        if unit.owner != Some(player) || !unit.is_complete() {
+            continue;
+        }
+        let mut command = |kind, name: &str, key: &str| {
+            buttons.push(ActionButton {
+                kind,
+                name: name.to_string(),
+                key: key.to_string(),
+                cost: String::new(),
+                affordable: true,
+                unlocked: true,
+            });
+        };
+        if sim.type_of(unit).name == "town_center" {
+            let ring = !unit.bell_rung();
+            let name = if ring { "town_bell" } else { "town_bell_back" };
+            let building = unit.id;
+            command(ActionKind::TownBell { building, ring }, name, "B");
+        }
+        if sim.can_send_back_to_work(unit.id) {
+            command(ActionKind::BackToWork(unit.id), "back_to_work", "W");
         }
     }
     // Selected fighting units take a stance.
@@ -855,6 +889,19 @@ pub fn actions(sim: &Sim, player: PlayerId, selected: &BTreeSet<UnitId>) -> Stri
         .collect();
     if !research.is_empty() {
         lines.push(format!("Research: {}", research.join("   ")));
+    }
+    let commands: Vec<String> = action_buttons(sim, player, selected)
+        .iter()
+        .filter(|b| {
+            matches!(
+                b.kind,
+                ActionKind::TownBell { .. } | ActionKind::BackToWork(_)
+            )
+        })
+        .map(|b| format!("{} {}", b.key, b.name.replace('_', " ")))
+        .collect();
+    if !commands.is_empty() {
+        lines.push(format!("Commands: {}", commands.join("   ")));
     }
     lines.join("\n")
 }
@@ -1769,6 +1816,14 @@ mod tests {
         assert!(sim.unit(villager).is_none(), "the villager went inside");
         let buttons = action_buttons(&sim, me, &centre_set);
         assert!(buttons.iter().any(|b| b.kind == ActionKind::Unload(centre)));
+        // The bell is there whatever is inside; a villager can be sent back.
+        let ring = ActionKind::TownBell {
+            building: centre,
+            ring: true,
+        };
+        for (kind, key) in [(ring, "B"), (ActionKind::BackToWork(centre), "W")] {
+            assert!(buttons.iter().any(|b| b.kind == kind && b.key == key));
+        }
         assert!(selection(&sim, &centre_set).contains("Garrison: 1/5"));
     }
 

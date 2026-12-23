@@ -19,6 +19,42 @@ them under a new version heading.
 
 - The game no longer crashes when a farm or other building is laid over a dead farm.
 
+## [0.49.0] - 2026-12-23
+
+### Added
+
+- The Town Center has a town bell (B), as in The Age of Kings: villagers around it run into Town Centers, towers and Castles, the nearest first. Press it again, or use Back to work (W) on a building, and they come out and take up their work again. Convert the game again for the bell's pictures and sounds. Network play needs this version on both sides.
+
+### Changed
+
+- Saves use a new format that also keeps the bell and the villagers' remembered work; older saves still load.
+
+## [0.48.2] - 2026-12-23
+
+### Fixed
+
+- Units attacking the same target move around it instead of staying stacked on top of each other.
+- Archers and other ranged units shoot a target they cannot walk up to, such as one across water or behind trees, instead of giving up.
+- Old replays no longer play, and network play needs this version on both sides.
+
+## [0.48.1] - 2026-12-23
+
+### Fixed
+
+- Attack animations and swing sounds keep time with the hits, as in The Age of Kings: a shooter plays its attack once for each shot and then stands, and a melee attacker swings without pause, its blows landing at the middle of a swing. Melee hits so keep the reload time on average, but the gap between two can be a swing shorter or longer. The game converts its data again; saves from earlier versions load; old replays no longer play, and network play needs this version on both sides.
+
+## [0.48.0] - 2026-12-23
+
+### Added
+
+- The map scrolls when the mouse is at an edge or corner of the window, also over the top and bottom panels, but not while a mouse button is held. During a match the pointer stays inside the window (not on macOS); open the game menu or switch windows to free it.
+
+## [0.47.2] - 2026-12-23
+
+### Fixed
+
+- Sheep, boars, wolves and hawks are much quieter: as in The Age of Kings, their idle cries are only heard now and then (the sheep on about one in 25 of its idle movements), not on every one. The game converts its data again on this version.
+
 ## [0.47.1] - 2026-12-22
 
 ### Added

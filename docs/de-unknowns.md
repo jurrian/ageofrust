@@ -35,7 +35,7 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 ## Movement
 
 ### U-MOVE-1 Units colliding and pushing
-- **Ours:** building footprints block the way. Each unit takes room of its AoK collision size (`radius`, from the data's `collision_size`): a group ordered to one point gets spots around it on a square lattice one collision diameter (of the group's largest unit) apart, nearest spots first, in the order the command lists the units, bent onto the end of the one route to the point. Every tick, any two units of the same kind (land with land, ships with ships) whose centres are closer than the sum of their radii are pushed apart along the line between them (of two on one spot, the later id steps off, in a direction set by its id), the push shared by weight: an idle unit takes 4, a walking one 2 and a working one 1 (a walker moves at most half its step, a worker a quarter, so walkers are never held up). Never onto a tile the unit cannot enter, sliding along an axis if blocked. A working unit (gathering, building, repairing, fighting and so on) moves only while its gap to its target does not grow beyond the larger of its gap on arrival and 3/8 tile, so its work still reaches. Overlaps under 1/128 tile are left alone, so a crowd at rest stays still. A crowd too dense for the room just stays pressed (`crates/sim/src/collision.rs`). There is no free stand-point choice on arrival: workers arrive at one tile next to the target and spread by the push.
+- **Ours:** building footprints block the way. Each unit takes room of its AoK collision size (`radius`, from the data's `collision_size`): a group ordered to one point gets spots around it on a square lattice one collision diameter (of the group's largest unit) apart, nearest spots first, in the order the command lists the units, bent onto the end of the one route to the point. Every tick, any two units of the same kind (land with land, ships with ships) whose centres are closer than the sum of their radii are pushed apart along the line between them (of two on one spot, the later id steps off, in a direction set by its id), the push shared by weight: an idle unit takes 4, a walking one 2 and a working one 1 (a walker moves at most half its step, a worker a quarter, so walkers are never held up). Never onto a tile the unit cannot enter, sliding along an axis if blocked. A working unit (gathering, building, repairing and so on) moves only while its gap to its target does not grow beyond the larger of its gap on arrival and 3/8 tile, so its work still reaches. A fighter may be pushed out to an eighth of the contact slack (3/32 tile) inside its attack's reach, slides around its target at that distance, and takes only steps that leave it less on top of others, so a crowd that does not fit inside the reach (about thirty melee units around one unit) comes to rest overlapping. A unit that shoots at a target it cannot walk to (across water, among trees) walks to the nearest tile it can reach and shoot from. Overlaps under 1/128 tile are left alone, so a crowd at rest stays still. A crowd too dense for the room just stays pressed (`crates/sim/src/collision.rs`). There is no free stand-point choice on arrival: workers arrive at one tile next to the target and spread by the push.
 - **Known:** DE units keep apart and push each other; the rules are not in the data. AoK has formations for groups (U-MOVE-2) and, by forum reports, units that block each other rather than make room; its obstruction code is not read yet.
 - **Find it:** the executable (the movement code), or measure in DE.
 
@@ -74,9 +74,10 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** the executable, or measure in DE.
 
 ### U-COMBAT-6 When the damage lands, and the swing
-- **Ours:** the damage lands at the start of the attack. The attacker then stands still for the rest of its attack animation before it chases (the swing). A new order takes effect at once.
-- **Known:** the `.dat` has `frame_delay` (the frame where the hit lands) and `interrupt_frame`, both parsed.
-- **Find it:** measure in DE (the TODO "Attack swing" item says how).
+- **Known (executable):** the attack action (`00401930`, `004015f0`, `00402230`) shows the attack graphic in a loop (the unit's set-graphic, `0048cae0`, does not restart a graphic already shown; the animation is `0041b2c0`). When the reload has passed, it starts the reload again, then strikes when the animation passes the strike frame: half the frame count without a projectile, `frame_delay` with one. After the strike it lets the loop finish (or the reload pass). While it waits, a shooter shows its standing graphic and a melee unit keeps swinging. A melee blow is not checked for range again.
+- **Ours:** the same (`swing_at`, `combat.rs`), except that turning to face the target takes no time, a shooter's reload starts with its animation, and a new order to another target drops an armed blow.
+- **Not read:** whether anything else restarts the animation in a fight, which would change when melee blows land.
+- **Find it:** time a long fight in AoK (two militia, or a villager on a building, counting hits against swings).
 
 ### U-COMBAT-7 Choosing targets
 - **Ours:** an idle military unit attacks the nearest enemy in its line of sight, with ties going to the lower id. Villagers never seek fights (`seek_enemy`, `combat.rs`). There are no stances.
@@ -345,7 +346,7 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** the executable; measure in DE.
 
 ### U-GARR-2 Inside a building
-- **Unknown:** the healing rate (the `.dat` has a rate; its unit is not checked), the extra arrows per unit, the town bell, and garrison repair (garrison repair rate and firepower are in the `.dat`, parsed, dropped).
+- **Unknown:** the healing rate (the `.dat` has a rate; its unit is not checked), the extra arrows per unit, and garrison repair (garrison repair rate and firepower are in the `.dat`, parsed, dropped).
 - **Find it:** measure in DE.
 
 ## Technologies and ages
@@ -544,6 +545,8 @@ The key of each unit, building and technology is the letter in AoK's language fi
 
 Units, graphics and building sounds are found through the data file's sound table and played from `sounds.drs`. The interface and game events (button click, error, age up, civilisation jingle, under attack) are not named in the data file; only `tech_researched` is mapped (to `ready.wav`, by its name). The rest and the sounds of `interfac.drs` (50300 to 50367) wait for the executable's sound table. The music is MP3 in `GAME/SOUND/STREAM`, which the game cannot play yet, so there is none. 35 sound files the table names are not in `sounds.drs`.
 
+How often a sound plays is read from the executable (`0x51ff10`: each file's chance in the data file is a percentage, and the rest is silence). Two things it does are not copied: it fades a sound by its screen distance from the view (`0x52c240`: full within 1000 pixels, then fading; ours is heard up to three view half-widths away), and it takes a graphic's own `replay_delay` (boar 0.5 s, wolf 1 s) into the animation's loop, which ours does not.
+
 ## U-DELETE-1: deleting a foundation, a building or a unit
 
 AoK's Delete key kills the player's selected objects. The game sets their hit points to 0 and lets the tick's death clean-up remove them (carcass, garrison ejected, defeat check); no refund is paid, also for a foundation. Whether AoK refunds some of a foundation's cost, and whether the Wonder or other units are barred from deletion, is not read from the executable. Source to read: the executable's delete-object command.
@@ -574,3 +577,9 @@ Ordered by the user; AoK has no such rule. The game renews a farm at the tick it
 **Stand-in:** the AI's own play (`crates/ai`): the villager counts to save for an age (22, 28, 40), gatherer shares, building order, target choice, and wave sizes counted on every level above Easiest as 10 soldiers, 20 against a castle. It also sees the whole map, where AoK's explores.
 
 **Find it:** the rest of the `.per` files; the three functions named.
+
+## U-SCROLL-1: scrolling with the mouse at the screen's edges
+
+Read in `EMPIRES2.EXE` (the main view's scroll, `005df040`): the pointer scrolls when it is within a margin of the window's edge (program info `+0x8c8`), only while the game is in the foreground and neither mouse button is down; both axes apply at once, at the same speed in screen pixels; the step grows with the elapsed time over the "Scroll Speed" option (`+0x8d4`, 10 to 200) up to a cap (`+0x8d0`). `cursors.slp` has no scroll arrows.
+
+Not read: the margin's width, the default speed and the cap. Stand-ins: a margin of 4 pixels, and the arrow keys' speed, with no option to change it. The pointer is confined to the window during a match, as the original full screen held it.

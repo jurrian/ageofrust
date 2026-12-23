@@ -44,6 +44,15 @@ pub fn label(b: &ActionButton) -> String {
     if reseed {
         name = format!("Reseed {name}");
     }
+    let bell = match b.kind {
+        ActionKind::TownBell { ring: true, .. } => Some("Ring town bell"),
+        ActionKind::TownBell { ring: false, .. } => Some("Town bell: back to work"),
+        ActionKind::BackToWork(_) => Some("Back to work"),
+        _ => None,
+    };
+    if let Some(name) = bell {
+        return format!("{name} [{}]", b.key);
+    }
     if matches!(b.kind, ActionKind::Unload(_)) {
         return "Unload the garrison".into();
     }

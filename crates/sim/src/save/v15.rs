@@ -1,5 +1,5 @@
 //! Save format 15, frozen: never edit this file. It is the schema as it was
-//! before format 16 kept the computer players' difficulty.
+//! before format 16 kept the swings of melee attackers.
 
 use serde::{Deserialize, Serialize};
 
@@ -202,11 +202,11 @@ pub struct SaveFile {
 }
 
 impl SaveFile {
-    /// The same game as a current save: no computer had a level.
-    pub fn migrate(self) -> super::SaveFile {
-        let mut file: super::SaveFile =
+    /// The same game as a current save: nobody swinging.
+    pub fn migrate(self) -> super::v16::SaveFile {
+        let mut file: super::v16::SaveFile =
             ron::from_str(&ron::to_string(&self).expect("saves serialize")).expect("a superset");
-        file.format = super::SAVE_FORMAT;
+        file.format = 16;
         file
     }
 }

@@ -605,6 +605,11 @@ impl Sim {
                 {
                     self.units[i].auto_target = false;
                     self.units[i].home = None;
+                    // Another errand than going inside: the work it left is
+                    // forgotten (`00537880`).
+                    if !matches!(c.payload, CommandPayload::Garrison { .. }) {
+                        self.units[i].work = None;
+                    }
                 }
             }
         }
@@ -686,6 +691,10 @@ impl Sim {
                 }
             }
             CommandPayload::Ungarrison { building } => self.order_ungarrison(player, *building),
+            CommandPayload::TownBell { building, ring } => {
+                self.order_bell(player, *building, *ring)
+            }
+            CommandPayload::BackToWork { building } => self.order_back_to_work(player, *building),
             CommandPayload::Gather { units, target } => {
                 let Some(site) = self.unit(*target) else {
                     let reason = Rejection::UnknownUnit(*target);
@@ -752,6 +761,10 @@ impl Sim {
         self.index_units();
         for i in 0..self.units.len() {
             self.units[i].cooldown = self.units[i].cooldown.saturating_sub(1);
+            if !matches!(self.units[i].task, Task::Attack { .. }) {
+                self.units[i].swing = 0;
+                self.units[i].stroke = 0;
+            }
             self.seek_enemy(i);
             self.recharge_faith(i);
             let unit = &self.units[i];

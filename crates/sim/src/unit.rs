@@ -29,6 +29,12 @@ pub struct Unit {
     pub hp: u32,
     /// Ticks until it can hit again.
     pub(crate) cooldown: u32,
+    /// A melee attacker's attack animation: the ticks since its current loop
+    /// began, plus 1; 0 while it is not swinging.
+    pub(crate) swing: u32,
+    /// Where its melee blow is: waiting, [`STROKE_ARMED`] or
+    /// [`STROKE_RECOVERING`].
+    pub(crate) stroke: u8,
     /// Seconds of construction done on a foundation; `None` once complete.
     pub construction: Option<Fixed>,
     pub(crate) task: Task,
@@ -66,7 +72,25 @@ pub struct Unit {
     /// when it did: a defensive or standing unit goes back there.
     pub(crate) auto_target: bool,
     pub(crate) home: Option<Phys2>,
+    /// What a villager went into a building from, to take up again.
+    pub(crate) work: Option<Work>,
+    /// Whether the Town Center's bell has called into this building.
+    pub(crate) bell: bool,
 }
+
+/// What a villager was doing when it went into a Town Center, tower or Castle.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Work {
+    /// What it worked on, if anything.
+    pub(crate) target: Option<UnitId>,
+    /// Where that was, else where the villager stood.
+    pub(crate) pos: Phys2,
+}
+
+/// A blow that lands when the swing next passes its strike.
+pub(crate) const STROKE_ARMED: u8 = 1;
+/// A blow that has landed, in a swing that has not finished.
+pub(crate) const STROKE_RECOVERING: u8 = 2;
 
 /// Something a building makes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -165,6 +189,8 @@ impl Unit {
             carrying: None,
             hp: t.hp,
             cooldown: 0,
+            swing: 0,
+            stroke: 0,
             construction: None,
             task: Task::Idle,
             path: Vec::new(),
@@ -187,7 +213,14 @@ impl Unit {
             stance: 0,
             auto_target: false,
             home: None,
+            work: None,
+            bell: false,
         }
+    }
+
+    /// Whether its bell, or one that reached it, has been rung.
+    pub fn bell_rung(&self) -> bool {
+        self.bell
     }
 
     /// The units inside it.
@@ -218,6 +251,12 @@ impl Unit {
     /// Ticks until it can hit again; a jump up means it has just hit.
     pub fn cooldown(&self) -> u32 {
         self.cooldown
+    }
+
+    /// The ticks a melee attacker's attack animation has run in its current
+    /// loop, plus 1; 0 while it is not swinging.
+    pub fn swing(&self) -> u32 {
+        self.swing
     }
 
     /// What the unit is doing.
@@ -300,6 +339,10 @@ impl StateHash for Unit {
             self.heal_progress.hash_state(h);
         }
         (self.hp, self.cooldown).hash_state(h);
+        // Only melee attackers that are swinging use these.
+        if self.swing != 0 || self.stroke != 0 {
+            (self.swing, u32::from(self.stroke)).hash_state(h);
+        }
         self.path.hash_state(h);
         let queue: Vec<(u8, u16)> = self
             .queue
@@ -314,6 +357,15 @@ impl StateHash for Unit {
         // Nothing is added for the usual unit, so older states hash as before.
         if let Some(left) = self.decay {
             (0xDECAu16, left).hash_state(h);
+        }
+        // Only the bell and garrisons use these.
+        if let Some(work) = self.work {
+            0x3047u16.hash_state(h);
+            work.target.hash_state(h);
+            work.pos.hash_state(h);
+        }
+        if self.bell {
+            0xBE11u16.hash_state(h);
         }
         // Who is inside, in order, and in what state; nothing is added for
         // the usual empty building, so older states hash as before.

@@ -51,6 +51,16 @@ So the answer to "is everything important covered" is **no**. The economy, the f
 
 Read from the executable: the trade action (`0054b2b0`), the buy and sell commands (`0058d400`, `0058d3c0`, routines `005a4c50`, `005a4b70`), the price step (`005ce560`) and tribute (`0058bf30`). A lot is 100. Buying costs `100 × price × (1 + fee)` gold, at least 25, selling pays `100 × price × (1 − fee)`, fee being slot 78 (30 %); each purchase raises the price by 0.03, each sale lowers it, and it returns to its base when they balance. Tribute adds slot 46's fee on top. A trip pays `2 × (d / W + 0.3) × rate × d`. The open points are `U-TRADE-1` to `U-TRADE-4`.
 
+## Town bell and back to work
+
+Read from the executable (command `0x7f`, `005a38c0` ring and `005a3c10` call off; `0x80`, `005a3e70` back to work; `00537880`, `00538150`, `00538200` the remembered work).
+
+- **Ring** (a Town Center's button, hotkey B). Takes the player's villagers (class 4) and finished Town Centers, towers (class 52) and Castles in a square of 25 tiles around that Town Center, in that order of buildings. In rounds of squared distance 5, 10, … 625, each villager is sent into the nearest building with room as soon as it is within the round; who is further than 25 tiles from every building with room stays. Each building in the square is marked as rung.
+- **Remembered work.** A villager sent into a Town Center, tower or Castle, by the bell or by hand, remembers what it worked on, else where it stood. Any other order, or unloading it, forgets this.
+- **Call off** (the same button on a rung building). Villagers with remembered work in the buildings of the square come out, and they and those still on the way take it up again.
+- **Back to work** (hotkey W, shown on a Town Center, tower or Castle with villagers inside) lets that building's villagers out and returns them to their work.
+- **Looks and sound.** Command icons (SLP 50721) 49 (bell), 61 (bell rung) and 64 (back to work); sounds 50357 and 50358 of `interfac.drs`. AoK plays them at each building for whoever sees it; we play one, for the owner.
+
 ## Damage
 
 Read from the executable (`004356f0`, the damage of an attack on a unit; `00533ff0` applies it). A hit is, for each attack class listed, `(attack − armour) × m`, where armour is the target's value for that class or its default armour; only classes with a positive result count; the results are added and, if there was any attack and the sum is below 1, it is 1. Hit points are fractions (a float), so nothing is rounded. Our rule is the same, and rounds only where a multiplier makes a fraction (there is none yet). `m` is 1 times an elevation factor (1.25 from higher ground, 0.75 from lower; our maps have no height) and a factor from what is garrisoned in a shooting building (`U-COMBAT-16`).

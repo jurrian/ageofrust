@@ -140,11 +140,14 @@ const COMMAND_ICONS_ID: i32 = 50721;
 
 /// The command buttons the panel names, with their frame in
 /// [`COMMAND_ICONS_ID`] (`U-HUD-1`: frames matched by looking at them).
-const COMMAND_ICONS: [(&str, usize); 8] = [
+const COMMAND_ICONS: [(&str, usize); 11] = [
     ("economic", 30),
     ("military", 31),
     ("back", 0),
     ("unload", 2),
+    ("town_bell", 49),
+    ("town_bell_back", 61),
+    ("back_to_work", 64),
     ("Aggressive stance", 11),
     ("Defensive stance", 10),
     ("Stand ground stance", 9),

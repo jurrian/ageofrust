@@ -130,6 +130,9 @@ pub fn table(dat: &Dat, strings: &Strings, text: &BTreeMap<u32, String>) -> Hotk
         plain("STOP", "S"),
         plain("GARRISON", "G"),
         plain("UNGARRISON", "U"),
+        // The defaults its executable sets (`00472ef0`, group 4).
+        plain("TOWN_BELL", "B"),
+        plain("BACK_TO_WORK", "W"),
         plain("DELETE_UNIT", "Delete"),
     ];
     for n in 1..=9 {

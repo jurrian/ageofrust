@@ -83,6 +83,11 @@ pub struct UnitSave {
     /// Resource index 0 to 3 and the raw amount.
     pub carrying: Option<(u8, i64)>,
     pub cooldown: u32,
+    /// A melee attacker's swing and where its blow is.
+    #[serde(default)]
+    pub swing: u32,
+    #[serde(default)]
+    pub stroke: u8,
     pub construction: Option<i64>,
     pub task: TaskSave,
     pub path: Vec<[i64; 2]>,
@@ -116,6 +121,13 @@ pub struct UnitSave {
     pub auto_target: bool,
     #[serde(default)]
     pub home: Option<[i64; 2]>,
+    /// What a villager that went into a building was doing: the target and
+    /// where (raw fixed-point `[ne, se]`).
+    #[serde(default)]
+    pub work: Option<(Option<u32>, [i64; 2])>,
+    /// Whether the Town Center's bell has called into this building.
+    #[serde(default)]
+    pub bell: bool,
     /// Units inside it; saves from before garrisons have none.
     #[serde(default)]
     pub garrisoned: Vec<UnitSave>,

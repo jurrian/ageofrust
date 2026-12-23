@@ -5,6 +5,7 @@
 
 #![deny(clippy::float_arithmetic)]
 
+mod bell;
 mod buckets;
 pub mod build;
 pub mod civ;
@@ -33,7 +34,7 @@ pub mod timer;
 pub mod train;
 pub mod unit;
 
-pub use combat::damage;
+pub use combat::{AttackAnimation, damage};
 pub use command::{
     Cheat, Command, CommandError, CommandPayload, PlayerId, Rejected, Rejection, TICKS_PER_SECOND,
     Tick,

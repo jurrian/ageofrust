@@ -378,6 +378,7 @@ pub fn export(
                 (!list.is_empty()).then(|| (states[s].clone(), list))
             })
             .collect(),
+        ..SoundSet::default()
     };
     let flat = |r: &Resolved| -> Vec<String> {
         let mut media: BTreeSet<u32> = r.any.clone();

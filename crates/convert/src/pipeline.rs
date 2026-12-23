@@ -26,8 +26,8 @@ macro_rules! say {
 /// to its exporter changes what it writes, so that kept or reused copies of
 /// it are made again.
 const SPRITES_VERSION: u32 = 9;
-const SOUNDS_VERSION: u32 = 2;
-const UI_VERSION: u32 = 5;
+const SOUNDS_VERSION: u32 = 4;
+const UI_VERSION: u32 = 6;
 
 /// One step of a conversion under way: the stage it is in and how far.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

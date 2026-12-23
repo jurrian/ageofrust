@@ -125,6 +125,20 @@ pub enum CommandPayload {
         /// The building.
         building: UnitId,
     },
+    /// The player rings (`ring`) or calls off the bell of a Town Center: the
+    /// villagers around it go into Town Centers, towers and Castles, and come
+    /// out again to take up their work.
+    TownBell {
+        /// The Town Center.
+        building: UnitId,
+        /// Ring it, or call the villagers back to work.
+        ring: bool,
+    },
+    /// The villagers inside `building` come out and take up their work.
+    BackToWork {
+        /// The building.
+        building: UnitId,
+    },
     /// The monks walk to an enemy unit and chant until it is converted, if
     /// the player's rules allow converting it.
     Convert {
