@@ -131,7 +131,7 @@ pub fn civ_of(sim: &Sim, setup: &GameSetup, owner: Option<PlayerId>) -> String {
         .unwrap_or_default()
 }
 
-/// The file to play for `cue`, chosen by `roll`, if there is any.
+/// The file to play for `cue`, chosen by `roll`, if this time there is one.
 pub fn pick<'a>(manifest: &'a SoundManifest, cue: &Cue, roll: u64) -> Option<&'a str> {
     let set: &SoundSet = match &cue.sound {
         Sound::Unit(unit_type, occasion) => {
@@ -146,11 +146,7 @@ pub fn pick<'a>(manifest: &'a SoundManifest, cue: &Cue, roll: u64) -> Option<&'a
         Sound::Event(key) => manifest.events.get(key)?,
         Sound::Graphic(name, index) => &manifest.graphics.get(name)?.get(*index)?.files,
     };
-    let files = set.for_civ(&cue.civ);
-    if files.is_empty() {
-        return None;
-    }
-    Some(&files[(roll % files.len() as u64) as usize])
+    set.pick(&cue.civ, roll)
 }
 
 /// When each kind of sound last played.
@@ -834,6 +830,7 @@ mod tests {
                 .iter()
                 .map(|(c, f)| (c.to_string(), f.iter().map(|s| s.to_string()).collect()))
                 .collect(),
+            ..SoundSet::default()
         }
     }
 

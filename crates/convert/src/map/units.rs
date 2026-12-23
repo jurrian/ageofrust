@@ -957,14 +957,22 @@ fn convert_attack(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option
             .ok()
             .and_then(|id| dat.graphics.get(id)?.as_ref());
         let frame_time = graphic.map_or(Fixed::ZERO, |g| fixed(g.head.frame_rate).max(Fixed::ZERO));
-        let swing = graphic
-            .map_or(Fixed::ZERO, |g| {
-                Fixed::from_int(i32::from(g.head.frame_count)) * frame_time
-            })
-            .min(reload);
+        let frames = graphic.map_or(0, |g| i32::from(g.head.frame_count));
+        let length = Fixed::from_int(frames) * frame_time;
         let projectile = projectile_of(combat, dat, report);
-        let launch =
-            (Fixed::from_int(i32::from(combat.tail.frame_delay.max(0))) * frame_time).min(swing);
+        // Without a missile, AoK swings in a loop (the graphic's pause
+        // included) and strikes at its middle frame, whatever `frame_delay`
+        // says (`00401930`).
+        let melee = combat.tail.projectile_id0 < 0 && combat.tail.weapon_range_max <= 1.0;
+        let (swing, launch) = if melee {
+            let pause =
+                graphic.map_or(Fixed::ZERO, |g| fixed(g.head.replay_delay).max(Fixed::ZERO));
+            (length + pause, Fixed::from_int(frames / 2) * frame_time)
+        } else {
+            let swing = length.min(reload);
+            let delay = Fixed::from_int(i32::from(combat.tail.frame_delay.max(0)));
+            (swing, (delay * frame_time).min(swing))
+        };
         Attack {
             hits: attack_hits,
             ranged: combat.tail.projectile_id0 >= 0,
@@ -981,7 +989,7 @@ fn convert_attack(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option
             volley: 1,
             max_volley: 0,
             secondary: None,
-            launch: if projectile.is_some() {
+            launch: if melee || projectile.is_some() {
                 launch
             } else {
                 Fixed::ZERO

@@ -142,6 +142,8 @@ impl Sim {
                 )
             }),
             cooldown: u.cooldown,
+            swing: u.swing,
+            stroke: u.stroke,
             construction: u.construction.map(Fixed::raw),
             task: match u.task {
                 Task::Idle => TaskSave::Idle,
@@ -397,6 +399,8 @@ impl Sim {
                 carrying,
                 hp: u.hp.min(max),
                 cooldown: u.cooldown,
+                swing: u.swing.min(10_000),
+                stroke: u.stroke.min(2),
                 construction: u.construction.map(Fixed::from_raw),
                 task,
                 path: u.path.iter().map(|&p| from_raw2(p)).collect(),

@@ -2,7 +2,7 @@
 
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
+use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use std::collections::BTreeSet;
 
 use oar_core::{Phys2, Tile};
@@ -15,6 +15,9 @@ use crate::{Game, PointerOverUi, view};
 
 /// Camera pan speed in screen pixels per second at zoom 1.
 const PAN_SPEED: f32 = 900.0;
+/// How close to the window's edge, in logical pixels, the pointer scrolls
+/// (U-SCROLL-1).
+const EDGE_MARGIN: f32 = 4.0;
 /// Drags shorter than this, in screen pixels, count as clicks.
 const CLICK_SLOP: f32 = 6.0;
 /// Two clicks within this many seconds, and `CLICK_SLOP * 2` pixels, are a double click.
@@ -38,13 +41,67 @@ fn same_type_in_view(
         .collect()
 }
 
-/// Pans with the arrow keys (and WASD when the settings ask for it), zooms with the mouse wheel.
+/// Which way the pointer at `at` scrolls a window of `size`: -1, 0 or 1 on
+/// each axis, y up. As in The Age of Kings the two axes add up, so a corner
+/// scrolls both ways at full speed.
+fn edge_direction(at: Vec2, size: Vec2) -> Vec2 {
+    let side = |at: f32, size: f32| {
+        if at < EDGE_MARGIN {
+            -1.0
+        } else if at >= size - EDGE_MARGIN {
+            1.0
+        } else {
+            0.0
+        }
+    };
+    Vec2::new(side(at.x, size.x), -side(at.y, size.y))
+}
+
+/// The pointer's part of the scrolling. As in The Age of Kings, the HUD does
+/// not stop it, and it rests while a mouse button is held or another window
+/// has the focus.
+fn edge_scroll(window: &Window, buttons: &ButtonInput<MouseButton>) -> Vec2 {
+    if !window.focused || buttons.any_pressed([MouseButton::Left, MouseButton::Right]) {
+        return Vec2::ZERO;
+    }
+    window
+        .cursor_position()
+        .map_or(Vec2::ZERO, |at| edge_direction(at, window.size()))
+}
+
+/// Keeps the pointer inside the window while a match is played, so that it
+/// stops at the edges and scrolls there. The game menu, the lobby, leaving the
+/// match and switching to another window free it.
+pub fn confine_cursor(
+    game: Option<Res<Game>>,
+    window: Single<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
+) {
+    let (window, mut options) = window.into_inner();
+    // macOS cannot confine; bevy would lock the pointer in place instead.
+    let confine = !cfg!(target_os = "macos")
+        && window.focused
+        && game.is_some_and(|g| !g.menu_open && !g.in_lobby());
+    let wanted = if confine {
+        CursorGrabMode::Confined
+    } else {
+        CursorGrabMode::None
+    };
+    if options.grab_mode != wanted {
+        options.grab_mode = wanted;
+    }
+}
+
+/// Pans with the arrow keys (and WASD when the settings ask for it) and with
+/// the pointer at the window's edges, zooms with the mouse wheel.
+#[allow(clippy::too_many_arguments)]
 pub fn camera(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>,
     mut wheel: MessageReader<MouseWheel>,
     content: Res<crate::content::Content>,
     wasd: Option<Res<crate::bindings::WasdPan>>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&mut Transform, &mut Projection), With<Camera2d>>,
 ) {
     let (mut transform, mut projection) = camera.into_inner();
@@ -71,8 +128,8 @@ pub fn camera(
             dir += d;
         }
     }
-    transform.translation +=
-        (dir.normalize_or_zero() * PAN_SPEED * ortho.scale * time.delta_secs()).extend(0.0);
+    let pan = dir.normalize_or_zero() + edge_scroll(&window, &buttons);
+    transform.translation += (pan * PAN_SPEED * ortho.scale * time.delta_secs()).extend(0.0);
 
     for event in wheel.read() {
         let lines = match event.unit {
@@ -1491,7 +1548,7 @@ impl Cursor<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CursorKind, cursor_kind};
+    use super::{CursorKind, cursor_kind, edge_direction};
     use std::collections::BTreeSet;
     use std::sync::Arc;
 
@@ -2071,5 +2128,21 @@ mod tests {
         let (gather, walk) = split_gatherers(&sim, &selection, named(&sim, "tree"));
         assert_eq!(gather, vec![named(&sim, "villager")]);
         assert_eq!(walk, vec![named(&sim, "scout")]);
+    }
+
+    #[test]
+    fn the_pointer_scrolls_at_the_edges_and_corners() {
+        let size = Vec2::new(1280.0, 720.0);
+        for (at, way) in [
+            ((640.0, 360.0), (0.0, 0.0)),
+            ((0.0, 360.0), (-1.0, 0.0)),
+            ((1279.0, 360.0), (1.0, 0.0)),
+            ((640.0, 0.0), (0.0, 1.0)),
+            ((640.0, 719.0), (0.0, -1.0)),
+            ((0.0, 0.0), (-1.0, 1.0)),
+            ((1279.0, 719.0), (1.0, -1.0)),
+        ] {
+            assert_eq!(edge_direction(at.into(), size), Vec2::from(way), "{at:?}");
+        }
     }
 }

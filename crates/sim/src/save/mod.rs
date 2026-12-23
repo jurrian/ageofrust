@@ -25,6 +25,7 @@ mod v12;
 mod v13;
 mod v14;
 mod v15;
+mod v16;
 mod v2;
 mod v3;
 mod v4;
@@ -43,7 +44,7 @@ pub use compat::{Compat, check};
 pub use schema::*;
 
 /// The save file format written by this game.
-pub const SAVE_FORMAT: u32 = 16;
+pub const SAVE_FORMAT: u32 = 17;
 /// The game version, written into every save.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -181,10 +182,12 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
             .migrate()
             .migrate()
             .migrate()
+            .migrate()
             .migrate())
     } else if format == 2 {
         let old: v2::SaveFile = ron::from_str(text).map_err(parse_err)?;
         Ok(old
+            .migrate()
             .migrate()
             .migrate()
             .migrate()
@@ -214,10 +217,12 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
             .migrate()
             .migrate()
             .migrate()
+            .migrate()
             .migrate())
     } else if format == 4 {
         let old: v4::SaveFile = ron::from_str(text).map_err(parse_err)?;
         Ok(old
+            .migrate()
             .migrate()
             .migrate()
             .migrate()
@@ -243,10 +248,12 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
             .migrate()
             .migrate()
             .migrate()
+            .migrate()
             .migrate())
     } else if format == 6 {
         let old: v6::SaveFile = ron::from_str(text).map_err(parse_err)?;
         Ok(old
+            .migrate()
             .migrate()
             .migrate()
             .migrate()
@@ -268,10 +275,12 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
             .migrate()
             .migrate()
             .migrate()
+            .migrate()
             .migrate())
     } else if format == 8 {
         let old: v8::SaveFile = ron::from_str(text).map_err(parse_err)?;
         Ok(old
+            .migrate()
             .migrate()
             .migrate()
             .migrate()
@@ -289,6 +298,7 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
             .migrate()
             .migrate()
             .migrate()
+            .migrate()
             .migrate())
     } else if format == 10 {
         let old: v10::SaveFile = ron::from_str(text).map_err(parse_err)?;
@@ -298,21 +308,31 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
             .migrate()
             .migrate()
             .migrate()
+            .migrate()
             .migrate())
     } else if format == 11 {
         let old: v11::SaveFile = ron::from_str(text).map_err(parse_err)?;
-        Ok(old.migrate().migrate().migrate().migrate().migrate())
+        Ok(old
+            .migrate()
+            .migrate()
+            .migrate()
+            .migrate()
+            .migrate()
+            .migrate())
     } else if format == 12 {
         let old: v12::SaveFile = ron::from_str(text).map_err(parse_err)?;
-        Ok(old.migrate().migrate().migrate().migrate())
+        Ok(old.migrate().migrate().migrate().migrate().migrate())
     } else if format == 13 {
         let old: v13::SaveFile = ron::from_str(text).map_err(parse_err)?;
-        Ok(old.migrate().migrate().migrate())
+        Ok(old.migrate().migrate().migrate().migrate())
     } else if format == 14 {
         let old: v14::SaveFile = ron::from_str(text).map_err(parse_err)?;
-        Ok(old.migrate().migrate())
+        Ok(old.migrate().migrate().migrate())
     } else if format == 15 {
         let old: v15::SaveFile = ron::from_str(text).map_err(parse_err)?;
+        Ok(old.migrate().migrate())
+    } else if format == 16 {
+        let old: v16::SaveFile = ron::from_str(text).map_err(parse_err)?;
         Ok(old.migrate())
     } else if format > SAVE_FORMAT {
         Err(SaveError::TooNew { format })
@@ -365,6 +385,8 @@ mod tests {
             supply_left: Some(7),
             carrying: Some((2, -300)),
             cooldown: 3,
+            swing: 0,
+            stroke: 0,
             construction: Some(i64::MIN),
             task,
             path: vec![[1, -2], [i64::MAX, 0]],

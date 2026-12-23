@@ -64,6 +64,7 @@ fn facts(n: u32) -> Facts {
         14 => FACTS_6,
         15 => FACTS_6,
         16 => FACTS_16,
+        17 => FACTS_16,
         _ => panic!("no facts for fixture format-{n}; add a row to facts()"),
     }
 }
@@ -130,8 +131,7 @@ const FACTS_5: Facts = FACTS_4;
 /// tasks include converting and healing, none of which this game has.
 const FACTS_6: Facts = FACTS_5;
 
-/// Format 16: the same game recorded anew; it also keeps the bell and the
-/// villagers' remembered work, none of which this game has.
+/// Format 16: melee swings, none here; written a tick sooner into the game.
 const FACTS_16: Facts = Facts {
     tick: 594,
     unit_list: &[

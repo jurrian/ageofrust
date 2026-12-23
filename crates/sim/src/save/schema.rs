@@ -79,6 +79,11 @@ pub struct UnitSave {
     /// Resource index 0 to 3 and the raw amount.
     pub carrying: Option<(u8, i64)>,
     pub cooldown: u32,
+    /// A melee attacker's swing and where its blow is.
+    #[serde(default)]
+    pub swing: u32,
+    #[serde(default)]
+    pub stroke: u8,
     pub construction: Option<i64>,
     pub task: TaskSave,
     pub path: Vec<[i64; 2]>,

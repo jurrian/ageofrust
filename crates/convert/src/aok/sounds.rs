@@ -34,6 +34,10 @@ fn set(dat: &Dat, id: i16, civs: &[String], wanted: &mut BTreeSet<i32>) -> Sound
     for item in &sound.items {
         wanted.insert(item.resource_id);
         let file = format!("{}.wav", item.resource_id);
+        let chance = u16::try_from(item.probability).unwrap_or(0);
+        if chance != 100 {
+            out.chances.insert(file.clone(), chance);
+        }
         let civ = usize::try_from(item.civilization_id)
             .ok()
             .filter(|&c| c >= 1)

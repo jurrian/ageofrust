@@ -29,6 +29,12 @@ pub struct Unit {
     pub hp: u32,
     /// Ticks until it can hit again.
     pub(crate) cooldown: u32,
+    /// A melee attacker's attack animation: the ticks since its current loop
+    /// began, plus 1; 0 while it is not swinging.
+    pub(crate) swing: u32,
+    /// Where its melee blow is: waiting, [`STROKE_ARMED`] or
+    /// [`STROKE_RECOVERING`].
+    pub(crate) stroke: u8,
     /// Seconds of construction done on a foundation; `None` once complete.
     pub construction: Option<Fixed>,
     pub(crate) task: Task,
@@ -80,6 +86,11 @@ pub(crate) struct Work {
     /// Where that was, else where the villager stood.
     pub(crate) pos: Phys2,
 }
+
+/// A blow that lands when the swing next passes its strike.
+pub(crate) const STROKE_ARMED: u8 = 1;
+/// A blow that has landed, in a swing that has not finished.
+pub(crate) const STROKE_RECOVERING: u8 = 2;
 
 /// Something a building makes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -178,6 +189,8 @@ impl Unit {
             carrying: None,
             hp: t.hp,
             cooldown: 0,
+            swing: 0,
+            stroke: 0,
             construction: None,
             task: Task::Idle,
             path: Vec::new(),
@@ -238,6 +251,12 @@ impl Unit {
     /// Ticks until it can hit again; a jump up means it has just hit.
     pub fn cooldown(&self) -> u32 {
         self.cooldown
+    }
+
+    /// The ticks a melee attacker's attack animation has run in its current
+    /// loop, plus 1; 0 while it is not swinging.
+    pub fn swing(&self) -> u32 {
+        self.swing
     }
 
     /// What the unit is doing.
@@ -320,6 +339,10 @@ impl StateHash for Unit {
             self.heal_progress.hash_state(h);
         }
         (self.hp, self.cooldown).hash_state(h);
+        // Only melee attackers that are swinging use these.
+        if self.swing != 0 || self.stroke != 0 {
+            (self.swing, u32::from(self.stroke)).hash_state(h);
+        }
         self.path.hash_state(h);
         let queue: Vec<(u8, u16)> = self
             .queue

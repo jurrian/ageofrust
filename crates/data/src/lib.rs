@@ -543,9 +543,11 @@ pub struct Attack {
     pub range: Fixed,
     /// Seconds between hits.
     pub reload: Fixed,
-    /// Seconds the attack animation plays after a hit, from the `.dat`'s attack
-    /// graphic (never more than `reload`). The attacker finishes it before it
-    /// chases a target that moved out of reach. 0 means it does not wait.
+    /// Seconds the attack animation takes, from the `.dat`'s attack graphic.
+    /// For a shooter it is never more than `reload`, and it finishes the
+    /// animation before it chases a target that moved out of reach; 0 means
+    /// it does not wait. For an attack without a projectile it is one whole
+    /// loop, with the graphic's pause before it starts again.
     #[serde(default)]
     pub swing: Fixed,
     /// Percent chance that a shot is aimed true, 0 to 100. Only shots with a
@@ -556,7 +558,9 @@ pub struct Attack {
     #[serde(default)]
     pub dispersion: Fixed,
     /// Seconds from the start of an attack to the moment the projectile leaves
-    /// (the `.dat`'s `frame_delay` frames of the attack animation).
+    /// (the `.dat`'s `frame_delay` frames of the attack animation). Without a
+    /// projectile, the time into the swing when the blow lands (its middle
+    /// frame); 0 lands it at once.
     #[serde(default)]
     pub launch: Fixed,
     /// The projectile it shoots; without one, a hit lands at once.
@@ -641,6 +645,9 @@ impl Attack {
             }
         }
         // Only where set, so that data without them hashes as before.
+        if self.projectile.is_none() && self.launch != Fixed::ZERO {
+            (0x57A1u16, self.launch).hash_state(h);
+        }
         if let Some(hits) = &self.secondary {
             0x5EC0u16.hash_state(h);
             for hit in hits {
@@ -1735,7 +1742,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 57;
+pub const DATA_FORMAT: u32 = 59;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {
