@@ -47,7 +47,15 @@ jobs:
             echo "::error::No CI run on main for $GITHUB_SHA. Tag the newest commit of a push to main."
             exit 1
           fi
-          gh run watch "$id" --exit-status --interval 30
+          gh run watch "$id" --interval 30
+          # A job GitHub found no runner for ends as "cancelled": that does not
+          # block the release, as long as another platform passed and none failed.
+          gh run view "$id" --json jobs --jq '.jobs[] | "\(.name): \(.conclusion)"'
+          ok=$(gh run view "$id" --json jobs --jq '.jobs | any(.conclusion == "success") and all(.conclusion == "success" or .conclusion == "cancelled")')
+          if [ "$ok" != true ]; then
+            echo "::error::CI did not pass on $GITHUB_SHA."
+            exit 1
+          fi
 
   build:
     needs: ci-passed
@@ -109,14 +117,18 @@ jobs:
         with:
           name: ${{ env.ARCHIVE }}
           path: ${{ env.ASSET }}
-          retention-days: 1 # only a hand-over to the release job; the Release keeps the files
+          retention-days: 7 # hand-over to the release job, kept for re-runs; the Release keeps the files
           if-no-files-found: error
 
   # A pushed v* tag becomes a GitHub Release with the archives as its assets:
   # public downloads from GitHub's CDN, no login, no expiry (artifacts need a
   # login and expire).
+  # A platform without a runner ("cancelled") is left out; re-running the failed
+  # jobs later adds its archive. A build that failed still blocks the release.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
+      (needs.build.result == 'success' || needs.build.result == 'cancelled')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -136,4 +148,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+          fi
