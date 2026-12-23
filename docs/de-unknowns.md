@@ -582,4 +582,6 @@ Ordered by the user; AoK has no such rule. The game renews a farm at the tick it
 
 Read in `EMPIRES2.EXE` (the main view's scroll, `005df040`): the pointer scrolls when it is within a margin of the window's edge (program info `+0x8c8`), only while the game is in the foreground and neither mouse button is down; both axes apply at once, at the same speed in screen pixels; the step grows with the elapsed time over the "Scroll Speed" option (`+0x8d4`, 10 to 200) up to a cap (`+0x8d0`). `cursors.slp` has no scroll arrows.
 
-Not read: the margin's width, the default speed and the cap. Stand-ins: a margin of 4 pixels, and the arrow keys' speed, with no option to change it. The pointer is confined to the window during a match, as the original full screen held it.
+The "Scroll Speed" option runs from 10 to 200 (`0041be90`). The view's centre is kept from 0 to the map size less one on each axis (`004aca30`); built.
+
+Not read: the margin's width, the default speed and the cap (set at run time). Stand-ins: a margin of 4 pixels, and the arrow keys' speed, with no option to change it. The pointer is confined to the window during a match, as the original full screen held it.

@@ -264,7 +264,7 @@ fn add_game_systems(app: &mut App) {
                 )
                     .chain()
                     .run_if(|game: Option<Res<Game>>| game.is_some_and(|g| !g.menu_open)),
-                cursors::update,
+                (input::keep_view_on_map, cursors::update).chain(),
                 update_fog,
                 draw_fog,
                 (sync_views, draw_foundations).chain(),

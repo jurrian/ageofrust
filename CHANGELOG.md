@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.50.1] - 2026-12-23
+
+### Fixed
+
+- The view can no longer be scrolled off the map: as in The Age of Kings, its middle stays on the map.
+
 ## [0.50.0] - 2026-12-23
 
 ### Added

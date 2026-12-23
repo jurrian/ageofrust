@@ -20,6 +20,14 @@ pub fn screen_to_phys(p: Vec2) -> (f32, f32) {
     ((sum + diff) / 2.0, (sum - diff) / 2.0)
 }
 
+/// The nearest screen position to `p` that lies on a map of `width` by
+/// `height` tiles: each axis from 0 to the start of the last tile.
+pub fn on_map(p: Vec2, width: u16, height: u16) -> Vec2 {
+    let (ne, se) = screen_to_phys(p);
+    let last = |tiles: u16| f32::from(tiles.saturating_sub(1));
+    phys_to_screen(ne.clamp(0.0, last(width)), se.clamp(0.0, last(height)))
+}
+
 /// Screen position of a simulation position.
 pub fn screen_of(p: Phys2) -> Vec2 {
     phys_to_screen(p.ne.to_f32(), p.se.to_f32())
@@ -59,6 +67,15 @@ mod tests {
 
     use super::{TILE_W, phys_to_screen, screen_to_phys};
     use bevy::math::Vec2;
+
+    #[test]
+    fn the_view_centre_stays_on_the_map() {
+        use super::{on_map, phys_to_screen};
+        let inside = phys_to_screen(10.0, 20.0);
+        assert!(on_map(inside, 120, 120).distance(inside) < 0.01);
+        let past = on_map(phys_to_screen(-5.0, 200.0), 120, 120);
+        assert!(past.distance(phys_to_screen(0.0, 119.0)) < 0.01);
+    }
 
     #[test]
     fn tile_origin_centre_is_half_a_tile_right() {

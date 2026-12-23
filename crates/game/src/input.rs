@@ -168,6 +168,29 @@ pub fn camera(
     }
 }
 
+/// Keeps the middle of the view on the map, as The Age of Kings does
+/// (`004aca30`), however it was moved: keys, edges or the minimap.
+pub fn keep_view_on_map(
+    game: Res<Game>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    camera: Single<(&mut Transform, &Projection), With<Camera2d>>,
+) {
+    let (mut transform, projection) = camera.into_inner();
+    let Projection::Orthographic(ortho) = projection else {
+        return;
+    };
+    // The middle of what is seen is off the camera's place when the bottom
+    // panel covers part of the window.
+    let offset = (Vec2::splat(0.5) - ortho.viewport_origin) * window.size() * ortho.scale;
+    let center = transform.translation.truncate() + offset;
+    let map = game.sim.map();
+    let kept = view::on_map(center, map.width(), map.height());
+    // Only a real move marks the camera changed.
+    if kept.distance(center) > 0.01 {
+        transform.translation = (kept - offset).extend(transform.translation.z);
+    }
+}
+
 /// Where a left-button drag started, in world (screen-space) coordinates.
 #[derive(Default)]
 pub struct DragStart(Option<Vec2>);
