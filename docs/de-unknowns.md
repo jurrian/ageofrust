@@ -562,3 +562,10 @@ AoK's Delete key kills the player's selected objects. The game sets their hit po
 ## U-FARM-RENEW-1: automatic renewal of an emptied farm
 
 Ordered by the user; AoK has no such rule. The game renews a farm at the tick it empties when its owner can pay the farm's whole cost at that moment; the farm takes its full food at once. There is no per-player toggle, and no queue for an owner who lacks the wood later (the farm is dead, as in AoK). DE's exact rule (when it pays, whether it waits for wood) is not read.
+
+## U-SCROLL-1: scrolling with the mouse at the screen's edges
+
+Read in `EMPIRES2.EXE` (the main view's scroll, `005df040`): the pointer scrolls when it is within a margin of the window's edge (program info `+0x8c8`), only while the game is in the foreground and neither mouse button is down; both axes apply at once, at the same speed in screen pixels; the step grows with the elapsed time over the "Scroll Speed" option (`+0x8d4`, 10 to 200) up to a cap (`+0x8d0`). `cursors.slp` has no scroll arrows.
+
+Not read: the margin's width, the default speed and the cap. Stand-ins: a margin of 4 pixels, and the arrow keys' speed, with no option to change it. The pointer is confined to the window during a match, as the original full screen held it.
+

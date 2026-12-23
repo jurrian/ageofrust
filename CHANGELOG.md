@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Added
+
+- The map scrolls when the mouse is at an edge or corner of the window, also over the top and bottom panels, but not while a mouse button is held. During a match the pointer stays inside the window (not on macOS); open the game menu or switch windows to free it.
+
 ## [0.47.1] - 2026-12-22
 
 ### Added

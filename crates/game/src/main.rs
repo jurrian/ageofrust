@@ -290,6 +290,8 @@ fn add_game_systems(app: &mut App) {
             .run_if(in_state(AppState::Playing)),
     )
     .add_systems(Update, lobby::show.run_if(in_state(AppState::Playing)))
+    // Runs in the menus too, to free the pointer again.
+    .add_systems(Update, input::confine_cursor)
     .add_systems(
         Update,
         aok_hud::fit_camera.run_if(in_state(AppState::Playing)),
