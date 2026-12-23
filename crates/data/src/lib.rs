@@ -18,10 +18,10 @@ mod tech;
 pub use civ::{Civ, CivId, TechCostChange};
 pub use ruleset::Ruleset;
 pub use sounds::{GraphicSound, SoundManifest, SoundSet, UnitSounds};
+pub use sprites::missile_name;
 pub use sprites::{
     JobGraphics, SpriteDelta, SpriteFrame, SpriteGraphic, SpriteManifest, UnitGraphics,
 };
-pub use sprites::missile_name;
 pub use tech::{Attribute, Effect, Op, SlotEffect, Tech, TechId, Upgrade};
 
 use oar_core::{Checksum, Fixed, Hasher, StateHash};

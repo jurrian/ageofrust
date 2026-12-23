@@ -437,7 +437,9 @@ pub fn export(
             continue;
         };
         let shots = [
-            unit.combat.as_ref().map(|c| i32::from(c.tail.projectile_id0)),
+            unit.combat
+                .as_ref()
+                .map(|c| i32::from(c.tail.projectile_id0)),
             unit.creatable.as_ref().map(|c| c.tail.projectile_id1),
         ];
         for m in shots.into_iter().flatten() {

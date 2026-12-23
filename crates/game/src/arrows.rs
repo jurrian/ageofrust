@@ -137,7 +137,14 @@ pub fn draw(
         match poses.get(arrow.0) {
             Some(Some(pose)) if !have[arrow.0] => {
                 have[arrow.0] = true;
-                style(&mut sprite, &mut transform, pose, &content, &mut cache, &mut images);
+                style(
+                    &mut sprite,
+                    &mut transform,
+                    pose,
+                    &content,
+                    &mut cache,
+                    &mut images,
+                );
                 *visibility = if pose.2 {
                     Visibility::Inherited
                 } else {
@@ -155,7 +162,14 @@ pub fn draw(
             continue;
         }
         let (mut sprite, mut transform) = (bolt(), Transform::default());
-        style(&mut sprite, &mut transform, pose, &content, &mut cache, &mut images);
+        style(
+            &mut sprite,
+            &mut transform,
+            pose,
+            &content,
+            &mut cache,
+            &mut images,
+        );
         commands.spawn((
             Arrow(i),
             sprite,

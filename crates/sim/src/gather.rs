@@ -580,7 +580,11 @@ fn distance_to_footprint(from: Phys2, centre: Phys2, half: Fixed) -> Fixed {
     let d = from - centre;
     let out = |v: Fixed| {
         let v = if v < Fixed::from_int(0) { -v } else { v } - half;
-        if v < Fixed::from_int(0) { Fixed::from_int(0) } else { v }
+        if v < Fixed::from_int(0) {
+            Fixed::from_int(0)
+        } else {
+            v
+        }
     };
     let (ne, se) = (out(d.ne), out(d.se));
     ne * ne + se * se
@@ -1375,6 +1379,9 @@ mod tests {
         assert_eq!(farms[0].pos, c(8, 8));
         assert!(farms[0].supply_left.unwrap() > 100, "full again");
         assert_eq!(sim.stockpile(P0)[WOOD], 0, "paid for once");
-        assert_eq!(sim.unit(UnitId(0)).unwrap().task(), Task::Gather { site: farms[0].id });
+        assert_eq!(
+            sim.unit(UnitId(0)).unwrap().task(),
+            Task::Gather { site: farms[0].id }
+        );
     }
 }

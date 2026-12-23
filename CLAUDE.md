@@ -23,7 +23,7 @@ Several Claude Code sessions may work on this repo at the same time. To keep the
 - **Stay in your own worktree.** Don't edit, build, commit, check out, stash or reset in another worktree or in the main checkout. Another session may be working there.
 - **Commit only on your own branch.** Work reaches `main` by a merge or a PR, never by committing to `main` directly.
 - **Before you start, check for overlap.** Run `git worktree list` to see what else is in progress. If your feature touches the same files as another branch, such as `crates/game/src/main.rs`, say so up front, so the conflict is planned instead of found at merge time.
-- **Finishing a branch is automatic.** When the work on a branch is done, do all of this without waiting to be asked: merge `main` into the branch, make the version bump the change calls for (see Versioning), run the full checks (`cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`), commit, fast-forward `main` to the branch from the main checkout, do not tag it unless the user asks for a release (see Versioning), and remove the worktree and the branch. Report the result afterwards, including whether the bump was major. Three things still stop and wait for the user: a **major** bump or a change that breaks saves (see Versioning and Savegames), failing checks (fix them first; never merge red), and **pushing** to a remote, which is only done when the user asks.
+- **Finishing a branch is automatic.** When the work on a branch is done, do all of this without waiting to be asked: merge `main` into the branch, make the version bump the change calls for (see Versioning), run the full checks (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`), commit, fast-forward `main` to the branch from the main checkout, do not tag it unless the user asks for a release (see Versioning), and remove the worktree and the branch. Report the result afterwards, including whether the bump was major. Three things still stop and wait for the user: a **major** bump or a change that breaks saves (see Versioning and Savegames), failing checks (fix them first; never merge red), and **pushing** to a remote, which is only done when the user asks.
 - **Keep going.** Finishing a branch is not the end of the session's work. After the merge and the report, take the next unfinished item of the roadmap (`docs/roadmap.md`) and start it in a new worktree, then repeat, until the roadmap is done. Don't end your turn to ask "shall I continue?". Choose the next item yourself, in roadmap order, and say which one and why in a line. Stop only at the three stops above, or when an item needs a decision that is the user's (such as a rule AoK's files leave open and that can't be a documented stand-in in `docs/de-unknowns.md`). When you stop, say which stop it is.
 - **When the branch is merged, remove the worktree** with `git worktree remove .claude/worktrees/<feature>`, then delete the branch.
 
@@ -81,6 +81,7 @@ Never pick a costlier model than the session's own, unless the user asks for it.
 ## Build and check
 
 ```sh
+cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
