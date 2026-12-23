@@ -7,6 +7,8 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.48.2] - 2026-12-23
+
 ### Fixed
 
 - Units attacking the same target move around it instead of staying stacked on top of each other.
