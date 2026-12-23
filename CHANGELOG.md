@@ -7,9 +7,17 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-23
+
 ### Added
 
 - The map scrolls when the mouse is at an edge or corner of the window, also over the top and bottom panels, but not while a mouse button is held. During a match the pointer stays inside the window (not on macOS); open the game menu or switch windows to free it.
+
+## [0.47.2] - 2026-12-23
+
+### Fixed
+
+- Sheep, boars, wolves and hawks are much quieter: as in The Age of Kings, their idle cries are only heard now and then (the sheep on about one in 25 of its idle movements), not on every one. The game converts its data again on this version.
 
 ## [0.47.1] - 2026-12-22
 

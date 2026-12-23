@@ -544,6 +544,8 @@ The key of each unit, building and technology is the letter in AoK's language fi
 
 Units, graphics and building sounds are found through the data file's sound table and played from `sounds.drs`. The interface and game events (button click, error, age up, civilisation jingle, under attack) are not named in the data file; only `tech_researched` is mapped (to `ready.wav`, by its name). The rest and the sounds of `interfac.drs` (50300 to 50367) wait for the executable's sound table. The music is MP3 in `GAME/SOUND/STREAM`, which the game cannot play yet, so there is none. 35 sound files the table names are not in `sounds.drs`.
 
+How often a sound plays is read from the executable (`0x51ff10`: each file's chance in the data file is a percentage, and the rest is silence). Two things it does are not copied: it fades a sound by its screen distance from the view (`0x52c240`: full within 1000 pixels, then fading; ours is heard up to three view half-widths away), and it takes a graphic's own `replay_delay` (boar 0.5 s, wolf 1 s) into the animation's loop, which ours does not.
+
 ## U-DELETE-1: deleting a foundation, a building or a unit
 
 AoK's Delete key kills the player's selected objects. The game sets their hit points to 0 and lets the tick's death clean-up remove them (carcass, garrison ejected, defeat check); no refund is paid, also for a foundation. Whether AoK refunds some of a foundation's cost, and whether the Wonder or other units are barred from deletion, is not read from the executable. Source to read: the executable's delete-object command.
