@@ -17,6 +17,9 @@ use crate::map::Report;
 /// the data file names (`U-SND-1`; the other events' files are named only in
 /// the executable and are left out until read there).
 const EVENTS: [(&str, &str); 1] = [("tech_researched", "ready.wav")];
+/// The sounds the executable names by their number in `interfac.drs`: the
+/// bell (`townbell.wav`) and the call back to work (`townrcal.wav`).
+const INTERFACE_EVENTS: [(&str, i32); 2] = [("town_bell", 50357), ("town_recall", 50358)];
 
 /// The set of files sound `id` may play; `civs` are the converted civilisation
 /// names in the order of the data file, without Gaia.
@@ -143,6 +146,24 @@ pub fn export(
                 written.insert(resource);
             }
             _ => report.note("sound files missing from sounds.drs"),
+        }
+    }
+    let interface = drs::files(&drs::read(aok, "interfac.drs")?)?;
+    for (key, resource) in INTERFACE_EVENTS {
+        match interface.get(&resource) {
+            Some(wav) if wav.starts_with(b"RIFF") => {
+                std::fs::write(out.join(format!("{resource}.wav")), wav)
+                    .map_err(|e| format!("cannot write sound {resource}: {e}"))?;
+                written.insert(resource);
+                manifest.events.insert(
+                    key.to_string(),
+                    SoundSet {
+                        any: vec![format!("{resource}.wav")],
+                        ..SoundSet::default()
+                    },
+                );
+            }
+            _ => report.note("sound files missing from interfac.drs"),
         }
     }
     let has = |f: &String| {

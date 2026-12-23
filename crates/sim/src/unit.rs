@@ -66,6 +66,19 @@ pub struct Unit {
     /// when it did: a defensive or standing unit goes back there.
     pub(crate) auto_target: bool,
     pub(crate) home: Option<Phys2>,
+    /// What a villager went into a building from, to take up again.
+    pub(crate) work: Option<Work>,
+    /// Whether the Town Center's bell has called into this building.
+    pub(crate) bell: bool,
+}
+
+/// What a villager was doing when it went into a Town Center, tower or Castle.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Work {
+    /// What it worked on, if anything.
+    pub(crate) target: Option<UnitId>,
+    /// Where that was, else where the villager stood.
+    pub(crate) pos: Phys2,
 }
 
 /// Something a building makes.
@@ -187,7 +200,14 @@ impl Unit {
             stance: 0,
             auto_target: false,
             home: None,
+            work: None,
+            bell: false,
         }
+    }
+
+    /// Whether its bell, or one that reached it, has been rung.
+    pub fn bell_rung(&self) -> bool {
+        self.bell
     }
 
     /// The units inside it.
@@ -314,6 +334,15 @@ impl StateHash for Unit {
         // Nothing is added for the usual unit, so older states hash as before.
         if let Some(left) = self.decay {
             (0xDECAu16, left).hash_state(h);
+        }
+        // Only the bell and garrisons use these.
+        if let Some(work) = self.work {
+            0x3047u16.hash_state(h);
+            work.target.hash_state(h);
+            work.pos.hash_state(h);
+        }
+        if self.bell {
+            0xBE11u16.hash_state(h);
         }
         // Who is inside, in order, and in what state; nothing is added for
         // the usual empty building, so older states hash as before.

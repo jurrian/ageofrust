@@ -6,7 +6,7 @@
 
 use crate::command::{PlayerId, Rejection};
 use crate::sim::Sim;
-use crate::unit::{Task, UnitId};
+use crate::unit::{Task, Unit, UnitId};
 
 impl Sim {
     /// Whether the building at index `b` can take one more unit of type `unit_type`.
@@ -40,6 +40,7 @@ impl Sim {
                 self.reject(player, Rejection::CannotGarrison(id));
                 continue;
             }
+            self.garrison_memory(i, b);
             match self.path_next_to_unit(self.units[i].pos, building, i) {
                 Some(path) => {
                     self.units[i].task = Task::Garrison { building };
@@ -58,15 +59,26 @@ impl Sim {
         let Some(b) = self.owned(player, building) else {
             return;
         };
+        // Who is unloaded by hand forgets the work it left.
+        for unit in &mut self.units[b].garrisoned {
+            unit.work = None;
+        }
         self.eject_all(b);
     }
 
     /// Puts the units inside the building at index `b` back into the world,
     /// each on its own free tile around it; those that find no room stay in.
     pub(crate) fn eject_all(&mut self, b: usize) {
-        let mut inside = std::mem::take(&mut self.units[b].garrisoned);
+        self.eject(b, |_| true);
+    }
+
+    /// As [`Sim::eject_all`], for the units inside that `leaves` picks.
+    pub(crate) fn eject(&mut self, b: usize, leaves: impl Fn(&Unit) -> bool) {
+        let (mut inside, mut stayed): (Vec<Unit>, Vec<Unit>) =
+            std::mem::take(&mut self.units[b].garrisoned)
+                .into_iter()
+                .partition(|u| leaves(u));
         let building = self.units[b].id;
-        let mut stayed = Vec::new();
         for mut unit in inside.drain(..) {
             // The building may have been found at another index by now.
             let Some(b) = self.index_of(building) else {

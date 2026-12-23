@@ -345,7 +345,7 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** the executable; measure in DE.
 
 ### U-GARR-2 Inside a building
-- **Unknown:** the healing rate (the `.dat` has a rate; its unit is not checked), the extra arrows per unit, the town bell, and garrison repair (garrison repair rate and firepower are in the `.dat`, parsed, dropped).
+- **Unknown:** the healing rate (the `.dat` has a rate; its unit is not checked), the extra arrows per unit, and garrison repair (garrison repair rate and firepower are in the `.dat`, parsed, dropped).
 - **Find it:** measure in DE.
 
 ## Technologies and ages

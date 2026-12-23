@@ -7,6 +7,14 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Added
+
+- The Town Center has a town bell (B), as in The Age of Kings: villagers around it run into Town Centers, towers and Castles, the nearest first. Press it again, or use Back to work (W) on a building, and they come out and take up their work again. Convert the game again for the bell's pictures and sounds. Network play needs this version on both sides.
+
+### Changed
+
+- Saves use a new format that also keeps the bell and the villagers' remembered work; older saves still load.
+
 ## [0.47.1] - 2026-12-22
 
 ### Added

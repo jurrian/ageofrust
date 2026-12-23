@@ -686,7 +686,9 @@ mod tests {
                 | CommandPayload::Research { building, .. } => assert!(own(building)),
                 CommandPayload::Reseed { farm } => assert!(own(farm)),
                 CommandPayload::Garrison { units, .. } => assert!(units.iter().all(own)),
-                CommandPayload::Ungarrison { building } => assert!(own(building)),
+                CommandPayload::Ungarrison { building }
+                | CommandPayload::TownBell { building, .. }
+                | CommandPayload::BackToWork { building } => assert!(own(building)),
                 CommandPayload::SetGatherPoint { buildings, .. } => {
                     assert!(buildings.iter().all(own))
                 }

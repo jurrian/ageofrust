@@ -18,7 +18,7 @@ use crate::command::PlayerId;
 use crate::map::Map;
 use crate::shots::ShotPhase;
 use crate::sim::{PlayerState, Sim};
-use crate::unit::{Production, Task, Unit, UnitId};
+use crate::unit::{Production, Task, Unit, UnitId, Work};
 
 /// More shots than this cannot be in the air at once.
 const MAX_SHOTS: usize = 100_000;
@@ -194,6 +194,8 @@ impl Sim {
             stance: u.stance,
             auto_target: u.auto_target,
             home: u.home.map(raw2),
+            work: u.work.map(|w| (w.target.map(|t| t.0), raw2(w.pos))),
+            bell: u.bell,
             garrisoned: u.garrisoned.iter().map(|g| self.unit_save(g)).collect(),
         }
     }
@@ -416,6 +418,11 @@ impl Sim {
                 stance: u.stance.min(3),
                 auto_target: u.auto_target,
                 home: u.home.filter(|&p| on_map(p)).map(from_raw2),
+                work: u.work.filter(|&(_, p)| on_map(p)).map(|(t, p)| Work {
+                    target: t.filter(|&t| known(t)).map(UnitId),
+                    pos: from_raw2(p),
+                }),
+                bell: u.bell,
             })
         };
         let mut seen = std::collections::BTreeSet::new();

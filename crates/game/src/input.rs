@@ -1213,6 +1213,10 @@ pub enum ActionKind {
     Reseed(UnitId),
     /// Let everything inside this building out.
     Unload(UnitId),
+    /// Ring, or call off, the bell of this Town Center.
+    TownBell { building: UnitId, ring: bool },
+    /// Let the villagers inside this building out, back to their work.
+    BackToWork(UnitId),
     /// Give the selected units this stance (0 aggressive ... 3 no attack).
     Stance(u8),
     /// Buy or sell a lot of this resource at the Market.
@@ -1400,6 +1404,12 @@ pub fn outcome(sim: &Sim, selected: &BTreeSet<UnitId>, kind: ActionKind) -> Outc
         }]),
         ActionKind::OpenMenu(menu) => Outcome::Menu(Some(menu)),
         ActionKind::CloseMenu => Outcome::Menu(None),
+        ActionKind::TownBell { building, ring } => {
+            Outcome::Send(vec![CommandPayload::TownBell { building, ring }])
+        }
+        ActionKind::BackToWork(building) => {
+            Outcome::Send(vec![CommandPayload::BackToWork { building }])
+        }
         ActionKind::Unload(building) => {
             Outcome::Send(vec![CommandPayload::Ungarrison { building }])
         }

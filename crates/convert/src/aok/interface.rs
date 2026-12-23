@@ -21,6 +21,13 @@ const TECH_ICONS: i32 = 50729;
 const BUILDING_ICONS: i32 = 50706;
 /// The resource icons: wood, stone, food and gold, the first four frames.
 const RESOURCE_ICONS: i32 = 50731;
+/// The command buttons' icons, and the frames of those the game shows by name.
+const COMMAND_ICONS: i32 = 50721;
+const COMMANDS: [(usize, &str); 3] = [
+    (49, "town_bell"),
+    (61, "town_bell_back"),
+    (64, "back_to_work"),
+];
 
 /// A picture of RGBA pixels, drawn on in code.
 #[derive(Clone)]
@@ -199,6 +206,7 @@ pub fn export(
     let art = Interfac { files, palette };
     let icons = write_icons(&art, ui, wanted, report)?;
     write_resource_icons(&art, ui, report)?;
+    write_command_icons(&art, ui, report)?;
     draw(ui)?;
     write_hud(&art, ui, civs, report)?;
     Ok(icons)
@@ -236,6 +244,26 @@ fn write_icons(
         written += 1;
     }
     Ok(written)
+}
+
+fn write_command_icons(art: &Interfac, ui: &Path, report: &mut Report) -> Result<(), String> {
+    let frames = art.frames(COMMAND_ICONS).unwrap_or_default();
+    let dir = ui.join("icons").join(Kind::Unit.folder());
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for (frame, name) in COMMANDS {
+        let Some(Some(f)) = frames.get(frame) else {
+            report.note("command icons missing");
+            continue;
+        };
+        write_png(
+            &dir.join(format!("{name}.png")),
+            f.width,
+            f.height,
+            png::ColorType::Rgba,
+            &opaque(&f.rgba),
+        )?;
+    }
+    Ok(())
 }
 
 /// AoK's icons have a black background in the palette's index 0; the

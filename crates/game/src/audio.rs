@@ -696,6 +696,16 @@ pub struct Watch {
     hit_points: BTreeMap<UnitId, u32>,
     last_warning: Option<f32>,
     feedback: Option<String>,
+    /// The player's buildings whose bell is rung.
+    bells: BTreeSet<UnitId>,
+}
+
+fn bells(sim: &Sim, player: PlayerId) -> BTreeSet<UnitId> {
+    sim.units()
+        .iter()
+        .filter(|u| u.owner == Some(player) && u.bell_rung())
+        .map(|u| u.id)
+        .collect()
 }
 
 /// Sounds for what happens to the local player: the civilisation's jingle
@@ -730,6 +740,7 @@ pub fn game_events(
             tick: Some(sim.tick()),
             researched: researched(sim),
             hit_points: own_hp(sim),
+            bells: bells(sim, player),
             ..Watch::default()
         };
         cues.event("civ_jingle", civ.clone());
@@ -749,6 +760,19 @@ pub fn game_events(
         cues.event(if age { "age_up" } else { "tech_researched" }, civ.clone());
     }
     watch.researched = now;
+    let rung = bells(sim, player);
+    if rung.difference(&watch.bells).next().is_some() {
+        cues.event("town_bell", civ.clone());
+    }
+    // A building that fell has not called anyone back.
+    if watch
+        .bells
+        .difference(&rung)
+        .any(|&id| sim.unit(id).is_some())
+    {
+        cues.event("town_recall", civ.clone());
+    }
+    watch.bells = rung;
     let hp = own_hp(sim);
     let hurt = hp
         .iter()

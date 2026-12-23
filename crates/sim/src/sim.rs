@@ -600,6 +600,11 @@ impl Sim {
                 {
                     self.units[i].auto_target = false;
                     self.units[i].home = None;
+                    // Another errand than going inside: the work it left is
+                    // forgotten (`00537880`).
+                    if !matches!(c.payload, CommandPayload::Garrison { .. }) {
+                        self.units[i].work = None;
+                    }
                 }
             }
         }
@@ -680,6 +685,10 @@ impl Sim {
                 }
             }
             CommandPayload::Ungarrison { building } => self.order_ungarrison(player, *building),
+            CommandPayload::TownBell { building, ring } => {
+                self.order_bell(player, *building, *ring)
+            }
+            CommandPayload::BackToWork { building } => self.order_back_to_work(player, *building),
             CommandPayload::Gather { units, target } => {
                 let Some(site) = self.unit(*target) else {
                     let reason = Rejection::UnknownUnit(*target);

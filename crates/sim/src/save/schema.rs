@@ -112,6 +112,13 @@ pub struct UnitSave {
     pub auto_target: bool,
     #[serde(default)]
     pub home: Option<[i64; 2]>,
+    /// What a villager that went into a building was doing: the target and
+    /// where (raw fixed-point `[ne, se]`).
+    #[serde(default)]
+    pub work: Option<(Option<u32>, [i64; 2])>,
+    /// Whether the Town Center's bell has called into this building.
+    #[serde(default)]
+    pub bell: bool,
     /// Units inside it; saves from before garrisons have none.
     #[serde(default)]
     pub garrisoned: Vec<UnitSave>,
