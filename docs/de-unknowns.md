@@ -74,9 +74,10 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** the executable, or measure in DE.
 
 ### U-COMBAT-6 When the damage lands, and the swing
-- **Ours:** the damage lands at the start of the attack. The attacker then stands still for the rest of its attack animation before it chases (the swing). A new order takes effect at once.
-- **Known:** the `.dat` has `frame_delay` (the frame where the hit lands) and `interrupt_frame`, both parsed.
-- **Find it:** measure in DE (the TODO "Attack swing" item says how).
+- **Known (executable):** the attack action (`00401930`, `004015f0`, `00402230`) shows the attack graphic in a loop (the unit's set-graphic, `0048cae0`, does not restart a graphic already shown; the animation is `0041b2c0`). When the reload has passed, it starts the reload again, then strikes when the animation passes the strike frame: half the frame count without a projectile, `frame_delay` with one. After the strike it lets the loop finish (or the reload pass). While it waits, a shooter shows its standing graphic and a melee unit keeps swinging. A melee blow is not checked for range again.
+- **Ours:** the same (`swing_at`, `combat.rs`), except that turning to face the target takes no time, a shooter's reload starts with its animation, and a new order to another target drops an armed blow.
+- **Not read:** whether anything else restarts the animation in a fight, which would change when melee blows land.
+- **Find it:** time a long fight in AoK (two militia, or a villager on a building, counting hits against swings).
 
 ### U-COMBAT-7 Choosing targets
 - **Ours:** an idle military unit attacks the nearest enemy in its line of sight, with ties going to the lower id. Villagers never seek fights (`seek_enemy`, `combat.rs`). There are no stances.
@@ -544,6 +545,8 @@ The key of each unit, building and technology is the letter in AoK's language fi
 
 Units, graphics and building sounds are found through the data file's sound table and played from `sounds.drs`. The interface and game events (button click, error, age up, civilisation jingle, under attack) are not named in the data file; only `tech_researched` is mapped (to `ready.wav`, by its name). The rest and the sounds of `interfac.drs` (50300 to 50367) wait for the executable's sound table. The music is MP3 in `GAME/SOUND/STREAM`, which the game cannot play yet, so there is none. 35 sound files the table names are not in `sounds.drs`.
 
+How often a sound plays is read from the executable (`0x51ff10`: each file's chance in the data file is a percentage, and the rest is silence). Two things it does are not copied: it fades a sound by its screen distance from the view (`0x52c240`: full within 1000 pixels, then fading; ours is heard up to three view half-widths away), and it takes a graphic's own `replay_delay` (boar 0.5 s, wolf 1 s) into the animation's loop, which ours does not.
+
 ## U-DELETE-1: deleting a foundation, a building or a unit
 
 AoK's Delete key kills the player's selected objects. The game sets their hit points to 0 and lets the tick's death clean-up remove them (carcass, garrison ejected, defeat check); no refund is paid, also for a foundation. Whether AoK refunds some of a foundation's cost, and whether the Wonder or other units are barred from deletion, is not read from the executable. Source to read: the executable's delete-object command.
@@ -562,3 +565,10 @@ AoK's Delete key kills the player's selected objects. The game sets their hit po
 ## U-FARM-RENEW-1: automatic renewal of an emptied farm
 
 Ordered by the user; AoK has no such rule. The game renews a farm at the tick it empties when its owner can pay the farm's whole cost at that moment; the farm takes its full food at once. There is no per-player toggle, and no queue for an owner who lacks the wood later (the farm is dead, as in AoK). DE's exact rule (when it pays, whether it waits for wood) is not read.
+
+## U-SCROLL-1: scrolling with the mouse at the screen's edges
+
+Read in `EMPIRES2.EXE` (the main view's scroll, `005df040`): the pointer scrolls when it is within a margin of the window's edge (program info `+0x8c8`), only while the game is in the foreground and neither mouse button is down; both axes apply at once, at the same speed in screen pixels; the step grows with the elapsed time over the "Scroll Speed" option (`+0x8d4`, 10 to 200) up to a cap (`+0x8d0`). `cursors.slp` has no scroll arrows.
+
+Not read: the margin's width, the default speed and the cap. Stand-ins: a margin of 4 pixels, and the arrow keys' speed, with no option to change it. The pointer is confined to the window during a match, as the original full screen held it.
+

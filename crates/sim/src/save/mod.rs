@@ -24,6 +24,7 @@ mod v11;
 mod v12;
 mod v13;
 mod v14;
+mod v15;
 mod v2;
 mod v3;
 mod v4;
@@ -42,7 +43,7 @@ pub use compat::{Compat, check};
 pub use schema::*;
 
 /// The save file format written by this game.
-pub const SAVE_FORMAT: u32 = 15;
+pub const SAVE_FORMAT: u32 = 16;
 /// The game version, written into every save.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -295,6 +296,9 @@ pub fn from_text(text: &str) -> Result<SaveFile, SaveError> {
     } else if format == 14 {
         let old: v14::SaveFile = ron::from_str(text).map_err(parse_err)?;
         Ok(old.migrate())
+    } else if format == 15 {
+        let old: v15::SaveFile = ron::from_str(text).map_err(parse_err)?;
+        Ok(old.migrate())
     } else if format > SAVE_FORMAT {
         Err(SaveError::TooNew { format })
     } else {
@@ -346,6 +350,8 @@ mod tests {
             supply_left: Some(7),
             carrying: Some((2, -300)),
             cooldown: 3,
+            swing: 0,
+            stroke: 0,
             construction: Some(i64::MIN),
             task,
             path: vec![[1, -2], [i64::MAX, 0]],
