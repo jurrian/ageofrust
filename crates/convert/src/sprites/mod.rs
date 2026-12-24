@@ -272,7 +272,8 @@ impl Art<'_> {
 
 /// The frames of every angle from the stored ones: with more than one
 /// angle, AoK stores angles 0 to n/2 and angle k past those is angle n - k
-/// mirrored.
+/// mirrored. The arrow stores one short of that (angles 0 to n/2 - 1, no
+/// north): the one before north stands in for it.
 fn all_angles(
     stored: Vec<Option<pack::Image>>,
     angles: u16,
@@ -280,10 +281,14 @@ fn all_angles(
 ) -> Vec<Option<pack::Image>> {
     let (n, per) = (usize::from(angles), usize::from(per_angle));
     let kept = if n > 1 { n / 2 + 1 } else { n };
-    if stored.len() < kept * per || n <= 1 {
+    if n <= 1 || stored.len() < (kept - 1) * per {
         return stored.into_iter().take(n * per).collect();
     }
-    let mut out = stored[..kept * per].to_vec();
+    let mut out = stored[..stored.len().min(kept * per)].to_vec();
+    if out.len() < kept * per {
+        let last = out[out.len() - per..].to_vec();
+        out.extend(last);
+    }
     for k in kept..n {
         let from = n - k;
         for f in 0..per {
@@ -623,7 +628,26 @@ mod tests {
     use crate::dat::units::{CombatPart, CombatTail, UnitCommand};
     use crate::map::sample;
 
-    use super::villager_jobs;
+    use super::{all_angles, villager_jobs};
+
+    #[test]
+    fn a_graphic_without_its_north_angle_is_still_mirrored() {
+        let image = |width: u32| {
+            Some(crate::sprites::pack::Image {
+                width,
+                height: 1,
+                rgba: vec![0; width as usize * 4],
+                mask: None,
+                anchor_x: 0,
+                anchor_y: 0,
+            })
+        };
+        // 8 angles with 4 stored: north stands in from the one before, and
+        // the eastern three mirror the western ones.
+        let all = all_angles((1..=4).map(image).collect(), 8, 1);
+        let widths: Vec<u32> = all.iter().map(|i| i.as_ref().unwrap().width).collect();
+        assert_eq!(widths, [1, 2, 3, 4, 4, 4, 3, 2]);
+    }
 
     #[test]
     fn villager_jobs_come_from_the_variants() {
