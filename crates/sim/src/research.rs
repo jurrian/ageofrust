@@ -47,18 +47,21 @@ impl Sim {
             return false;
         };
         let t = self.data.tech(tech);
-        let queued = self
-            .units
-            .iter()
-            .filter(|u| u.owner == Some(player))
-            .any(|u| u.queue.contains(&Production::Tech(tech)));
+        // Looking through every unit's queue comes last: the computer player
+        // asks this of all its buildings for every technology.
+        let queued = || {
+            self.units
+                .iter()
+                .filter(|u| u.owner == Some(player))
+                .any(|u| u.queue.contains(&Production::Tech(tech)))
+        };
         b.owner == Some(player)
             && b.is_complete()
             && t.researched_at_ids.contains(&b.unit_type)
             && self.requirements_met(player, tech)
             && !self.has_researched(player, tech)
             && self.is_tech_available(player, tech)
-            && !queued
+            && !queued()
     }
 
     /// Whether the research building `building` lists `tech` for `player`, as
