@@ -98,7 +98,7 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 
 ### U-COMBAT-10 Defeat (Conquest)
 - **Known:** The Age of Kings' help text (strings 9823, 30568, 30651) says Conquest asks to destroy all villagers, military units, boats and buildings, and spares Trade Carts, Trade Cogs, Transport Ships, Fishing Ships, Farms, Fish Traps, relics, Gates and walls (30651 leaves carts, farms, fish traps and gates out of its list).
-- **Ours:** a player is defeated when none of their units is left outside AoK's classes 19, 2, 20, 21, 49, 42, 39 and 27, or an animal such as their sheep (`CONQUEST_SPARES`, `crates/sim/src/combat.rs`). Standard's Wonder and relic victories, Time limit and Score are not built.
+- **Ours:** a player is defeated when none of their units is left outside AoK's classes 19, 2, 20, 21, 49, 42, 39 and 27, or an animal such as their sheep (`CONQUEST_SPARES`, `crates/sim/src/combat.rs`). Standard's Wonder and relic victories, Time limit and Score are not built. The match is over once at most one player is left (`Sim::is_over`), as AoK's victory check does without teams (`005e68e0`: one side left), and the world then stops (game screen `004db890` stops updating it). A beaten player watches on while two or more others play. The check runs after every death and every conversion.
 - **Unknown:** the executable's own check (the classes it reads, whether sheep and units inside a transport or building count); the help texts disagree on carts, farms and gates.
 - **Find it:** the defeat check in `EMPIRES2.EXE` (`FUN_00588c00` and `FUN_00589290` list classes 3, 27, 39, 49, 4, 21, 2, 19, 20 but are AI helpers, not the defeat rule).
 

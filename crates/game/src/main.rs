@@ -766,6 +766,12 @@ impl Game {
     pub fn paused(&self) -> bool {
         self.menu_open && matches!(self.net, Net::Offline)
     }
+
+    /// Whether the match is decided and the game stands still for good. A
+    /// scripted run (`--exit-at`) goes on to its tick.
+    pub fn over(&self) -> bool {
+        self.stop_at.is_none() && self.sim.is_over()
+    }
 }
 
 /// How long the reason for a refused order stays on screen.
@@ -1116,11 +1122,13 @@ fn advance_simulation(
     if game.stop_at == Some(game.sim.tick()) {
         return;
     }
+    let scripted = game.stop_at.is_some();
     match &mut game.net {
         Net::Offline => {
             while game.accumulator >= tick
                 && steps < MAX_TICKS_PER_FRAME
                 && game.stop_at != Some(game.sim.tick())
+                && !game.over()
             {
                 let at = game.sim.tick();
                 let mut commands: Vec<Command> = game
@@ -1169,6 +1177,7 @@ fn advance_simulation(
                 while game.accumulator >= tick
                     && steps < MAX_TICKS_PER_FRAME
                     && game.stop_at != Some(game.sim.tick())
+                    && (scripted || !game.sim.is_over())
                 {
                     let at = game.sim.tick();
                     let Some(commands) = session.ready(at) else {
@@ -1190,7 +1199,10 @@ fn advance_simulation(
                 }
                 Ok::<(), NetError>(())
             })();
-            if let Err(e) = result {
+            // Once the match is over the others may leave as they like.
+            if let Err(e) = result
+                && (matches!(e, NetError::Desync { .. }) || scripted || !game.sim.is_over())
+            {
                 let mut message = e.to_string();
                 if let NetError::Desync {
                     tick,
@@ -1216,7 +1228,11 @@ fn advance_simulation(
         }
         Net::Hosting(_) | Net::Joining(_) | Net::Ended(_) => game.accumulator = Duration::ZERO,
     }
-    if steps == MAX_TICKS_PER_FRAME {
+    if game.over() {
+        // No order is carried out any more; show the last tick as it ended.
+        game.pending.clear();
+        game.accumulator = tick;
+    } else if steps == MAX_TICKS_PER_FRAME {
         game.accumulator = Duration::ZERO;
     }
     if let Some((_, left)) = &mut game.feedback {
@@ -1635,9 +1651,14 @@ fn animate_sprites(
         let wall_angle =
             (sim.type_of(unit).class == oar_sim::build::WALL_CLASS).then(|| sim.wall_variant(unit));
         let player = unit.owner.map_or(0, |p| usize::from(p.0));
-        // Each unit's animation starts at its own phase.
-        let elapsed =
-            (time.elapsed_secs() + (unit.id.0 % 97) as f32 * 0.37) * game.data.game_speed.to_f32();
+        // Each unit's animation starts at its own phase; a finished match
+        // holds its frame.
+        let clock = if game.over() {
+            game.sim.tick() as f32 / oar_sim::TICKS_PER_SECOND as f32
+        } else {
+            time.elapsed_secs()
+        };
+        let elapsed = (clock + (unit.id.0 % 97) as f32 * 0.37) * game.data.game_speed.to_f32();
         let alpha = if unit.is_complete() { 1.0 } else { 0.5 };
         while sprited.parts.len() < layers.len() {
             let part = commands
@@ -2206,6 +2227,35 @@ mod tests {
         );
         assert!(h.sim.tick() > 0 && g.sim.tick() > 0, "both simulate");
         assert!(!matches!(h.net, Net::Ended(_)) && !matches!(g.net, Net::Ended(_)));
+        // The guest resigns: both stop on the same tick, and neither waits for
+        // the other, nor minds when it leaves.
+        guest
+            .world_mut()
+            .resource_mut::<Game>()
+            .pending
+            .push(oar_sim::CommandPayload::Resign);
+        for _ in 0..200 {
+            host.update();
+            guest.update();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let over_at = host.world().resource::<Game>().sim.tick();
+        assert!(host.world().resource::<Game>().sim.is_over());
+        assert_eq!(guest.world().resource::<Game>().sim.tick(), over_at);
+        for _ in 0..20 {
+            host.update();
+            guest.update();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(host.world().resource::<Game>().sim.tick(), over_at);
+        drop(guest);
+        for _ in 0..20 {
+            host.update();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let h = host.world().resource::<Game>();
+        assert_eq!(h.sim.tick(), over_at);
+        assert!(matches!(h.net, Net::Playing(_)), "no network complaint");
     }
 
     #[test]
@@ -2314,6 +2364,19 @@ mod tests {
         assert!(!app.world().resource::<Game>().menu_open);
         tick_after_a_while(&mut app);
         assert!(tick_after_a_while(&mut app) > paused_at, "running again");
+    }
+
+    #[test]
+    fn a_decided_match_stops() {
+        let mut app = playing(Mode::Offline);
+        app.world_mut()
+            .resource_mut::<Game>()
+            .pending
+            .push(oar_sim::CommandPayload::Resign);
+        tick_after_a_while(&mut app);
+        let over_at = tick_after_a_while(&mut app);
+        assert!(app.world().resource::<Game>().sim.is_over());
+        assert_eq!(tick_after_a_while(&mut app), over_at, "stopped");
     }
 
     #[test]

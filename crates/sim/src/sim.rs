@@ -462,6 +462,15 @@ impl Sim {
         self.defeated[usize::from(player.0)]
     }
 
+    /// Whether the match is decided, as The Age of Kings' victory check
+    /// (`005e68e0`) has it: someone is beaten and at most one player is left.
+    /// There are no teams. The game stops stepping the simulation then;
+    /// [`Sim::step`] itself still runs.
+    pub fn is_over(&self) -> bool {
+        let left = self.defeated.iter().filter(|&&d| !d).count();
+        left <= 1 && left < self.defeated.len()
+    }
+
     /// Applies the commands for the current tick, advances one tick and returns the new checksum.
     ///
     /// Commands apply ordered by player, then in the given order. If any command
@@ -1006,6 +1015,24 @@ pub(crate) mod tests {
             Sim::new(data(), &bad).unwrap_err(),
             SetupError::UnknownTerrain
         );
+    }
+
+    #[test]
+    fn the_match_is_over_when_one_player_is_left() {
+        let mut s = Sim::new(
+            data(),
+            &GameSetup {
+                players: 3,
+                civs: vec![CivId(0); 3],
+                ..setup(1)
+            },
+        )
+        .unwrap();
+        assert!(!s.is_over());
+        s.step(&[resign(0, 1)]).unwrap();
+        assert!(!s.is_over(), "the other two play on");
+        s.step(&[resign(1, 2)]).unwrap();
+        assert!(s.is_over());
     }
 
     #[test]
