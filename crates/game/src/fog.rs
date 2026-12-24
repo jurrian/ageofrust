@@ -20,6 +20,14 @@ pub enum TileFog {
     Visible,
 }
 
+/// The tiles of another player's (or nobody's) building or resource: where
+/// it is drawn from memory once they are out of sight.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Site {
+    anchor: Tile,
+    size: u8,
+}
+
 /// What one player has explored and sees.
 #[derive(Debug)]
 pub struct Fog {
@@ -162,6 +170,29 @@ impl Fog {
             || unit.owner == Some(player)
             || self.in_sight(sim, unit)
             || (is_static(sim, unit) && self.seen.contains(&unit.id))
+    }
+
+    /// The [`Site`] of `unit` if `player` can come to remember it.
+    pub fn site(&self, sim: &Sim, player: PlayerId, unit: &Unit) -> Option<Site> {
+        (unit.owner != Some(player) && is_static(sim, unit)).then(|| Site {
+            anchor: unit.pos.tile(),
+            size: sim.type_of(unit).footprint.unwrap_or(1),
+        })
+    }
+
+    /// Whether the player sees any tile of `site` now.
+    pub fn sees_site(&self, site: Site) -> bool {
+        self.all
+            || footprint_tiles(site.anchor, site.size).any(|t| self.tile(t) == TileFog::Visible)
+    }
+
+    /// Whether `player` sees `unit` only as remembered: it shows, frozen and
+    /// dimmed, but nothing of it is in sight.
+    pub fn remembers(&self, sim: &Sim, player: PlayerId, unit: &Unit) -> bool {
+        self.seen.contains(&unit.id)
+            && self
+                .site(sim, player, unit)
+                .is_some_and(|site| !self.sees_site(site))
     }
 
     /// Marks every tile explored (AoK's `marco`): the map shows as seen once,
@@ -434,6 +465,27 @@ mod tests {
         assert!(!shows(&fog, &away, 1));
         assert!(shows(&fog, &away, 2) && shows(&fog, &away, 3));
         assert!(shows(&fog, &away, 0), "own units always show");
+    }
+
+    #[test]
+    fn what_left_sight_is_drawn_from_memory() {
+        let house = |ne| {
+            sim(vec![
+                unit(Some(ME), VILLAGER, ne, ne),
+                unit(Some(THEM), HOUSE, 10, 12),
+            ])
+        };
+        let (near, away) = (house(10), house(30));
+        let mut fog = seen(&near);
+        let theirs = |sim: &Sim| sim.unit(UnitId(1)).unwrap().clone();
+        let site = fog.site(&near, ME, &theirs(&near)).expect("their building");
+        assert!(!fog.remembers(&near, ME, &theirs(&near)), "in sight");
+        assert!(fog.sees_site(site));
+        fog.update(&away, ME);
+        assert!(fog.remembers(&away, ME, &theirs(&away)));
+        assert!(!fog.sees_site(site), "what stood there stays unknown");
+        let mine = away.unit(UnitId(0)).unwrap();
+        assert!(fog.site(&away, ME, mine).is_none(), "own units are live");
     }
 
     #[test]

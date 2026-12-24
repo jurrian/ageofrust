@@ -1000,7 +1000,7 @@ struct TerrainLooks {
 /// The foundation terrain drawn under a building's tiles (a farm is only
 /// this), until the building is gone.
 #[derive(Component)]
-struct Foundation(UnitId);
+struct Foundation(UnitId, Option<fog::Site>);
 
 /// Spawns the foundation of a building that has none, and removes those of
 /// buildings that are gone; each shows where the fog shows its building.
@@ -1025,6 +1025,9 @@ fn draw_foundations(
                 };
                 visibility.set_if_neq(shown);
             }
+            // Gone out of sight: it stays until the player looks again.
+            None if *visibility != Visibility::Hidden
+                && foundation.1.is_some_and(|s| !game.fog.sees_site(s)) => {}
             None => commands.entity(entity).despawn(),
         }
     }
@@ -1050,13 +1053,21 @@ fn draw_foundations(
             .get(t)
             .copied()
             .unwrap_or(terrain::TEXTURE_TILES);
-        let mesh = terrain::chunk_mesh(&tiles, Vec2::ZERO, repeat, |_| [1.0; 4]);
+        // A terrain chunk, so that it dims with the ground around it.
+        let (_, (chunk, mesh, mut place)) = terrain::TerrainChunk::spawn(
+            terrain::ChunkTiles { terrain: t, tiles },
+            repeat,
+            &game.fog,
+            &mut meshes,
+        );
+        // Above the ground, below every unit.
+        place.translation.z = 0.5;
         commands.spawn((
-            Foundation(unit.id),
-            Mesh2d(meshes.add(mesh)),
+            Foundation(unit.id, game.fog.site(sim, game.player, unit)),
+            chunk,
+            mesh,
             MeshMaterial2d(material.clone()),
-            // Above the ground, below every unit.
-            Transform::from_translation(Vec3::new(0.0, 0.0, 0.5)),
+            place,
             Visibility::Hidden,
             DespawnOnExit(AppState::Playing),
         ));
@@ -1304,8 +1315,23 @@ fn draw_units(
 ) {
     let tick = content::tick_duration(&game.data);
     let alpha = (game.accumulator.as_secs_f32() / tick.as_secs_f32()).min(1.0);
-    for (entity, view, mut transform, mut visibility, sprited, voice) in &mut views {
+    for (entity, view, mut transform, mut visibility, mut sprited, voice) in &mut views {
         let Some(unit) = game.sim.unit(view.0) else {
+            // Gone while out of sight, it stays as remembered until the
+            // player looks again, then is just not there.
+            if *visibility != Visibility::Hidden
+                && let Some(s) = sprited.as_mut()
+                && let Some(site) = s.site
+            {
+                if !game.fog.sees_site(site) {
+                    s.ghost = true;
+                    continue;
+                }
+                if s.ghost {
+                    commands.entity(entity).despawn();
+                    continue;
+                }
+            }
             // A unit that went inside a building has not died: its view just
             // goes, and a new one appears when it comes out.
             if game.sim.garrisoned_in(view.0).is_some() {
@@ -1358,6 +1384,9 @@ fn draw_units(
             Visibility::Hidden
         };
         visibility.set_if_neq(shown);
+        if let Some(s) = sprited.as_mut() {
+            s.site = game.fog.site(&game.sim, game.player, unit);
+        }
         let from = view::screen_of(game.previous.get(&unit.id).copied().unwrap_or(unit.pos));
         let to = view::screen_of(unit.pos);
         let p = from.lerp(to, alpha) + footprint_offset(&game.sim, unit);
@@ -1393,6 +1422,12 @@ struct Sprited {
     owner: Option<usize>,
     /// A wild animal: it dies with its death animation, and a carcass appears.
     animal: bool,
+    /// Where it stands, if it can be remembered in the fog.
+    site: Option<fog::Site>,
+    /// Its parts show it as it was when it left sight; they are not redrawn.
+    frozen: bool,
+    /// It is gone, but the player has not seen that.
+    ghost: bool,
 }
 
 /// What is left of a dead unit: its death graphic playing once, then fading.
@@ -1443,9 +1478,16 @@ fn animate_sprites(
         let Some(unit) = sim.unit(view.0) else {
             continue;
         };
-        // Units out of sight or off screen are not animated.
+        // What is out of sight is drawn once as it was, and then left alone.
+        let remembered = game.fog.remembers(sim, game.player, unit);
+        if !remembered {
+            sprited.frozen = false;
+        } else if sprited.frozen {
+            continue;
+        }
+        // Units never seen or off screen are not animated.
         if *shown == Visibility::Hidden
-            || !viewport.shows(place.translation.truncate(), view::CULL_MARGIN)
+            || (!remembered && !viewport.shows(place.translation.truncate(), view::CULL_MARGIN))
         {
             for &part in &sprited.parts {
                 if let Ok((_, _, mut visibility)) = part_sprites.get_mut(part) {
@@ -1596,8 +1638,17 @@ fn animate_sprites(
             && sprites::graphic_for(graphics, role, job, carrying)
                 .and_then(|name| sheets.manifest.graphics.get(name))
                 .is_some_and(|g| g.random_facet);
+        let tint = if remembered {
+            terrain::fogged_tint()
+        } else {
+            Color::WHITE
+        };
+        // Whether every part could be drawn: its sheets may still be loading.
+        let mut complete = true;
         for (i, &part) in sprited.parts.iter().enumerate() {
             let Ok((mut sprite, mut transform, mut visibility)) = part_sprites.get_mut(part) else {
+                // Spawned this frame.
+                complete = false;
                 continue;
             };
             let shown = layers.get(i).and_then(|(name, dx, dy)| {
@@ -1629,11 +1680,14 @@ fn animate_sprites(
                 if frame.w == 0 || frame.h == 0 {
                     return None;
                 }
-                let image = cache.get(&sheets.dir, name, player, &mut images)?;
+                let image = cache.get(&sheets.dir, name, player, &mut images);
+                complete &= image.is_some() || cache.is_settled(name, player);
+                let image = image?;
                 let local = (index % usize::from(graphic.frames_per_angle.max(1))) as u16;
                 Some((image, *frame, *dx, *dy, name, local))
             });
             if let (Some(sounds), Some((.., name, local))) = (sounds, &shown)
+                && !remembered
                 && game.fog.shows(sim, game.player, unit)
             {
                 let last = sound_frames
@@ -1663,7 +1717,7 @@ fn animate_sprites(
                         (frame.x + frame.w) as f32,
                         (frame.y + frame.h) as f32,
                     ));
-                    let color = Color::WHITE.with_alpha(alpha);
+                    let color = tint.with_alpha(alpha);
                     // Only changes count: a changed sprite is prepared again
                     // for drawing.
                     if sprite.image != image || sprite.rect != rect || sprite.color != color {
@@ -1684,6 +1738,7 @@ fn animate_sprites(
                 }
             }
         }
+        sprited.frozen = remembered && complete;
     }
     sound_frames.retain(|part, _| seen.contains(part));
 }
@@ -1784,7 +1839,13 @@ fn animate_corpses(
                         (frame.x + frame.w) as f32,
                         (frame.y + frame.h) as f32,
                     ));
-                    sprite.color = Color::WHITE.with_alpha(alpha);
+                    // What lies in the fog is as dim as the ground.
+                    let at = view::phys_of(place.translation.truncate()).tile();
+                    let tint = match game.fog.tile(at) {
+                        fog::TileFog::Visible => Color::WHITE,
+                        _ => terrain::fogged_tint(),
+                    };
+                    sprite.color = tint.with_alpha(alpha);
                     transform.translation = sprites::frame_offset(&frame, 0, 0).extend(0.0);
                     commands.entity(part).insert(Visibility::Inherited);
                 }
@@ -1825,7 +1886,11 @@ fn draw_health(game: Res<Game>, views: Query<(&UnitView, &Transform)>, mut gizmo
             continue;
         };
         let t = game.sim.type_of(unit);
-        if unit.hp >= t.hp || !game.fog.shows(&game.sim, game.player, unit) {
+        // Nothing of what is only remembered is live, its health neither.
+        if unit.hp >= t.hp
+            || !game.fog.shows(&game.sim, game.player, unit)
+            || game.fog.remembers(&game.sim, game.player, unit)
+        {
             continue;
         }
         let width = (t.radius.to_f32() * 2.0).max(0.5) * view::TILE_W / 2.0;

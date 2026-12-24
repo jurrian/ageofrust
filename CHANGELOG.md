@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- What lies in the fog of war is darkened like the ground around it: buildings, their foundations, trees, mines and rubble are no longer bright. Other players' buildings and resources look as you last saw them, without moving, until you see the spot again, even if they were destroyed meanwhile.
+
 ## [0.52.0] - 2026-12-24
 
 ### Changed

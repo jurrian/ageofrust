@@ -296,7 +296,6 @@ fn finished<T>(task: &mut Task<T>) -> Option<T> {
 
 impl SheetCache {
     /// Whether the sheet's fate is known: loaded, or failed to load.
-    #[cfg(test)]
     pub fn is_settled(&self, name: &str, player: usize) -> bool {
         self.tinted.contains_key(&(name.to_string(), player))
     }
