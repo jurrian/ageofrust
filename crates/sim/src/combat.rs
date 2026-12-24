@@ -154,6 +154,7 @@ impl Sim {
     pub(crate) fn fight(&mut self, i: usize, target: UnitId) {
         let Some(j) = self.index_of(target).filter(|&j| self.units[j].hp > 0) else {
             self.idle(i);
+            self.take_up_work(i);
             return;
         };
         // A target that changed sides (converted by a monk) is a friend now.
@@ -680,7 +681,7 @@ impl Sim {
     }
 
     /// Unit `j` takes `damage` from `attacker`, who was at `origin`; an
-    /// animal that survives reacts.
+    /// animal or a civilian that survives reacts.
     pub(crate) fn strike(&mut self, j: usize, damage: u32, attacker: UnitId, origin: Phys2) {
         self.units[j].hp = self.units[j].hp.saturating_sub(damage);
         // The target remembers what hit it, for a minute (`00413810`).
@@ -702,7 +703,8 @@ impl Sim {
         }
     }
 
-    /// What an animal does when `attacker`, at `origin`, has hit it. How far
+    /// What a unit does when `attacker`, at `origin`, has hit it (civilians:
+    /// see `flee.rs`). How far
     /// and how long DE's prey runs, and whether a boar ever gives up, are not
     /// in DE's data and have not been measured on DE: these are stand-ins.
     fn react(&mut self, attacker: UnitId, origin: Phys2, animal: usize) {
@@ -712,7 +714,8 @@ impl Sim {
                 self.units[animal].task = Task::Attack { target: attacker };
                 self.units[animal].path.clear();
             }
-            Some(Animal::FightsBack | Animal::Stands) | None => {}
+            Some(Animal::Stands) | None => self.civilian_hit(animal, attacker, origin),
+            Some(Animal::FightsBack) => {}
         }
     }
 
@@ -834,7 +837,13 @@ impl Sim {
             if let Task::Attack { target } = self.units[i].task
                 && self.index_of(target).is_none()
             {
-                // A hunter goes on to gather what it killed.
+                // A villager that fought an animal off goes back to work, a
+                // hunter goes on to gather what it killed.
+                if self.units[i].work.is_some() {
+                    self.idle(i);
+                    self.take_up_work(i);
+                    continue;
+                }
                 match left.get(&target) {
                     Some(&carcass) if self.hunts(i) => self.start_gather(i, carcass),
                     _ => self.idle(i),
@@ -897,6 +906,8 @@ mod tests {
         for &(t, h) in hp {
             data.unit_types[usize::from(t.0)].hp = h;
         }
+        // These tests' villagers stand and take it (flee.rs tests the walk).
+        data.unit_types[usize::from(VILLAGER.0)].class = 0;
         Arc::new(data)
     }
 

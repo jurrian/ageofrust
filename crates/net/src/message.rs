@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 /// what the simulation does: peers on different releases would start together
 /// and then drift apart. 2: `Reseed`, and gatherers keep to sites they may use.
 /// 3: `Garrison` and `Ungarrison`. 82: the Town Center's bell and back to work.
-/// 83: the computer player's difficulty.
-pub const PROTOCOL_VERSION: u32 = 83;
+/// 83: the computer player's difficulty. 85: civilians walk away when hit.
+pub const PROTOCOL_VERSION: u32 = 85;
 
 /// A message between peers.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]

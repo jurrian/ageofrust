@@ -578,6 +578,14 @@ Ordered by the user; AoK has no such rule. The game renews a farm at the tick it
 
 **Find it:** the rest of the `.per` files; the three functions named.
 
+## U-FLEE-1: units that walk away when attacked
+
+**Known** (`EMPIRES2.EXE`): the unit's AI is picked by its class (`00535ee0`); the attacked notification (500) goes to it. A human player's villager (`00585060`): an enemy's blow makes it keep its order on a stack, walk `00416610`'s distance (twice its speed in tiles, away from the sum of the offsets to those that attacked it, with up to 5 tries 3 tiles around where it cannot go) and take the order up again, unless it walks where it was sent (or orders 717 and 718), attacks, or (order 713, gather) is in action states 12 or 15; a gaia attacker is fought instead. Trade carts and cogs (`00586b30`) and fishing ships (`00587470`) walk away only without an order when a human's, with one too when a computer's; transports (`005870b0`) and monks (`00417a40`) only without an order; livestock (class 58) have no unit AI and never move. Computer players' villagers ignore the notification in the unit AI (their tactical AI answers; `00585c50` sends a villager into a Town Center or tower within 10 tiles, else it walks).
+
+**Ours:** the above for a human's units (`crates/sim/src/flee.rs`), and computer players' units take a blow the same way (their AoK reaction is not read). Asked for by the user, beyond AoK: trading carts and fishing ships at work walk away and then go on; livestock walk away from anyone but a gatherer. The villager's order 713 states 12 and 15 are taken to be hunting moves and not modelled. Not built: AoK's idle friends within 3 tiles going for the attacker (`00417250`), and the neighbours that flee with a computer's unit under a warship's fire (`00416610`).
+
+**Find it:** the computer player's handling of notification 0x201; the action states behind vtable slot `0x150`.
+
 ## U-SCROLL-1: scrolling with the mouse at the screen's edges
 
 Read in `EMPIRES2.EXE` (the main view's scroll, `005df040`): the pointer scrolls when it is within a margin of the window's edge (program info `+0x8c8`), only while the game is in the foreground and neither mouse button is down; both axes apply at once, at the same speed in screen pixels; the step grows with the elapsed time over the "Scroll Speed" option (`+0x8d4`, 10 to 200) up to a cap (`+0x8d0`). `cursors.slp` has no scroll arrows.

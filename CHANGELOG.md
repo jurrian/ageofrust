@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Changed
+
+- Units that do not fight walk away when they are attacked. As in The Age of Kings, a working villager runs a few steps and goes back to its work, an idle one stays where it ran to, idle monks and transport ships move off, and a villager fights off a wild animal. Your orders to move, attack or go inside are kept. Unlike AoK, trading carts and fishing ships at work, and sheep struck by anyone but a gatherer, walk away too. Network play needs this version on both sides.
+
 ## [0.50.1] - 2026-12-23
 
 ### Fixed
