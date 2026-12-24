@@ -12,7 +12,8 @@ use oar_core::{Fixed, Phys2, Tile};
 use oar_data::{Animal, Attack, GameData, MELEE, PIERCE, UnitType};
 
 use crate::command::{PlayerId, Rejected, Rejection, TICKS_PER_SECOND};
-use crate::pathfinding::find_path;
+use crate::grid::Grid;
+use crate::pathfinding::{connects, find_path, tiles_next_to};
 use crate::sim::Sim;
 use crate::unit::{STROKE_ARMED, STROKE_RECOVERING, Task, UnitId};
 
@@ -278,7 +279,10 @@ impl Sim {
             };
             match path {
                 Some(path) if !path.is_empty() => self.units[i].path = path,
-                _ => match self.path_into_range(i, j) {
+                _ => match self
+                    .path_into_range(i, j)
+                    .filter(|_| matches!(self.units[i].task, Task::Attack { .. }))
+                {
                     Some(path) => self.units[i].path = path,
                     None => {
                         self.idle(i);
@@ -290,40 +294,79 @@ impl Sim {
         self.walk(i);
     }
 
+    /// Whether `unit`, ordered to attack `target`, has it in range or a way
+    /// into range; an order that fails this only leaves it standing. For the
+    /// computer player, which has to choose another target.
+    pub fn can_reach(&self, unit: UnitId, target: UnitId) -> bool {
+        let (Some(i), Some(j)) = (self.index_of(unit), self.index_of(target)) else {
+            return false;
+        };
+        if self.type_of(&self.units[i]).attack.is_none() {
+            return false;
+        }
+        if self.gap(i, j) <= self.attack_against(i, j).0.range + contact() {
+            return true;
+        }
+        let grid = self.grid_of(i);
+        let at = self.units[j].pos.tile();
+        let goals = match self.type_of(&self.units[j]).footprint {
+            Some(size) => tiles_next_to(&grid, (at, size)),
+            None => vec![at],
+        };
+        connects(&grid, self.units[i].pos, &goals)
+            || connects(
+                &grid,
+                self.units[i].pos,
+                &self.tiles_to_shoot_from(i, j, &grid),
+            )
+    }
+
+    /// The passable tiles unit `i` can shoot unit `j` from; none for melee,
+    /// which has to get there itself.
+    fn tiles_to_shoot_from(&self, i: usize, j: usize, grid: &Grid) -> Vec<Tile> {
+        let attack = self.attack_against(i, j).0;
+        if attack.range <= Fixed::ONE {
+            return Vec::new();
+        }
+        let (range, min_range) = (attack.range, attack.min_range);
+        let target = self.units[j].pos.tile();
+        let size = i32::from(self.type_of(&self.units[j]).footprint.unwrap_or(1));
+        let around = crate::buckets::tiles_up(range) + size;
+        (-around..=around)
+            .flat_map(|se| (-around..=around).map(move |ne| (ne, se)))
+            .map(|(ne, se)| Tile::new(target.ne + ne, target.se + se))
+            .filter(|&t| {
+                let gap = self.gap_at(i, t.center(), j);
+                grid.cost(t).is_some() && gap <= range && gap >= min_range
+            })
+            .collect()
+    }
+
     /// For a unit that shoots at unit `j` and cannot walk up to it, such as
     /// one across water or among trees: the way to the nearest tile it can
     /// reach and shoot from. The path it already follows is kept while that
     /// still ends in range.
     fn path_into_range(&self, i: usize, j: usize) -> Option<Vec<Phys2>> {
-        let Task::Attack { .. } = self.units[i].task else {
-            return None;
-        };
         let attack = self.attack_against(i, j).0;
-        // Melee has to get there itself.
-        if attack.range <= Fixed::ONE {
-            return None;
-        }
         let (range, min_range) = (attack.range, attack.min_range);
         let shoots_from = |p: Phys2| {
             let gap = self.gap_at(i, p, j);
             gap <= range && gap >= min_range
         };
-        if self.units[i]
-            .path
-            .last()
-            .is_some_and(|&end| shoots_from(end))
+        // Melee has to get there itself.
+        if range > Fixed::ONE
+            && self.units[i]
+                .path
+                .last()
+                .is_some_and(|&end| shoots_from(end))
         {
             return Some(self.units[i].path.clone());
         }
-        let target = self.units[j].pos.tile();
-        let size = i32::from(self.type_of(&self.units[j]).footprint.unwrap_or(1));
-        let around = crate::buckets::tiles_up(range) + size;
         let grid = self.grid_of(i);
         let from = self.units[i].pos;
-        let mut spots: Vec<(Fixed, i32, i32)> = (-around..=around)
-            .flat_map(|se| (-around..=around).map(move |ne| Tile::new(ne, se)))
-            .map(|d| Tile::new(target.ne + d.ne, target.se + d.se))
-            .filter(|&t| grid.cost(t).is_some() && shoots_from(t.center()))
+        let mut spots: Vec<(Fixed, i32, i32)> = self
+            .tiles_to_shoot_from(i, j, &grid)
+            .into_iter()
             .map(|t| ((t.center() - from).length(), t.se, t.ne))
             .collect();
         spots.sort();
@@ -869,7 +912,7 @@ const CONQUEST_SPARES: [i16; 8] = [19, 2, 20, 21, 49, 42, 39, 27];
 impl Sim {
     /// Whether `u` keeps its owner in a Conquest game: not one of the
     /// spared classes, and not an animal (a player's sheep).
-    fn counts_for_conquest(&self, u: &crate::unit::Unit) -> bool {
+    pub fn counts_for_conquest(&self, u: &crate::unit::Unit) -> bool {
         let t = self.type_of(u);
         t.animal.is_none() && !CONQUEST_SPARES.contains(&t.class)
     }

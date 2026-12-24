@@ -158,9 +158,15 @@ fn at_level(mut sim: Sim, player: u8, difficulty: Difficulty) -> Sim {
 
 /// Player 1 with `soldiers` militia at home.
 fn army(data: GameData, soldiers: i32) -> Sim {
-    let extra: Vec<(Option<u8>, &str, i32, i32)> = (0..soldiers)
+    army_against(data, soldiers, &[])
+}
+
+/// [`army`], with `others` added too.
+fn army_against(data: GameData, soldiers: i32, others: &[(Option<u8>, &str, i32, i32)]) -> Sim {
+    let mut extra: Vec<(Option<u8>, &str, i32, i32)> = (0..soldiers)
         .map(|i| (Some(1), "militia", 30 + i % 4, 30 + i / 4))
         .collect();
+    extra.extend_from_slice(others);
     sim_with(data, &extra)
 }
 
@@ -198,8 +204,10 @@ fn attackers_within(sim: &mut Sim, ticks: u64) -> usize {
 
 #[test]
 fn the_level_decides_when_and_how_many_attack() {
+    // The enemy keeps five militia at home, so it is not yet beaten.
+    let defenders: Vec<_> = (0..5).map(|i| (Some(0), "militia", 2 + i, 12)).collect();
     let sent = |difficulty, soldiers| {
-        let mut sim = at_level(army(feudal(), soldiers), 1, difficulty);
+        let mut sim = at_level(army_against(feudal(), soldiers, &defenders), 1, difficulty);
         attackers_within(&mut sim, 130 * 20)
     };
     // Hard attacks every two minutes from the Feudal Age, with ten or more.
@@ -208,6 +216,37 @@ fn the_level_decides_when_and_how_many_attack() {
     // Moderate waits for the Castle Age, Easiest for half an hour.
     assert_eq!(sent(Difficulty::Moderate, 12), 0);
     assert_eq!(sent(Difficulty::Easiest, 12), 0);
+    // An enemy without soldiers or castle is finished off with what there is.
+    let mut sim = at_level(army(feudal(), 3), 1, Difficulty::Hard);
+    assert_eq!(attackers_within(&mut sim, 130 * 20), 3);
+}
+
+#[test]
+fn soldiers_go_for_what_they_can_reach_and_conquest_asks_for() {
+    // By the soldier: a farm, which Conquest spares, and a house walled in
+    // by trees. The town centre across the map can be reached.
+    let mut extra: Vec<(Option<u8>, &str, i32, i32)> = vec![
+        (Some(1), "militia", 8, 22),
+        (Some(0), "farm", 8, 26),
+        (Some(0), "house", 16, 22),
+    ];
+    for i in 0..8 {
+        for (ne, se) in [(13, 19 + i), (20, 19 + i), (13 + i, 19), (13 + i, 26)] {
+            extra.push((None, "tree", ne, se));
+        }
+    }
+    let mut data = with_farm();
+    let farm = data.unit_type_id("farm").unwrap();
+    data.unit_types[usize::from(farm.0)].class = 49;
+    let sim = sim_with(data, &extra);
+    let soldier = mine(&sim, 1, "militia")[0];
+    let centre = mine(&sim, 0, "town_center")[0];
+    assert!(
+        think(&sim, PlayerId(1)).iter().any(|c| matches!(c,
+            CommandPayload::Attack { units, target } if units[..] == [soldier] && *target == centre)),
+        "{:?}",
+        think(&sim, PlayerId(1))
+    );
 }
 
 #[test]
@@ -267,7 +306,7 @@ fn soldiers_answer_an_enemy_at_home_in_the_share_of_the_level() {
         let mut extra: Vec<(Option<u8>, &str, i32, i32)> = (0..8)
             .map(|i| (Some(1), "militia", 30 + i % 4, 30 + i / 4))
             .collect();
-        extra.push((Some(0), "militia", 34, 38));
+        extra.push((Some(0), "militia", 30, 38));
         let sim = at_level(sim_with(data(), &extra), 1, difficulty);
         let intruder = mine(&sim, 0, "militia")[0];
         think(&sim, PlayerId(1))

@@ -11,10 +11,18 @@ use crate::{Mind, THINK_EVERY, distance2, tiles2};
 const DEFEND_RADIUS: i64 = 10;
 /// Soldiers farther than this from home are out attacking.
 const OUT: i64 = 24;
-/// The soldiers a wave needs (`defend-soldier-count`), and against an enemy
-/// with a castle or a second town centre.
-const WAVE: usize = 10;
-const WAVE_AGAINST_STRONG: usize = 20;
+/// The enemy is finished off without waiting for a wave's numbers once it has
+/// fewer soldiers than this and no castle or tower. Not AoK's: the user asked
+/// for it (`U-AI-1`).
+const BEATEN: usize = 5;
+/// The share of the soldiers that attacks from a full population
+/// (`sn-percent-attack-soldiers 75`).
+const AT_POP_CAP: usize = 75;
+/// Game time from which a player without villagers sends everyone (the
+/// scripts' desperation rule).
+const DESPERATE_AFTER: u64 = 600;
+/// The unit classes of walls and gates, attacked only to get through.
+const WALLS_AND_GATES: [i16; 2] = [27, 39];
 
 /// The techs the AI researches, most wanted first.
 const RESEARCH: [&str; 33] = [
@@ -266,28 +274,43 @@ impl<'a> Mind<'a> {
     }
 
     /// Whom `soldier` attacks: soldiers close by first, then villagers close
-    /// by, then the nearest building.
+    /// by, then what Conquest asks to destroy, the nearest the soldier can
+    /// get to; Hard and Hardest go for villagers and the buildings that train
+    /// before the rest. Walls and gates only when nothing else can be reached.
     fn target(&self, soldier: &Unit) -> Option<UnitId> {
         let villager = self.id("villager");
-        self.enemies
+        let hard = self.sim.difficulty(self.player) >= Difficulty::Hard;
+        let mut wanted: Vec<_> = self
+            .enemies
             .iter()
-            .min_by_key(|e| {
+            .filter_map(|e| {
                 let t = self.sim.type_of(e);
                 let d = distance2(e.pos, soldier.pos);
-                let rank = if t.footprint.is_none() && t.speed.is_some() {
-                    if Some(e.unit_type) != villager && d <= tiles2(6) {
-                        0
-                    } else if Some(e.unit_type) == villager && d <= tiles2(8) {
-                        1
-                    } else {
-                        3
+                let is_villager = Some(e.unit_type) == villager;
+                let rank = if !self.sim.counts_for_conquest(e) {
+                    if !WALLS_AND_GATES.contains(&t.class) {
+                        return None;
                     }
-                } else {
+                    5
+                } else if t.footprint.is_none() && !is_villager && d <= tiles2(6) {
+                    0
+                } else if is_villager && d <= tiles2(8) {
+                    1
+                } else if hard && (is_villager || !t.train_ids.is_empty()) {
                     2
+                } else if t.footprint.is_some() {
+                    3
+                } else {
+                    4
                 };
-                (rank, d, e.id)
+                Some((rank, d, e.id))
             })
-            .map(|e| e.id)
+            .collect();
+        wanted.sort_unstable();
+        wanted
+            .into_iter()
+            .map(|(.., id)| id)
+            .find(|&id| self.sim.can_reach(soldier.id, id))
     }
 
     fn attack(&mut self, soldier: UnitId, target: UnitId) {
@@ -297,14 +320,52 @@ impl<'a> Mind<'a> {
         });
     }
 
-    /// Whether a wave of attackers sets out now.
-    fn wave_time(&self) -> bool {
+    /// Whether waves have begun for this level: its age and game time.
+    fn waves_begun(&self) -> bool {
         let tick = self.sim.tick();
-        let every = self.level.wave_every * u64::from(TICKS_PER_SECOND);
-        tick % every < THINK_EVERY
-            && tick >= self.level.wave_after * u64::from(TICKS_PER_SECOND)
+        tick >= self.level.wave_after * u64::from(TICKS_PER_SECOND)
             && self.age >= self.level.wave_age
             && (!self.level.waves_wait_for_humans || self.humans_reached(CASTLE))
+    }
+
+    /// Whether a wave of attackers sets out now.
+    fn wave_time(&self) -> bool {
+        let every = self.level.wave_every * u64::from(TICKS_PER_SECOND);
+        self.sim.tick() % every < THINK_EVERY && self.waves_begun()
+    }
+
+    fn count_of(&self, name: &str) -> usize {
+        let Some(id) = self.id(name) else {
+            return 0;
+        };
+        self.enemies
+            .iter()
+            .filter(|e| e.unit_type == id || e.unit_type == self.form_of(e, id))
+            .count()
+    }
+
+    /// The form `unit`'s owner has upgraded `id` to.
+    fn form_of(&self, unit: &Unit, id: UnitTypeId) -> UnitTypeId {
+        unit.owner
+            .map_or(id, |owner| self.sim.current_form(owner, id))
+    }
+
+    /// The soldiers a wave needs, by how strong the enemy is (the scripts'
+    /// `enemy-soldiers` goal), how many soldiers it has, and whether it is
+    /// beaten.
+    fn enemy_strength(&self) -> (usize, bool) {
+        let (_, army) = self.enemies_of_class("infantry");
+        let towers = self.count_of("watch_tower");
+        let castles = self.count_of("castle");
+        let centres = self.count_of("town_center");
+        let wave = if army > 20 || towers > 4 || castles > 1 || centres > 2 {
+            30
+        } else if army > 10 || towers > 2 || castles > 0 || centres > 1 {
+            20
+        } else {
+            10
+        };
+        (wave, army < BEATEN && towers == 0 && castles == 0)
     }
 
     pub(crate) fn fight(&mut self, home: &Unit) {
@@ -312,6 +373,7 @@ impl<'a> Mind<'a> {
         let threats = self.threats();
         let is_out = |s: &Unit| distance2(s.pos, home.pos) > tiles2(OUT);
         let at_war = |s: &Unit| matches!(s.task(), Task::Attack { .. });
+        let mut ordered: Vec<UnitId> = Vec::new();
         // Defend: the share of the soldiers this level sends, nearest first.
         if let Some(threat) = threats
             .iter()
@@ -321,34 +383,42 @@ impl<'a> Mind<'a> {
             let mut nearest = soldiers.clone();
             nearest.sort_by_key(|s| (distance2(s.pos, threat.pos), s.id));
             for s in nearest.into_iter().take(answer) {
-                let busy = match s.task() {
-                    Task::Attack { target } => threats.iter().any(|t| t.id == target),
-                    _ => false,
-                };
-                if !busy {
-                    let near = threats
-                        .iter()
-                        .min_by_key(|e| {
-                            (
-                                self.sim.type_of(e).footprint.is_some(),
-                                distance2(e.pos, s.pos),
-                                e.id,
-                            )
-                        })
-                        .map_or(threat.id, |e| e.id);
-                    self.attack(s.id, near);
+                if let Task::Attack { target } = s.task()
+                    && threats.iter().any(|t| t.id == target)
+                {
+                    ordered.push(s.id);
+                    continue;
+                }
+                let mut near = threats.clone();
+                near.sort_by_key(|e| {
+                    (
+                        self.sim.type_of(e).footprint.is_some(),
+                        distance2(e.pos, s.pos),
+                        e.id,
+                    )
+                });
+                if let Some(e) = near.iter().find(|e| self.sim.can_reach(s.id, e.id)) {
+                    self.attack(s.id, e.id);
+                    ordered.push(s.id);
                 }
             }
-            return;
         }
+        // The rest go on with the offensive: the scripts keep attacking while
+        // their town is under attack.
+        let (needed, beaten) = self.enemy_strength();
+        let beaten = beaten && self.waves_begun() && self.level.wave_percent == 100;
+        // Hard and Hardest finish a beaten enemy off at once.
+        let finish = beaten && self.sim.difficulty(self.player) >= Difficulty::Hard;
         // Those already out go on to their next target.
         for s in &soldiers {
-            if is_out(s)
+            if !ordered.contains(&s.id)
+                && (is_out(s) || finish)
                 && s.task() == Task::Idle
                 && !s.is_moving()
                 && let Some(target) = self.target(s)
             {
                 self.attack(s.id, target);
+                ordered.push(s.id);
             }
         }
         if !self.wave_time() {
@@ -357,27 +427,23 @@ impl<'a> Mind<'a> {
         let ready: Vec<&Unit> = soldiers
             .iter()
             .copied()
-            .filter(|s| !is_out(s) && !at_war(s))
+            .filter(|s| !ordered.contains(&s.id) && !is_out(s) && !at_war(s))
             .collect();
-        let strong = self
-            .id("castle")
-            .is_some_and(|c| self.enemies.iter().any(|e| e.unit_type == c));
         let (used, space) = self.sim.population(self.player);
         let full = used >= space.min(self.level.unit_max) && space >= self.level.unit_max;
-        let needed = match self.level.wave_percent {
-            100 if full => 1,
-            100 if strong => WAVE_AGAINST_STRONG,
-            100 => WAVE,
-            _ => 1,
-        };
-        // Nor into an army that much larger than the wave, unless there is no
-        // room to grow (`military-parity`).
-        let (_, army) = self.enemies_of_class("infantry");
-        let outnumbered = needed > 1 && !full && ready.len() < army;
-        if ready.len() < needed || outnumbered {
+        let desperate = self.villagers.is_empty()
+            && self.sim.tick() >= DESPERATE_AFTER * u64::from(TICKS_PER_SECOND);
+        // Easiest sends one in a hundred whatever it has.
+        let all_out = self.level.wave_percent < 100 || full || beaten || desperate;
+        if ready.is_empty() || (!all_out && ready.len() < needed) {
             return;
         }
-        let send = (ready.len() * self.level.wave_percent / 100).max(1);
+        let percent = if full && ready.len() >= needed && !beaten && !desperate {
+            self.level.wave_percent.min(AT_POP_CAP)
+        } else {
+            self.level.wave_percent
+        };
+        let send = (ready.len() * percent / 100).max(1);
         for s in ready.into_iter().take(send) {
             if let Some(target) = self.target(s) {
                 self.attack(s.id, target);

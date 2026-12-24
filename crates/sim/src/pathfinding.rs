@@ -80,25 +80,37 @@ pub(crate) fn clear_line(grid: &Grid, from: Phys2, to: Phys2) -> bool {
 ///
 /// Returns an empty path if `from` is already on such a tile, `None` if none is reachable.
 pub fn find_path_next_to(grid: &Grid, from: Phys2, area: (Tile, u8)) -> Option<Vec<Phys2>> {
-    let (anchor, size) = area;
-    let size = i32::from(size);
-    let inside = |t: Tile| {
-        (anchor.ne..anchor.ne + size).contains(&t.ne)
-            && (anchor.se..anchor.se + size).contains(&t.se)
-    };
-    let ring = footprint_tiles(
-        Tile::new(anchor.ne - 1, anchor.se - 1),
-        u8::try_from(size + 2).ok()?,
-    );
-    let goals: Vec<Tile> = ring
-        .filter(|&t| !inside(t) && grid.cost(t).is_some())
-        .collect();
+    let goals = tiles_next_to(grid, area);
     if goals.contains(&from.tile()) {
         return Some(Vec::new());
     }
     let (mut waypoints, end) = descend(grid, from.tile(), &goals)?;
     waypoints.push(end.center());
     Some(waypoints)
+}
+
+/// The passable tiles around a square `(anchor, size)`.
+pub(crate) fn tiles_next_to(grid: &Grid, (anchor, size): (Tile, u8)) -> Vec<Tile> {
+    let size = i32::from(size);
+    let inside = |t: Tile| {
+        (anchor.ne..anchor.ne + size).contains(&t.ne)
+            && (anchor.se..anchor.se + size).contains(&t.se)
+    };
+    let Ok(around) = u8::try_from(size + 2) else {
+        return Vec::new();
+    };
+    footprint_tiles(Tile::new(anchor.ne - 1, anchor.se - 1), around)
+        .filter(|&t| !inside(t) && grid.cost(t).is_some())
+        .collect()
+}
+
+/// Whether there is a way from `from` to any of `goals`, without finding it:
+/// cheap once the grid's regions are known.
+pub(crate) fn connects(grid: &Grid, from: Phys2, goals: &[Tile]) -> bool {
+    match grid.fields {
+        Some(cache) => grid.cost(from.tile()).is_some() && cache.connects(grid, from.tile(), goals),
+        None => descend(grid, from.tile(), goals).is_some(),
+    }
 }
 
 /// Walks the integration field from `start` to the nearest goal.

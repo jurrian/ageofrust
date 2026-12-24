@@ -575,7 +575,11 @@ Ordered by the user; AoK has no such rule. The game renews a farm at the tick it
 - `ability-to-dodge-missiles` and `ability-to-maintain-distance` (100 on Easiest down to 0), `sn-consecutive-idle-unit-limit`.
 - The executable's unit-level effects: on Easy and Easiest a computer player's unit looks for targets only within a half or a third of a range (`00584b90`), and repairing is scaled by a difficulty byte (`0052dc20`).
 
-**Stand-in:** the AI's own play (`crates/ai`): the villager counts to save for an age (22, 28, 40), gatherer shares, building order, target choice, and wave sizes counted on every level above Easiest as 10 soldiers, 20 against a castle. It also sees the whole map, where AoK's explores.
+**Stand-in:** the AI's own play (`crates/ai`): the villager counts to save for an age (22, 28, 40), gatherer shares, building order and target choice. It also sees the whole map, where AoK's explores, so it never has to scout for what is left of an enemy.
+
+**Attacking (read from the "petersen" attack rules):** waves wait for 10 soldiers at home, 20 against an enemy with more than 10 soldiers, a castle, over two towers or a second town centre, and 30 against one with more than 20, over four towers, a second castle or a third town centre; from a full population 75 in a hundred go; a player without villagers sends everyone after 10 minutes; the waves go on while the town is under attack. Not taken over: the scripts hold attacks back without siege, send 15 in a hundred of the population against a wonder or captured relics or when far superior, and resign when almost wiped out. There is no wonder or relic victory yet, so nothing answers or pursues one.
+
+**Beyond AoK, because the user asked for the computer to go for the victory condition:** soldiers attack only what Conquest asks to destroy (walls and gates only when nothing else can be reached) and only what they can get to; Hard and Hardest go for villagers and the buildings that train before the rest; an enemy with fewer than 5 soldiers and no castle or tower gets every wave whatever its size on Moderate and up, and on Hard and Hardest every idle soldier at once. Whom AoK's executable picks as a target is not read, so these are stand-ins for that too.
 
 **Find it:** the rest of the `.per` files; the three functions named.
 
