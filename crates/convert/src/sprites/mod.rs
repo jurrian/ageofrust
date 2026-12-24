@@ -390,6 +390,7 @@ pub fn export_graphic(
         frames_per_angle: per_angle,
         frame_time: fixed(graphic.head.frame_rate).max(oar_core::Fixed::ZERO),
         frames,
+        random_facet: angles > 1 && graphic.head.sequence_type & 4 != 0,
         deltas,
         mask: mask.is_some(),
         sheet_width: width,

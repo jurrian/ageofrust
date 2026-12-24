@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- Forests are no longer all dead trees: as in The Age of Kings, each tree shows one of its kind's many looks, picked at random, and so do gold and stone mines and berry bushes. The game converts its sprites again after this update.
+
 ## [0.50.1] - 2026-12-23
 
 ### Fixed
