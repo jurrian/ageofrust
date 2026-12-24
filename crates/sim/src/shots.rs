@@ -1,12 +1,12 @@
 //! Projectiles: a ranged attack with a projectile does not hurt at once. The
 //! shot waits for the attack animation to reach the moment the arrow leaves,
 //! flies for as long as the projectile's speed needs, and hurts only if the
-//! target is still where the arrow lands. Accuracy decides whether the arrow
-//! is aimed true; otherwise it lands up to the dispersion away.
+//! target is still where the arrow lands. It leaves from the shooter's weapon
+//! offset, and a volley's extra projectiles spread over its spawning area.
+//! Accuracy decides whether the arrow is aimed true; otherwise it lands in a
+//! square around its aim as wide as the dispersion times the distance.
 //!
-//! Stand-ins, not measured on DE (see U-COMBAT-11 in `docs/de-unknowns.md`): how far and where a
-//! missed arrow lands (a uniform spot inside a disc of the dispersion's
-//! radius), what counts as a hit (the aim point within the target's radius,
+//! Stand-ins (see U-COMBAT-11 in `docs/de-unknowns.md`): what counts as a hit (the aim point within the target's radius,
 //! or inside a building's footprint), and that a shot is cancelled if its
 //! shooter is gone before it leaves.
 
@@ -112,7 +112,7 @@ impl Sim {
     /// The flying phase of a shot that leaves now, or `None` if it is
     /// cancelled because the shooter or the target is gone.
     fn launch(&mut self, shot: &Shot, now: Tick) -> Option<(ShotPhase, bool)> {
-        let from = self.unit(shot.shooter)?.pos;
+        let stand = self.unit(shot.shooter)?.pos;
         let target = self.unit(shot.target).filter(|t| t.hp > 0)?.pos;
         let attack = self.shot_attack(shot)?;
         let projectile = attack.projectile?;
@@ -121,6 +121,40 @@ impl Sim {
         let smart = attack.smart;
         // One roll decides whether it is aimed true.
         let true_aim = Fixed::from_int(i32::try_from(self.rng.below(100)).unwrap_or(99)) < accuracy;
+        let muzzle = projectile.muzzle;
+        // The weapon offset and the spread turn with the way the shooter
+        // faces: toward its target (`00434fb0`, `00534c10`).
+        let line = target - stand;
+        let length = line.length();
+        let ahead_dir = if length > Fixed::ZERO {
+            Phys2::new(line.ne / length, line.se / length)
+        } else {
+            Phys2::new(Fixed::ONE, Fixed::ZERO)
+        };
+        let turned = |forward: Fixed, side: Fixed| {
+            Phys2::new(
+                ahead_dir.ne * forward - ahead_dir.se * side,
+                ahead_dir.se * forward + ahead_dir.ne * side,
+            )
+        };
+        let mut from = stand + turned(muzzle.forward, muzzle.side);
+        // A volley's extra projectiles leave from around that spot, and are
+        // aimed at spots around the target (`00534940`, `00534c10`).
+        let mut around = Phys2::new(Fixed::ZERO, Fixed::ZERO);
+        if (shot.extra || muzzle.spread_first)
+            && (muzzle.spread_width > Fixed::ZERO || muzzle.spread_length > Fixed::ZERO)
+        {
+            let side = self.within(muzzle.spread_width);
+            let forward = self.within(muzzle.spread_length);
+            around = turned(forward, side);
+            if muzzle.spread_divisor > Fixed::ZERO {
+                from = from
+                    + turned(
+                        forward / muzzle.spread_divisor,
+                        side / muzzle.spread_divisor,
+                    );
+            }
+        }
         // A smart shot is aimed where the target will be, as far as it walks
         // its path in the arrow's flight (stand-in, see U-COMBAT-15 in `docs/de-unknowns.md`).
         let ahead = if smart {
@@ -128,12 +162,19 @@ impl Sim {
                 .unwrap_or(target)
         } else {
             target
-        };
+        } + around;
+        // A shot aimed off lands in a square around its aim whose side grows
+        // with the distance (`004066b0`).
         let aim = if true_aim {
             ahead
         } else {
-            ahead + self.miss(dispersion)
+            let side = dispersion * (ahead - from).length();
+            let x = self.within(side);
+            let y = self.within(side);
+            ahead + Phys2::new(x, y)
         };
+        // Saves keep a flight's ends on the map.
+        let (from, aim) = (self.on_map(from), self.on_map(aim));
         let flight = ticks((aim - from).length() / projectile.speed).max(1);
         Some((
             ShotPhase::Flying {
@@ -177,22 +218,24 @@ impl Sim {
         Some(aim)
     }
 
-    /// A spot inside a disc of `radius` around the origin.
-    fn miss(&mut self, radius: Fixed) -> Phys2 {
-        let r = radius.raw().max(0);
-        if r == 0 {
-            return Phys2::new(Fixed::ZERO, Fixed::ZERO);
+    /// A uniform value from `-size / 2` to `size / 2`.
+    fn within(&mut self, size: Fixed) -> Fixed {
+        let size = size.raw().max(0);
+        if size == 0 {
+            return Fixed::ZERO;
         }
-        let span = u64::try_from(2 * r + 1).unwrap_or(1);
-        for _ in 0..8 {
-            let x = i64::try_from(self.rng.next_u32() as u64 % span).unwrap_or(0) - r;
-            let y = i64::try_from(self.rng.next_u32() as u64 % span).unwrap_or(0) - r;
-            let (fx, fy) = (Fixed::from_raw(x), Fixed::from_raw(y));
-            if fx * fx + fy * fy <= radius * radius {
-                return Phys2::new(fx, fy);
-            }
-        }
-        Phys2::new(Fixed::ZERO, Fixed::ZERO)
+        let span = u64::try_from(size).unwrap_or(0) + 1;
+        let at = u64::from(self.rng.next_u32()) % span;
+        Fixed::from_raw(i64::try_from(at).unwrap_or(0) - size / 2)
+    }
+
+    /// The nearest spot to `p` on the map.
+    fn on_map(&self, p: Phys2) -> Phys2 {
+        let last = |tiles: u16| Fixed::from_raw(Fixed::from_int(i32::from(tiles)).raw() - 1);
+        Phys2::new(
+            p.ne.clamp(Fixed::ZERO, last(self.map.width())),
+            p.se.clamp(Fixed::ZERO, last(self.map.height())),
+        )
     }
 
     /// The attack that fired `shot`, with the shooter's player's upgrades.
@@ -392,6 +435,8 @@ mod tests {
         );
         let mut data = GameData::from_ron(&text).unwrap();
         data.unit_types[usize::from(VILLAGER.0)].hp = hp;
+        // The target stands and takes it.
+        data.unit_types[usize::from(VILLAGER.0)].class = 0;
         Arc::new(data)
     }
 

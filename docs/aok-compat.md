@@ -112,3 +112,10 @@ The random map scripts are DE's (`.rms`). AoK makes its maps from the random-map
 ### Saves
 
 A save names unit types, technologies and civilisations. Converting to AoK removes the names DE has and AoK lacks. Done: the ruleset is in the save (format 5; a save without one is `de`), each ruleset keeps its own data folder, and a save is refused under the other ruleset with a message that names `--ruleset`. So no DE save breaks, and none runs on the other game's numbers. Not done, and left so for 1.0.0: loading a save picks its ruleset by itself; today you start the game with `--ruleset de` to load a DE save.
+
+## Chosen departures from AoK
+
+Asked for by the user; not to be "fixed" back.
+
+- **A lumberjack's next tree.** AoK's unit AI (`00417a40`) searches with `00414f00`, which takes the nearest candidate from the villager itself and does not look at the drop site. Ours takes the tree closest to the drop site the villager delivers to (Lumber Camp or Town Center), among those it can reach: trees within the search radius of the felled one, and any tree closer to the drop site than the felled one was. Without a drop site, the nearest to the felled tree, as before. Trees only; computer players' villagers too.
+

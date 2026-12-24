@@ -27,6 +27,10 @@ pub struct SpriteGraphic {
     pub frames_per_angle: u16,
     /// Seconds per frame; zero for a still graphic.
     pub frame_time: Fixed,
+    /// Its angles are variants, such as a forest's trees: a new object shows
+    /// one of them at random (bit 4 of the `.dat`'s sequence type).
+    #[serde(default)]
+    pub random_facet: bool,
     /// `angles * frames_per_angle` frames, angle by angle.
     pub frames: Vec<SpriteFrame>,
     /// Graphics drawn with this one, such as the parts of a building. A

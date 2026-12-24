@@ -293,7 +293,7 @@ fn add_game_systems(app: &mut App) {
     )
     .add_systems(Update, lobby::show.run_if(in_state(AppState::Playing)))
     // Runs in the menus too, to free the pointer again.
-    .add_systems(Update, input::confine_cursor)
+    .add_systems(Update, (input::confine_cursor, input::toggle_fullscreen))
     .add_systems(
         Update,
         aok_hud::fit_camera.run_if(in_state(AppState::Playing)),
@@ -1588,6 +1588,14 @@ fn animate_sprites(
                 .id();
             sprited.parts.push(part);
         }
+        // Whether the unit's angles are variants, such as a forest's trees; a
+        // carcass keeps lying the way it did.
+        let t = sim.type_of(unit);
+        let variants = t.speed.is_none()
+            && t.lifetime.is_none()
+            && sprites::graphic_for(graphics, role, job, carrying)
+                .and_then(|name| sheets.manifest.graphics.get(name))
+                .is_some_and(|g| g.random_facet);
         for (i, &part) in sprited.parts.iter().enumerate() {
             let Ok((mut sprite, mut transform, mut visibility)) = part_sprites.get_mut(part) else {
                 continue;
@@ -1600,10 +1608,13 @@ fn animate_sprites(
                     if is_trunk {
                         return (unit.id.0 % u32::from(graphic.angles.max(1))) as u16;
                     }
-                    sprited.facing.map_or(graphic.angles / 4, |a| {
-                        let v = Vec2::from_angle(a);
-                        sprites::facing(v.x, v.y, graphic.angles)
-                    })
+                    sprited.facing.map_or_else(
+                        || sprites::resting_angle(graphic.angles, variants, unit.id.0),
+                        |a| {
+                            let v = Vec2::from_angle(a);
+                            sprites::facing(v.x, v.y, graphic.angles)
+                        },
+                    )
                 });
                 // A trunk has finished falling.
                 let index = if is_trunk {

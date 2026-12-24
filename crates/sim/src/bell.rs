@@ -2,7 +2,8 @@
 //! (`005a38c0`, `005a3c10`, `005a3e70` of its executable).
 //!
 //! A villager that goes into a Town Center, tower or Castle remembers what it
-//! was doing ([`Work`]) until it is given another order or is unloaded.
+//! was doing ([`Work`]) until it is given another order or is unloaded. A
+//! civilian that walks away from a blow keeps it the same way (`flee.rs`).
 
 use oar_data::UnitType;
 
@@ -73,13 +74,15 @@ impl Sim {
     }
 
     /// Notes what the unit at `i` was doing, unless it already remembers.
-    fn remember_work(&mut self, i: usize) {
+    pub(crate) fn remember_work(&mut self, i: usize) {
         if self.units[i].work.is_some() {
             return;
         }
         let target = match self.units[i].task {
             Task::Gather { site } | Task::Deliver { site, .. } | Task::Build { site } => Some(site),
-            Task::Repair { target } | Task::Attack { target } => Some(target),
+            Task::Repair { target } | Task::Attack { target } | Task::Trade { target } => {
+                Some(target)
+            }
             _ => None,
         };
         let at = target.and_then(|t| self.unit(t)).map(|t| t.pos);
@@ -237,7 +240,7 @@ impl Sim {
 
     /// Orders the unit `id` back to what it remembers, as a right click on it
     /// would; with nothing left there, to where it was.
-    fn resume_work(&mut self, player: PlayerId, id: UnitId) {
+    pub(crate) fn resume_work(&mut self, player: PlayerId, id: UnitId) {
         // Still inside (there was no room around): it keeps what it knows.
         let Some(i) = self.index_of(id) else {
             return;
@@ -265,7 +268,11 @@ impl Sim {
             let hunts = (own || t.owner.is_none())
                 && target_type.animal.is_some()
                 && me.gatherer.as_ref().is_some_and(|g| g.hunt.is_some());
-            if own && !t.is_complete() && builder {
+            if own && me.trader.is_some() {
+                // Its round goes on where it was (its home is kept).
+                self.units[i].task = Task::Trade { target };
+                return;
+            } else if own && !t.is_complete() && builder {
                 return self.order_help_build(player, &[id], target);
             } else if gathers {
                 return self.start_gather(i, target);
