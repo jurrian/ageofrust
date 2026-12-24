@@ -12,16 +12,12 @@ them under a new version heading.
 ### Added
 
 - The computer player rings its town bell when something of its own near a Town Center is attacked, so its villagers go inside and add their arrows, and calls them out again afterwards.
+- Mangonels and onagers throw a spray of stones with dust trails, as in The Age of Kings; only one stone does the damage, as before. Convert your game data again to see them.
+- The game shows The Age of Kings' icon in the toolbar and dock, read from your own copy of the game.
 
 ### Fixed
 
 - A computer player with no villagers, no soldiers and no way to make any now resigns, so the match ends instead of waiting for you to hunt down its last houses. This also ends such a match loaded from a save. Network play needs this version on both sides.
-### Added
-
-- Mangonels and onagers throw a spray of stones with dust trails, as in The Age of Kings; only one stone does the damage, as before. Convert your game data again to see them.
-### Added
-
-- The game shows The Age of Kings' icon in the toolbar and dock, read from your own copy of the game.
 
 ## [0.55.1] - 2026-12-24
 
