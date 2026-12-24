@@ -23,8 +23,9 @@ use serde::{Deserialize, Serialize};
 /// points and the Market's shared prices. 89: the Town Center's arrows, a built
 /// one stands as `town_center`, and a decided match stops. 90: the computer
 /// player, which every peer runs, goes for the win. 91: new units work at their
-/// gather point.
-pub const PROTOCOL_VERSION: u32 = 91;
+/// gather point. 92: the computer
+/// player rings its town bell and resigns.
+pub const PROTOCOL_VERSION: u32 = 92;
 
 /// A message between peers.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]

@@ -328,6 +328,9 @@ pub fn think(sim: &Sim, player: PlayerId) -> Vec<CommandPayload> {
         return Vec::new();
     }
     let mut mind = Mind::new(sim, player);
+    if mind.is_beaten() {
+        return vec![CommandPayload::Resign];
+    }
     let Some(home) = mind.home() else {
         return Vec::new();
     };
@@ -343,5 +346,6 @@ pub fn think(sim: &Sim, player: PlayerId) -> Vec<CommandPayload> {
     mind.train_soldiers();
     mind.gather(home);
     mind.fight(home);
+    mind.town_bell();
     mind.commands
 }

@@ -1,6 +1,7 @@
 //! Soldiers: the buildings that train them, research, what is trained, and
 //! when and whom they attack.
 
+use oar_core::Phys2;
 use oar_data::UnitTypeId;
 use oar_sim::{CommandPayload, Difficulty, TICKS_PER_SECOND, Task, Unit, UnitId};
 
@@ -9,6 +10,8 @@ use crate::{Mind, THINK_EVERY, distance2, tiles2};
 
 /// Enemies this close to one of the player's buildings are answered.
 const DEFEND_RADIUS: i64 = 10;
+/// How near a Town Center an attack rings its bell: about what its arrows reach.
+const BELL_RADIUS: i64 = 8;
 /// Soldiers farther than this from home are out attacking.
 const OUT: i64 = 24;
 /// The enemy is finished off without waiting for a wave's numbers once it has
@@ -240,6 +243,65 @@ impl<'a> Mind<'a> {
                         break;
                     }
                 }
+            }
+        }
+    }
+
+    /// Whether nothing is left that could still win or even fight: no unit
+    /// that moves and counts for Conquest, and nothing being trained or
+    /// affordable to train. The computer player then resigns, as AoK's does,
+    /// instead of leaving its last houses to be hunted down (`U-AI-1`).
+    pub(crate) fn is_beaten(&self) -> bool {
+        let fights =
+            |u: &Unit| self.sim.type_of(u).speed.is_some() && self.sim.counts_for_conquest(u);
+        !self.own.iter().any(|u| {
+            fights(u)
+                || u.garrisoned().iter().any(fights)
+                || (u.is_complete()
+                    && (!u.queue().is_empty()
+                        || self.sim.type_of(u).train_ids.iter().any(|&t| {
+                            self.can_make(t)
+                                && self
+                                    .price(t)
+                                    .iter()
+                                    .zip(self.budget)
+                                    .all(|(&need, have)| need <= have)
+                        })))
+        })
+    }
+
+    /// Rings a Town Center's bell when something of the player's within
+    /// [`BELL_RADIUS`] of it is being attacked, so that the villagers go
+    /// inside and add their arrows, and calls them out once no enemy that
+    /// fights is near (`U-AI-1`).
+    pub(crate) fn town_bell(&mut self) {
+        let near = |a: Phys2, b: Phys2, tiles: i64| distance2(a, b) <= tiles2(tiles);
+        for centre in self.mine("town_center") {
+            if !centre.is_complete() || self.sim.type_of(centre).garrison.is_none() {
+                continue;
+            }
+            let attacked = self.enemies.iter().any(|e| {
+                matches!(e.task(), Task::Attack { target }
+                if self.sim.unit(target).is_some_and(|t| {
+                    t.owner == Some(self.player) && near(t.pos, centre.pos, BELL_RADIUS)
+                }))
+            });
+            if attacked && !centre.bell_rung() {
+                self.commands.push(CommandPayload::TownBell {
+                    building: centre.id,
+                    ring: true,
+                });
+            } else if !attacked
+                && centre.bell_rung()
+                && !self
+                    .threats()
+                    .iter()
+                    .any(|e| near(e.pos, centre.pos, BELL_RADIUS))
+            {
+                self.commands.push(CommandPayload::TownBell {
+                    building: centre.id,
+                    ring: false,
+                });
             }
         }
     }

@@ -744,3 +744,77 @@ fn two_ais_fight_it_out() {
         );
     }
 }
+
+#[test]
+fn an_attack_by_the_town_centre_rings_its_bell_until_the_enemy_is_gone() {
+    let text = include_str!("../../../assets/sandbox.ron").replace(
+        "cost: (wood: 275, stone: 100), create_time: 150, pop_space: 5, trains: [\"villager\"], line_of_sight: 8,",
+        "cost: (wood: 275, stone: 100), create_time: 150, pop_space: 5, trains: [\"villager\"], line_of_sight: 8, garrison: (capacity: 10, accepts: [\"villager\"]),",
+    );
+    let data = GameData::from_ron(&text).unwrap();
+    let mut sim = sim_with(data, &[(Some(0), "militia", 35, 41)]);
+    let militia = mine(&sim, 0, "militia")[0];
+    let villager = mine(&sim, 1, "villager")[0];
+    let centre = mine(&sim, 1, "town_center")[0];
+    let rung = |sim: &Sim, ring: bool| {
+        think(sim, PlayerId(1)).iter().any(|c| {
+            *c == CommandPayload::TownBell {
+                building: centre,
+                ring,
+            }
+        })
+    };
+    assert!(!rung(&sim, true), "nobody is attacked yet");
+    let order = |sim: &mut Sim, player: u8, payload| {
+        let command = Command {
+            tick: sim.tick(),
+            player: PlayerId(player),
+            payload,
+        };
+        sim.step(&[command]).unwrap();
+    };
+    order(
+        &mut sim,
+        0,
+        CommandPayload::Attack {
+            units: vec![militia],
+            target: villager,
+        },
+    );
+    assert!(rung(&sim, true));
+    order(
+        &mut sim,
+        1,
+        CommandPayload::TownBell {
+            building: centre,
+            ring: true,
+        },
+    );
+    assert!(!rung(&sim, true), "once is enough");
+    assert!(!rung(&sim, false), "the enemy is still there");
+    order(
+        &mut sim,
+        0,
+        CommandPayload::Delete {
+            units: vec![militia],
+        },
+    );
+    assert!(rung(&sim, false));
+}
+
+#[test]
+fn a_computer_that_can_no_longer_fight_or_train_resigns() {
+    let mut sim = sim_with(data(), &[(Some(1), "house", 30, 30)]);
+    let resigns = |sim: &Sim| think(sim, PlayerId(1)).contains(&CommandPayload::Resign);
+    assert!(!resigns(&sim));
+    let mut gone = mine(&sim, 1, "villager");
+    gone.extend(mine(&sim, 1, "town_center"));
+    let command = Command {
+        tick: sim.tick(),
+        player: PlayerId(1),
+        payload: CommandPayload::Delete { units: gone },
+    };
+    sim.step(&[command]).unwrap();
+    assert!(!sim.is_over(), "Conquest still asks for the house");
+    assert!(resigns(&sim));
+}

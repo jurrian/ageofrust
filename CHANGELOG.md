@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-24
+
+### Added
+
+- The computer player rings its town bell when something of its own near a Town Center is attacked, so its villagers go inside and add their arrows, and calls them out again afterwards.
+
+### Fixed
+
+- A computer player with no villagers, no soldiers and no way to make any now resigns, so the match ends instead of waiting for you to hunt down its last houses. This also ends such a match loaded from a save. Network play needs this version on both sides.
+
 ## [0.55.1] - 2026-12-24
 
 ### Fixed

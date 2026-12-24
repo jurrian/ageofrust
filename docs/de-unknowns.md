@@ -586,6 +586,8 @@ Ordered by the user; AoK has no such rule. The game renews a farm at the tick it
 **Beyond AoK, because the user asked for the computer to go for the victory condition:** soldiers attack only what Conquest asks to destroy (walls and gates only when nothing else can be reached) and only what they can get to; Hard and Hardest go for villagers and the buildings that train before the rest; an enemy with fewer than 5 soldiers and no castle or tower gets every wave whatever its size on Moderate and up, and on Hard and Hardest every idle soldier at once. Whom AoK's executable picks as a target is not read, so these are stand-ins for that too.
 
 **Find it:** the rest of the `.per` files; the three functions named.
+- **Ours, town bell:** the computer player rings a Town Center's bell while something of its own within 8 tiles of it is under attack, and calls the villagers out when no enemy that fights is that near. Asked for by the user; AoK's computer player was not checked for it.
+- **Ours, resigning:** with no unit that moves and counts for Conquest, nothing in a queue and nothing it can afford to train, it resigns. AoK's computer player resigns too; its exact conditions were not read.
 
 ## U-FLEE-1: units that walk away when attacked
 
