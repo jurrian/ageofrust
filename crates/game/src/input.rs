@@ -566,7 +566,8 @@ pub fn order(
                 building: house,
             });
         }
-    } else if let Some(market) = pick_trade_building(&game.sim, game.player, target, &game.selected)
+    } else if let Some(market) =
+        pick_trade_building(&game.sim, &game.fog, game.player, target, &game.selected)
     {
         let (traders, rest): (Vec<UnitId>, Vec<UnitId>) =
             game.selected.iter().copied().partition(|&id| {
@@ -827,6 +828,15 @@ fn order_by_tasks(game: &mut Game, clicked: UnitId, units: Vec<UnitId>) -> Vec<U
             .unit(clicked)
             .is_some_and(|w| w.owner == Some(game.player))
             && game.sim.may_heal(clicked);
+        // The data's trade task takes any building of its kind; the
+        // executable trades only with another player's.
+        let kind = kind.filter(|&k| {
+            k != 111
+                || game
+                    .sim
+                    .unit(clicked)
+                    .is_some_and(|m| m.owner != Some(game.player))
+        });
         match kind {
             Some(k) => groups.entry(k).or_default().push(id),
             None if damaged_own && builder => groups.entry(106).or_default().push(id),
@@ -929,10 +939,11 @@ fn pick_relic_house(
         .map(|b| b.id)
 }
 
-/// The finished building of the player's under `at` that a selected trade
-/// cart or cog trades with.
+/// The other player's finished building under `at`, seen by the player, that
+/// a selected trade cart or cog trades with.
 fn pick_trade_building(
     sim: &Sim,
+    fog: &Fog,
     player: PlayerId,
     at: Phys2,
     selected: &BTreeSet<UnitId>,
@@ -940,7 +951,8 @@ fn pick_trade_building(
     let tile = at.tile();
     sim.units()
         .iter()
-        .filter(|b| b.owner == Some(player) && b.is_complete())
+        .filter(|b| b.owner.is_some_and(|o| o != player) && b.is_complete())
+        .filter(|b| fog.shows(sim, player, b))
         .filter(|b| {
             footprint_tiles(b.pos.tile(), sim.type_of(b).footprint.unwrap_or(1)).any(|t| t == tile)
         })

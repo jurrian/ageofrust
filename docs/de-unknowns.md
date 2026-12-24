@@ -284,23 +284,19 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 ## Trade
 
 ### U-TRADE-1 The profit of a trade cart or cog
-- **Known (from AoK's executable, `0054b2b0` state 0x65):** the gold of one trip is `2 × (d / W + 0.3) × rate × d / divisor`, `d` the distance between the two buildings (each axis reduced by the destination's size, never below 0.1), `W` an integer of the player's market object (taken as the map's width), `rate` the unit's work rate (0.23 for carts and cogs).
-- **Ours:** `divisor` is 1 (a unit field the code divides by, assumed to be the 1.0 "multiple attribute mode"); the edge distance subtracts the destination's footprint; the gold is rounded to a whole.
-- **Unknown:** which field the divisor and `W` really are; whether the cog's profit is the same as the cart's (the data gives both 0.23); whether slots 59 and 60 (trade good quality, market level) matter.
+- **Known (from AoK's executable, `0054b2b0` states 100, 8 and 0x65):** the cart is paid once a trip, when it is back at its own building: `2 × (d / W + 0.3) × rate × d / divisor` gold, `d` the distance between its building and the other one (each axis less its own building's size, never below 0.1), `W` the map's width, `rate` the unit's work rate (0.23 for carts and cogs). The gold is added with its fraction.
+- **Ours:** the same, with `divisor` 1 (a unit type field, +0xc4, the code divides by) and the gold rounded to a whole, as the stockpiles hold whole numbers.
+- **Unknown:** which field the divisor is; whether slots 59 and 60 (trade good quality, market level) matter.
 
-### U-TRADE-2 Where carts go
-- **Ours:** a cart shuttles between the building it is sent to and the nearest other one of its kind it owns, for ever.
-- **Unknown:** what the executable's other states do (it finds a destination itself, and cancels when the target belongs to the player in a way not read yet); whether trading with an ally's market is allowed.
-
-### U-TRADE-3 Market price limits and starting prices
-- **Known:** the price changes by 0.03 each trade and returns to its start when sales and purchases balance; a purchase costs `100 × price × (1 + slot 78)`, at least 25 gold, and a sale pays `100 × price × (1 − slot 78)`; the prices reset to 1.0 (food, wood) and 1.3 (stone).
-- **Ours:** the same, with a floor of 0.01 and no ceiling. The executable clamps to two values of the market object that were not found.
-- **Unknown:** the real minimum and maximum, and whether stone really starts at 1.3.
+### U-TRADE-2 Trade routes that are broken
+- **Known:** a cart trades only with another player's building (state 6 refuses one's own) and finds the nearest one of its own to go home to when it has none. It remembers where the other building stood.
+- **Ours:** when the other building is gone on the way home, or its own on the way out has no replacement, the cart stops where it is.
+- **Unknown:** what the executable's other states do then (it may finish the trip from the remembered place, or look for another destination).
 
 ### U-TRADE-4 Tribute
-- **Known:** tribute pays the fee on top of what is sent (`CommandPayload` handler `0058bf30`); the fee fraction is the sender's slot 46.
-- **Ours:** a sender with too little sends what is left after the fee.
-- **Unknown:** what the executable does then (the decompiled code is unclear), and tribute limits of the interface.
+- **Known:** tribute pays the fee on top of what is sent (`CommandPayload` handler `0058bf30`); the fee fraction is the sender's slot 46. AoK sends tribute from its Diplomacy screen, not from the Market's panel.
+- **Ours:** a sender with too little sends what is left after the fee. There is no Diplomacy screen yet: the Market has tribute buttons on the pages after its AoK panel.
+- **Unknown:** what the executable does with too little (the decompiled code is unclear), and tribute limits of the interface.
 
 ## Player slots (effect type 1)
 

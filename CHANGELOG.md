@@ -7,9 +7,26 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-24
+
+### Added
+
+- A selected building shows The Age of Kings' waving flag at its gather point. Convert your game data again to get it.
+- Gold can be sent as tribute too.
+
+### Changed
+
+- Setting a gather point on a tree, mine, building or animal puts it on that object itself, not on the spot of its picture you clicked.
+- The Market's buttons are where The Age of Kings has them: "Sell:" wood, food and stone in the second row and "Buy:" the same in the third, with their icons and the price on each button, greyed out when you cannot pay. Tribute moved to the next page.
+- Market prices are shared by all players and stay between 20 and 9999 gold a lot before the fee.
+- Trade carts and cogs trade with another player's Market or Dock, no longer with your own, and are paid when they are back home. Network play needs this version on both sides, and replays with trade from before no longer play right.
+
 ### Fixed
 
 - What lies in the fog of war is darkened like the ground around it: buildings, their foundations, trees, mines and rubble are no longer bright. Other players' buildings and resources look as you last saw them, without moving, until you see the spot again, even if they were destroyed meanwhile.
+- A farm being built shows bare soil, plowed in stages as in The Age of Kings; the crops appear when it is finished.
+- Right-clicking an unfinished farm with a villager builds it, instead of saying "cannot gather that".
+- When several villagers finish a farm, one farms it and the others go on to the next farm nearby, instead of standing idle.
 
 ## [0.52.0] - 2026-12-24
 
@@ -43,16 +60,6 @@ them under a new version heading.
 ### Fixed
 
 - Units take up square room, as in The Age of Kings: fighters no longer stand partly inside one another, a newcomer goes round to a free place beside the target, and more of them fit around it. Very large crowds on one unit still overlap. Old replays no longer play, and network play needs this version on both sides.
-- A farm being built shows bare soil, plowed in stages as in The Age of Kings; the crops appear when it is finished.
-- Right-clicking an unfinished farm with a villager builds it, instead of saying "cannot gather that".
-- When several villagers finish a farm, one farms it and the others go on to the next farm nearby, instead of standing idle.
-### Added
-
-- A selected building shows The Age of Kings' waving flag at its gather point. Convert your game data again to get it.
-
-### Changed
-
-- Setting a gather point on a tree, mine, building or animal puts it on that object itself, not on the spot of its picture you clicked.
 
 ## [0.50.1] - 2026-12-23
 

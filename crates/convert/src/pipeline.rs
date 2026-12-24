@@ -27,7 +27,7 @@ macro_rules! say {
 /// it are made again.
 const SPRITES_VERSION: u32 = 12;
 const SOUNDS_VERSION: u32 = 4;
-const UI_VERSION: u32 = 6;
+const UI_VERSION: u32 = 7;
 
 /// One step of a conversion under way: the stage it is in and how far.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
