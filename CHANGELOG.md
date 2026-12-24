@@ -12,6 +12,11 @@ them under a new version heading.
 ### Changed
 
 - Units that do not fight walk away when they are attacked. As in The Age of Kings, a working villager runs a few steps and goes back to its work, an idle one stays where it ran to, idle monks and transport ships move off, and a villager fights off a wild animal. Your orders to move, attack or go inside are kept. Unlike AoK, trading carts and fishing ships at work, and sheep struck by anyone but a gatherer, walk away too. Network play needs this version on both sides.
+- When a lumberjack's tree runs out, they take the tree closest to where they drop off their wood (Lumber Camp or Town Center), so the walk home stays short. This differs from The Age of Kings, which takes the tree closest to the villager. Old replays no longer play, and network play needs this version on both sides.
+
+### Fixed
+
+- Forests are no longer all dead trees: as in The Age of Kings, each tree shows one of its kind's many looks, picked at random, and so do gold and stone mines and berry bushes. The game converts its sprites again after this update.
 
 ## [0.51.0] - 2026-12-24
 
@@ -34,10 +39,6 @@ them under a new version heading.
 ### Fixed
 
 - Units take up square room, as in The Age of Kings: fighters no longer stand partly inside one another, a newcomer goes round to a free place beside the target, and more of them fit around it. Very large crowds on one unit still overlap. Old replays no longer play, and network play needs this version on both sides.
-
-### Fixed
-
-- Forests are no longer all dead trees: as in The Age of Kings, each tree shows one of its kind's many looks, picked at random, and so do gold and stone mines and berry bushes. The game converts its sprites again after this update.
 
 ## [0.50.1] - 2026-12-23
 

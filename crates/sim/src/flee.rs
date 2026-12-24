@@ -332,7 +332,8 @@ mod tests {
         );
         until_hit(&mut sim, 0);
         assert_eq!(task(&sim, 0), Task::Move);
-        move_to(&mut sim, P1, 1, 30, 30);
+        // The militia leaves another way, so it does not shoulder the villager.
+        move_to(&mut sim, P1, 1, 30, 4);
         move_to(&mut sim, P0, 0, 20, 20);
         run(&mut sim, 600);
         assert_eq!(task(&sim, 0), Task::Idle);

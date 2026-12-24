@@ -19,8 +19,9 @@ use serde::{Deserialize, Serialize};
 /// 3: `Garrison` and `Ungarrison`. 82: the Town Center's bell and back to work.
 /// 83: the computer player's difficulty. 84: units take square room. 85: arrows
 /// fly their own arcs and volleys spread. 86: civilians
-/// walk away when hit.
-pub const PROTOCOL_VERSION: u32 = 86;
+/// walk away when hit. 87: lumberjacks
+/// look for the next tree near their camp.
+pub const PROTOCOL_VERSION: u32 = 87;
 
 /// A message between peers.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
