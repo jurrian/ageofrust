@@ -266,6 +266,19 @@ impl Sim {
         Some(site)
     }
 
+    /// A finished building that stands as another type takes it on (the Town
+    /// Center a villager placed, which otherwise neither shoots nor holds
+    /// anyone); one from an older save does too.
+    pub(crate) fn stack_buildings(&mut self) {
+        for i in 0..self.units.len() {
+            if self.units[i].is_complete()
+                && let Some(to) = self.type_of(&self.units[i]).becomes_id
+            {
+                self.units[i].unit_type = to;
+            }
+        }
+    }
+
     /// Sends unit `i` to construct `site`; idles it if the site cannot be reached.
     fn start_build(&mut self, i: usize, site: UnitId) {
         match self.path_next_to_unit(self.units[i].pos, site, i) {
@@ -319,15 +332,16 @@ impl Sim {
     /// What builder `b` does when building `j` is finished. AoK's unit AI
     /// (`00417a40`, a finished action) looks for the nearest object of the
     /// same type as its target (`00414f00`) and works it if it can: that is
-    /// the building itself, so the builders of a farm farm it and every other
-    /// builder goes idle, except that the builders of a drop site (not the
+    /// the building itself, so one builder of a farm farms it and the others,
+    /// like those of any other building, look for work: except that the builders of a drop site (not the
     /// Town Center, which takes everything) go to the nearest resource it
     /// takes, `U-ECO-14` for the search radius. Units have no order queue yet.
     fn after_building(&mut self, b: usize, j: usize) {
         self.units[b].path.clear();
         self.units[b].task = Task::Idle;
         let site = self.units[j].id;
-        if self.units[j].supply_left.is_some_and(|n| n > 0) {
+        // One farmer to a farm: the other builders are free for the next one.
+        if self.units[j].supply_left.is_some_and(|n| n > 0) && !self.worked_by_another(site, b) {
             self.start_gather(b, site);
             return;
         }

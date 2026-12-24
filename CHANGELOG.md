@@ -15,6 +15,38 @@ them under a new version heading.
 
 - The computer player's army no longer stands still for the rest of the game after being sent at something it cannot reach.
 
+## [0.54.0] - 2026-12-24
+
+### Fixed
+
+- Archers, skirmishers and hand cannoneers can garrison in Town Centers, towers and castles and board transport ships, and add their arrows in a building. As in The Age of Kings, siege weapons go into none of them, cavalry only into castles, and monks go into all three.
+- A Town Center that villagers build now holds units, shoots and has its bell, like the one you start with; ones in saved games too. Convert the game again; network play needs this version on both sides, and older replays no longer play.
+- An empty Town Center shoots no arrows, and a full one at most 10, as in The Age of Kings. A Chu Ko Nu inside a building adds fewer arrows, as there.
+- A decided match now stands still: once only one player is left (by conquest, resigning or a cheat), units, fighting, the computer players and timers stop. You can still look around the map, save and leave. A beaten player in a game with three or more players watches on until the others are done.
+- Converting a building with units inside converts the building, not another unit.
+- A player whose last units are converted by monks is now beaten at once, not only at the next death. Old replays no longer play, and network play needs this version on both sides.
+
+## [0.53.0] - 2026-12-24
+
+### Added
+
+- A selected building shows The Age of Kings' waving flag at its gather point. Convert your game data again to get it.
+- Gold can be sent as tribute too.
+
+### Changed
+
+- Setting a gather point on a tree, mine, building or animal puts it on that object itself, not on the spot of its picture you clicked.
+- The Market's buttons are where The Age of Kings has them: "Sell:" wood, food and stone in the second row and "Buy:" the same in the third, with their icons and the price on each button, greyed out when you cannot pay. Tribute moved to the next page.
+- Market prices are shared by all players and stay between 20 and 9999 gold a lot before the fee.
+- Trade carts and cogs trade with another player's Market or Dock, no longer with your own, and are paid when they are back home. Network play needs this version on both sides, and replays with trade from before no longer play right.
+
+### Fixed
+
+- What lies in the fog of war is darkened like the ground around it: buildings, their foundations, trees, mines and rubble are no longer bright. Other players' buildings and resources look as you last saw them, without moving, until you see the spot again, even if they were destroyed meanwhile.
+- A farm being built shows bare soil, plowed in stages as in The Age of Kings; the crops appear when it is finished.
+- Right-clicking an unfinished farm with a villager builds it, instead of saying "cannot gather that".
+- When several villagers finish a farm, one farms it and the others go on to the next farm nearby, instead of standing idle.
+
 ## [0.52.0] - 2026-12-24
 
 ### Changed

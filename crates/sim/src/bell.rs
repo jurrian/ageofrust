@@ -268,8 +268,13 @@ impl Sim {
             let hunts = (own || t.owner.is_none())
                 && target_type.animal.is_some()
                 && me.gatherer.as_ref().is_some_and(|g| g.hunt.is_some());
-            if own && me.trader.is_some() {
-                // Its round goes on where it was (its home is kept).
+            if me
+                .trader
+                .as_ref()
+                .is_some_and(|r| r.between == target_type.name)
+            {
+                // Its round goes on where it was (its home is kept), whether
+                // it was on its way out or back.
                 self.units[i].task = Task::Trade { target };
                 return;
             } else if own && !t.is_complete() && builder {

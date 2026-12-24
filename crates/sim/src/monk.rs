@@ -276,13 +276,15 @@ impl Sim {
 
     /// Unit `j` becomes unit `i`'s owner's; the monk's faith is spent.
     fn convert_unit(&mut self, i: usize, j: usize) {
-        let owner = self.units[i].owner;
+        let (monk, owner) = (self.units[i].id, self.units[i].owner);
         let is_building = self.type_of(&self.units[j]).footprint.is_some();
+        let converted = self.units[j].id;
         if is_building {
             // Whoever stood inside comes out, still their own.
             self.eject_all(j);
         }
-        let Some(j) = self.index_of(self.units[j].id) else {
+        // Coming out may have moved both the monk and its target.
+        let (Some(i), Some(j)) = (self.index_of(monk), self.index_of(converted)) else {
             return;
         };
         let unit = &mut self.units[j];
@@ -294,6 +296,7 @@ impl Sim {
         unit.progress = Fixed::ZERO;
         self.units[i].faith = Fixed::ZERO;
         self.idle(i);
+        self.check_conquest();
     }
 
     /// One tick of unit `i` healing, or walking to, its target.
@@ -438,6 +441,40 @@ mod tests {
             sim.unit(UnitId(0)).unwrap().faith < Fixed::from_int(10),
             "faith spent"
         );
+    }
+
+    #[test]
+    fn a_player_whose_last_unit_is_converted_is_beaten_at_once() {
+        let mut sim = game(
+            rules(0),
+            vec![(Some(P0), MONK, 5, 5), (Some(P1), MILITIA, 8, 5)],
+        );
+        convert(&mut sim, 0, 1);
+        while sim.unit(UnitId(1)).unwrap().owner == Some(P1) {
+            assert!(!sim.is_defeated(P1));
+            sim.step(&[]).unwrap();
+        }
+        assert!(sim.is_defeated(P1));
+    }
+
+    #[test]
+    fn converting_a_building_takes_it_not_the_unit_that_comes_out() {
+        let data = rules(100);
+        let house = data.unit_type_id("house").unwrap();
+        let mut sim = game(
+            data,
+            vec![
+                (Some(P0), MONK, 5, 5),
+                (Some(P1), MILITIA, 8, 8),
+                (Some(P1), house, 10, 10),
+            ],
+        );
+        // The unit inside has the lower id, so coming out moves the house.
+        let inside = sim.units.remove(1);
+        sim.units[1].garrisoned.push(inside);
+        sim.convert_unit(0, 1);
+        assert_eq!(sim.unit(UnitId(2)).unwrap().owner, Some(P0));
+        assert_eq!(sim.unit(UnitId(1)).unwrap().owner, Some(P1));
     }
 
     #[test]

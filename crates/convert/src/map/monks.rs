@@ -147,13 +147,21 @@ pub fn apply(
         // shoots 3). Buildings with more arrows for what they hold wait for
         // `U-COMBAT-18`.
         // A building that shoots more arrows for the units inside it: its
-        // base count and its most (Castle 5 and 21, Town Centre 1 and 11).
+        // base count and its most (Castle 5 and 21, towers 1 and 5).
         if let (Some(a), Some(c)) = (&mut t.attack, unit.creatable.as_ref())
             && unit.building.is_some()
             && c.tail.projectile_max_count > 1
         {
-            a.volley = (c.tail.projectile_min_count.max(1.0) as u8).max(1);
-            a.max_volley = u8::try_from(c.tail.projectile_max_count).unwrap_or(1);
+            // The first of the count is the first projectile's: AoK
+            // (`00534940`) lets it go unshot where a building has none, so
+            // the Town Centre (1 and 11) shoots 0 empty and at most 10.
+            let none = u8::from(
+                unit.combat
+                    .as_ref()
+                    .is_some_and(|c| c.tail.projectile_id0 < 0),
+            );
+            a.volley = (c.tail.projectile_min_count.max(1.0) as u8).max(1) - none;
+            a.max_volley = u8::try_from(c.tail.projectile_max_count).unwrap_or(1) - none;
         }
         if let (Some(a), Some(c)) = (&mut t.attack, unit.creatable.as_ref())
             && unit.building.is_none()

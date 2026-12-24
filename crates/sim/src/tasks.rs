@@ -33,7 +33,8 @@ impl Sim {
             // A live animal carries the food its carcass will give, as The
             // Age of Kings' animals hold their food while alive; a player's
             // own sheep has no supply until it is killed.
-            let carries = t.supply_left.is_some_and(|left| left > 0)
+            // A farm still being built holds nothing yet: it is built.
+            let carries = t.is_complete() && t.supply_left.is_some_and(|left| left > 0)
                 || (t.supply_left.is_none() && target_type.carcass_food.is_some_and(|f| f > 0));
             if rule.carry_check && !carries {
                 return false;

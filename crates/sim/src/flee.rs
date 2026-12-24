@@ -343,7 +343,7 @@ mod tests {
     #[test]
     fn carts_monks_and_livestock_walk_away_too() {
         let mut data = sandbox();
-        // A cart between two houses, a monk, and a sheep.
+        // A cart between a house and another player's, a monk, and a sheep.
         let mut cart = data.unit_types[0].clone();
         cart.name = "cart".into();
         cart.class = 19;
@@ -373,7 +373,7 @@ mod tests {
             &[
                 (Some(P0), cart, 10, 10),
                 (Some(P0), HOUSE, 2, 10),
-                (Some(P0), HOUSE, 30, 30),
+                (Some(P1), HOUSE, 30, 30),
                 (Some(P0), monk, 10, 20),
                 (Some(P0), sheep, 20, 10),
                 (Some(P1), MILITIA, 11, 10),

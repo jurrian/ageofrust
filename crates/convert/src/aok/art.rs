@@ -140,7 +140,7 @@ const COMMAND_ICONS_ID: i32 = 50721;
 
 /// The command buttons the panel names, with their frame in
 /// [`COMMAND_ICONS_ID`] (`U-HUD-1`: frames matched by looking at them).
-const COMMAND_ICONS: [(&str, usize); 11] = [
+const COMMAND_ICONS: [(&str, usize); 17] = [
     ("economic", 30),
     ("military", 31),
     ("back", 0),
@@ -152,6 +152,14 @@ const COMMAND_ICONS: [(&str, usize); 11] = [
     ("Defensive stance", 10),
     ("Stand ground stance", 9),
     ("No attack stance", 50),
+    // The Market's, as its executable picks them (the same three to sell and
+    // to buy).
+    ("Sell 100 wood", 18),
+    ("Sell 100 food", 19),
+    ("Sell 100 stone", 21),
+    ("Buy 100 wood", 18),
+    ("Buy 100 food", 19),
+    ("Buy 100 stone", 21),
 ];
 
 /// Writes the command buttons' icons as `<out>/units/<name>.png`, where the

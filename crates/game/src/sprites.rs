@@ -296,7 +296,6 @@ fn finished<T>(task: &mut Task<T>) -> Option<T> {
 
 impl SheetCache {
     /// Whether the sheet's fate is known: loaded, or failed to load.
-    #[cfg(test)]
     pub fn is_settled(&self, name: &str, player: usize) -> bool {
         self.tinted.contains_key(&(name.to_string(), player))
     }
@@ -507,6 +506,7 @@ mod tests {
     fn garrisoned_buildings_fly_a_flag_and_relics_their_own() {
         let manifest = SpriteManifest {
             relic_flag: Some("relic".into()),
+            gather_flag: None,
             ..Default::default()
         };
         let unit = UnitGraphics {

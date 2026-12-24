@@ -18,10 +18,11 @@ use serde::{Deserialize, Serialize};
 /// and then drift apart. 2: `Reseed`, and gatherers keep to sites they may use.
 /// 3: `Garrison` and `Ungarrison`. 82: the Town Center's bell and back to work.
 /// 83: the computer player's difficulty. 84: units take square room. 85: arrows
-/// fly their own arcs and volleys spread. 86: civilians
-/// walk away when hit. 87: lumberjacks
-/// look for the next tree near their camp.
-pub const PROTOCOL_VERSION: u32 = 87;
+/// fly their own arcs and volleys spread. 86: civilians walk away when hit.
+/// 87: lumberjacks look for the next tree near their camp. 88: farms, gather
+/// points and the Market's shared prices. 89: the Town Center's arrows, a built
+/// one stands as `town_center`, and a decided match stops.
+pub const PROTOCOL_VERSION: u32 = 89;
 
 /// A message between peers.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
