@@ -7,13 +7,15 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-24
+
 ### Changed
 
 - The computer player goes for the win: it attacks what Conquest asks to destroy instead of farms and sheep, keeps attacking while its own town is under attack, and on Hard and Hardest hunts villagers and production buildings and finishes off a beaten enemy at once. Attack waves are the size The Age of Kings' scripts ask for.
 
 ### Fixed
 
-- The computer player's army no longer stands still for the rest of the game after being sent at something it cannot reach.
+- The computer player's army no longer stands still for the rest of the game after being sent at something it cannot reach. Network play needs this version on both sides.
 
 ## [0.54.0] - 2026-12-24
 
