@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- A farm being built shows bare soil, plowed in stages as in The Age of Kings; the crops appear when it is finished.
+- Right-clicking an unfinished farm with a villager builds it, instead of saying "cannot gather that".
+- When several villagers finish a farm, one farms it and the others go on to the next farm nearby, instead of standing idle.
+
 ## [0.50.1] - 2026-12-23
 
 ### Fixed

@@ -99,7 +99,7 @@ impl Sim {
 
     /// Whether `site` is a farm that a unit other than `i` works or carries
     /// food from.
-    fn worked_by_another(&self, site: UnitId, i: usize) -> bool {
+    pub(crate) fn worked_by_another(&self, site: UnitId, i: usize) -> bool {
         let farm = self
             .unit(site)
             .is_some_and(|s| self.type_of(s).class == FARM_CLASS);
@@ -1322,6 +1322,68 @@ mod tests {
         assert_eq!(sim.unit(UnitId(1)).unwrap().task(), Task::Idle);
         // Units walk across a farm.
         assert!(sim.grid().cost(Tile::new(8, 8)).is_some());
+    }
+
+    /// A right click on a farm still being built is no gathering order (which
+    /// the game would answer with "cannot gather that"): it is left to the
+    /// builders.
+    #[test]
+    fn a_farm_under_construction_is_not_gathered_from() {
+        let mut data = (*farm_data()).clone();
+        data.unit_types[usize::from(VILLAGER.0)].tasks = vec![oar_data::TaskRule {
+            kind: 5,
+            class: super::FARM_CLASS,
+            unit: None,
+            default: false,
+            diplomacy: 1,
+            carry_check: true,
+            combat: false,
+            group: false,
+        }];
+        let (mut sim, _) = farm_sim_with(Arc::new(data), 0);
+        let kind = |sim: &Sim| sim.task_for(UnitId(0), UnitId(3)).map(|r| r.kind);
+        sim.units[3].construction = Some(Fixed::ZERO);
+        assert_eq!(kind(&sim), None);
+        sim.units[3].construction = None;
+        assert_eq!(kind(&sim), Some(5));
+    }
+
+    #[test]
+    fn a_builder_left_without_a_field_goes_on_to_the_next_farm() {
+        let (mut sim, farm) = farm_sim(60);
+        sim.units[3].construction = Some(Fixed::ZERO);
+        let tick = sim.tick();
+        let build = |units, at| Command {
+            tick,
+            player: P0,
+            payload: CommandPayload::Build {
+                units,
+                unit_type: farm,
+                at,
+            },
+        };
+        // A second foundation beside the first, then both builders on the first.
+        sim.step(&[build(vec![UnitId(0)], Tile::new(4, 4))])
+            .unwrap();
+        let next = sim.units().last().expect("placed").id;
+        sim.step(&[Command {
+            tick: sim.tick(),
+            player: P0,
+            payload: CommandPayload::Repair {
+                units: vec![UnitId(0), UnitId(1)],
+                target: UnitId(3),
+            },
+        }])
+        .unwrap();
+        for _ in 0..600 {
+            sim.step(&[]).unwrap();
+            if sim.unit(UnitId(3)).unwrap().is_complete() {
+                break;
+            }
+        }
+        let task = |id| sim.unit(UnitId(id)).unwrap().task();
+        assert_eq!(task(0), Task::Gather { site: UnitId(3) });
+        assert_eq!(task(1), Task::Build { site: next });
     }
 
     #[test]

@@ -38,7 +38,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use oar_core::{Phys2, Tile};
-use oar_data::{GameData, ResourceKind, UnitTypeId};
+use oar_data::{GameData, ResourceKind, TerrainId, UnitTypeId};
 use oar_net::{ClientLobby, DesyncReport, HostLobby, NetError, write_report};
 use oar_sim::{
     AttackAnimation, Command, CommandPayload, GameSetup, PlayerId, Sim, Task, Unit, UnitId,
@@ -998,9 +998,24 @@ struct TerrainLooks {
 }
 
 /// The foundation terrain drawn under a building's tiles (a farm is only
-/// this), until the building is gone.
+/// this), until the building is gone or takes another.
 #[derive(Component)]
-struct Foundation(UnitId);
+struct Foundation(UnitId, TerrainId);
+
+/// The terrain under `unit`: its type's foundation, but for a farm still
+/// being built, which The Age of Kings lays as bare soil in three stages,
+/// one for each third of the work (`0052e420`: terrain 29 + the third).
+fn foundation_terrain(sim: &Sim, unit: &oar_sim::Unit) -> Option<TerrainId> {
+    let unit_type = sim.type_of(unit);
+    let built = unit_type.foundation.as_deref()?;
+    let stage = unit.construction.and_then(|done| {
+        let needed = unit_type.create_time.filter(|_| unit_type.name == "farm")?;
+        let third = (done.to_f32() * 3.0 / needed.to_f32()) as u8;
+        sim.data()
+            .terrain_id(&format!("farm_cnst{}", third.min(2) + 1))
+    });
+    stage.or_else(|| sim.data().terrain_id(built))
+}
 
 /// Spawns the foundation of a building that has none, and removes those of
 /// buildings that are gone; each shows where the fog shows its building.
@@ -1015,7 +1030,10 @@ fn draw_foundations(
     let sim = &game.sim;
     let mut have = BTreeSet::new();
     for (entity, foundation, mut visibility) in &mut drawn {
-        match sim.unit(foundation.0) {
+        match sim
+            .unit(foundation.0)
+            .filter(|u| foundation_terrain(sim, u) == Some(foundation.1))
+        {
             Some(unit) => {
                 have.insert(foundation.0);
                 let shown = if game.fog.shows(sim, game.player, unit) {
@@ -1030,13 +1048,8 @@ fn draw_foundations(
     }
     for unit in sim.units().iter().filter(|u| !have.contains(&u.id)) {
         let unit_type = sim.type_of(unit);
-        let (Some(size), Some(terrain)) = (
-            unit_type.footprint,
-            unit_type
-                .foundation
-                .as_deref()
-                .and_then(|name| sim.data().terrain_id(name)),
-        ) else {
+        let (Some(size), Some(terrain)) = (unit_type.footprint, foundation_terrain(sim, unit))
+        else {
             continue;
         };
         let t = usize::from(terrain.0);
@@ -1052,12 +1065,17 @@ fn draw_foundations(
             .unwrap_or(terrain::TEXTURE_TILES);
         let mesh = terrain::chunk_mesh(&tiles, Vec2::ZERO, repeat, |_| [1.0; 4]);
         commands.spawn((
-            Foundation(unit.id),
+            Foundation(unit.id, terrain),
             Mesh2d(meshes.add(mesh)),
             MeshMaterial2d(material.clone()),
             // Above the ground, below every unit.
             Transform::from_translation(Vec3::new(0.0, 0.0, 0.5)),
-            Visibility::Hidden,
+            // Shown at once, so a farm does not blink between its stages.
+            if game.fog.shows(sim, game.player, unit) {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            },
             DespawnOnExit(AppState::Playing),
         ));
     }
@@ -1847,6 +1865,64 @@ mod tests {
     use crate::net::{Mode, Net};
     use crate::{PlayerId, lobby};
     use std::time::Duration;
+
+    #[test]
+    fn a_farm_is_bare_soil_until_it_is_built() {
+        use oar_data::GameData;
+        use oar_sim::{Command, CommandPayload, Sim};
+        // The sandbox's house as AoK's farm, on terrains of its own.
+        let mut data = GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap();
+        for name in ["farm1", "farm_cnst1", "farm_cnst2", "farm_cnst3"] {
+            let mut terrain = data.terrains[0].clone();
+            terrain.name = name.into();
+            data.terrains.push(terrain);
+        }
+        let farm = data.unit_type_id("house").unwrap();
+        let t = &mut data.unit_types[usize::from(farm.0)];
+        t.name = "farm".into();
+        t.foundation = Some("farm1".into());
+        let data = std::sync::Arc::new(data);
+        let setup = crate::sandbox::setup(&data);
+        let mut sim = Sim::new(data.clone(), &setup).unwrap();
+        let villager = data.unit_type_id("villager").unwrap();
+        let builder = sim
+            .units()
+            .iter()
+            .find(|u| u.owner == Some(crate::sandbox::LOCAL_PLAYER) && u.unit_type == villager)
+            .expect("a villager")
+            .id;
+        let near = sim.unit(builder).unwrap().pos.tile();
+        let at = (-8..8)
+            .flat_map(|ne| (-8..8).map(move |se| (ne, se)))
+            .map(|(ne, se)| oar_core::Tile::new(near.ne + ne, near.se + se))
+            .find(|&at| sim.can_place(farm, at))
+            .expect("room for a farm");
+        sim.step(&[Command {
+            tick: 0,
+            player: crate::sandbox::LOCAL_PLAYER,
+            payload: CommandPayload::Build {
+                units: vec![builder],
+                unit_type: farm,
+                at,
+            },
+        }])
+        .unwrap();
+        let id = sim.units().last().expect("placed").id;
+        let mut seen = Vec::new();
+        for _ in 0..2000 {
+            let unit = sim.unit(id).expect("the farm");
+            let terrain = super::foundation_terrain(&sim, unit).expect("a foundation");
+            let name = data.terrains[usize::from(terrain.0)].name.clone();
+            if seen.last() != Some(&name) {
+                seen.push(name);
+            }
+            if unit.is_complete() {
+                break;
+            }
+            sim.step(&[]).unwrap();
+        }
+        assert_eq!(seen, ["farm_cnst1", "farm_cnst2", "farm_cnst3", "farm1"]);
+    }
 
     /// A headless app with the game's lifecycle and nothing drawn.
     fn app(launch: Mode) -> App {

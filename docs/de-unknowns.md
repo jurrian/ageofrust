@@ -210,7 +210,7 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** the unit AI after a finished Build action in the executable.
 
 ### U-ECO-15 Builders go on to a nearby foundation
-- **Ours:** when a building is finished, its builders go on to the nearest unfinished foundation of the same owner within 6 tiles (`NEARBY_BUILD_RADIUS`, `build.rs`), before the resource search of `U-ECO-14`; walls keep their own rule (the nearest unbuilt segment at any distance).
+- **Ours:** when a building is finished, its builders go on to the nearest unfinished foundation of the same owner within 6 tiles (`NEARBY_BUILD_RADIUS`, `build.rs`), before the resource search of `U-ECO-14`; walls keep their own rule (the nearest unbuilt segment at any distance). One builder of a finished farm farms it; its other builders go on the same way.
 - **Unknown:** whether and how far AoK's unit AI looks for another building; the radius is a stand-in.
 - **Find it:** the unit AI after a finished Build action in the executable.
 
@@ -410,7 +410,7 @@ The open questions about random maps (areas, elevation, cliffs, connections and 
 
 ### U-ART-2 Foundations and the farm's look
 - **Known:** every AoK building names a foundation terrain (Farm1 for a farm, Foundation for most others), and the farm's own graphic `FARM0NNG` (SLP 419) is not in `graphics.drs`: a farm is drawn as its terrain.
-- **Ours:** the foundation is drawn over the building's tiles from the start, and taken away with it; the map's tiles do not change. The construction terrains (Farm Cnst1 to 3) are not shown; a dead farm is drawn as its own foundation, Farm2.
+- **Ours:** the foundation is drawn over the building's tiles from the start, and taken away with it; the map's tiles do not change. A farm being built is drawn as Farm Cnst1, 2 or 3 for each third of the work, as AoK lays them (`0052d2e0` at placing, `0052e420` while built); a dead farm is drawn as its own foundation, Farm2. Other buildings have no construction graphics yet: a foundation shows the finished building half clear.
 - **Find it:** where `EMPIRES2.EXE` sets a tile's terrain when a building is placed, built or exhausted.
 
 ## Interface
