@@ -442,6 +442,7 @@ mod tests {
             angles,
             frames_per_angle: per_angle,
             frame_time,
+            random_facet: false,
             frames: vec![SpriteFrame::default(); usize::from(angles * per_angle)],
             deltas: Vec::new(),
             mask: false,

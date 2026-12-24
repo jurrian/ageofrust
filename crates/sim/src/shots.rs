@@ -435,6 +435,8 @@ mod tests {
         );
         let mut data = GameData::from_ron(&text).unwrap();
         data.unit_types[usize::from(VILLAGER.0)].hp = hp;
+        // The target stands and takes it.
+        data.unit_types[usize::from(VILLAGER.0)].class = 0;
         Arc::new(data)
     }
 

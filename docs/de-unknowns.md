@@ -158,7 +158,7 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** the executable; measure in DE.
 
 ### U-ECO-4 Finding the next site and the drop-off
-- **Ours:** when a site is gone (used up, rotted, decayed), the gatherer looks, around where the site was, for the nearest site of the same resource, gather group and sort (farm, hunted or herded carcass, other) within its `search_radius` (the villager's is 4 tiles in AoK's data; 10 tiles, `RETARGET_RANGE`, where a unit has none), ties to the lower ID; a hunter or shepherd of a carcass takes the nearest live animal that leaves that carcass type, and kills it. Whether AoK's search (`00414f00`) measures from the unit or from the lost target is not settled; ours measures from the lost site. A gatherer not yet full goes on to the new site without delivering; a full one delivers first. It delivers to the nearest own drop-off that is reachable, by straight-line distance.
+- **Ours:** when a site is gone (used up, rotted, decayed), the gatherer looks, around where the site was, for the nearest site of the same resource, gather group and sort (farm, hunted or herded carcass, other) within its `search_radius` (the villager's is 4 tiles in AoK's data; 10 tiles, `RETARGET_RANGE`, where a unit has none), ties to the lower ID; a hunter or shepherd of a carcass takes the nearest live animal that leaves that carcass type, and kills it. AoK's search (`00414f00`) takes the nearest from the unit's own position; ours measures from the lost site, except for trees, which are ranked by the distance to the drop-off (`docs/aok-compat.md`, chosen departures). A gatherer not yet full goes on to the new site without delivering; a full one delivers first. It delivers to the nearest own drop-off that is reachable, by straight-line distance.
 - **Known:** every gather task in the `.dat` has search mode 1 and search time 3.0, and a work range of 0 (0.1 for hunting); the converter drops them. What they mean is not known (lead: seconds between searches for a new site).
 - **Find it:** the executable, where the task's search fields are read; measure in DE.
 
@@ -580,6 +580,14 @@ Ordered by the user; AoK has no such rule. The game renews a farm at the tick it
 **Stand-in:** the AI's own play (`crates/ai`): the villager counts to save for an age (22, 28, 40), gatherer shares, building order, target choice, and wave sizes counted on every level above Easiest as 10 soldiers, 20 against a castle. It also sees the whole map, where AoK's explores.
 
 **Find it:** the rest of the `.per` files; the three functions named.
+
+## U-FLEE-1: units that walk away when attacked
+
+**Known** (`EMPIRES2.EXE`): the unit's AI is picked by its class (`00535ee0`); the attacked notification (500) goes to it. A human player's villager (`00585060`): an enemy's blow makes it keep its order on a stack, walk `00416610`'s distance (twice its speed in tiles, away from the sum of the offsets to those that attacked it, with up to 5 tries 3 tiles around where it cannot go) and take the order up again, unless it walks where it was sent (or orders 717 and 718), attacks, or (order 713, gather) is in action states 12 or 15; a gaia attacker is fought instead. Trade carts and cogs (`00586b30`) and fishing ships (`00587470`) walk away only without an order when a human's, with one too when a computer's; transports (`005870b0`) and monks (`00417a40`) only without an order; livestock (class 58) have no unit AI and never move. Computer players' villagers ignore the notification in the unit AI (their tactical AI answers; `00585c50` sends a villager into a Town Center or tower within 10 tiles, else it walks).
+
+**Ours:** the above for a human's units (`crates/sim/src/flee.rs`), and computer players' units take a blow the same way (their AoK reaction is not read). Asked for by the user, beyond AoK: trading carts and fishing ships at work walk away and then go on; livestock walk away from anyone but a gatherer. The villager's order 713 states 12 and 15 are taken to be hunting moves and not modelled. Not built: AoK's idle friends within 3 tiles going for the attacker (`00417250`), and the neighbours that flee with a computer's unit under a warship's fire (`00416610`).
+
+**Find it:** the computer player's handling of notification 0x201; the action states behind vtable slot `0x150`.
 
 ## U-SCROLL-1: scrolling with the mouse at the screen's edges
 

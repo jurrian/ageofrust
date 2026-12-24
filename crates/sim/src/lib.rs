@@ -13,6 +13,7 @@ mod collision;
 pub mod combat;
 pub mod command;
 pub mod computer;
+mod flee;
 pub mod garrison;
 pub mod gather;
 pub mod grid;

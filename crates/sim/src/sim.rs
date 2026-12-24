@@ -802,7 +802,10 @@ impl Sim {
     fn act(&mut self, i: usize) {
         match self.units[i].task {
             Task::Idle => {}
-            Task::Move => self.units[i].task = Task::Idle,
+            Task::Move => {
+                self.units[i].task = Task::Idle;
+                self.take_up_work(i);
+            }
             Task::Gather { site } => match self.index_of(site) {
                 Some(j) => self.gather_from(i, j),
                 None => self.units[i].task = Task::Idle,

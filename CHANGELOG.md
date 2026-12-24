@@ -13,6 +13,17 @@ them under a new version heading.
 - A Town Center that villagers build now holds units, shoots and has its bell, like the one you start with; ones in saved games too. Convert the game again; network play needs this version on both sides, and older replays no longer play.
 - An empty Town Center shoots no arrows, and a full one at most 10, as in The Age of Kings. A Chu Ko Nu inside a building adds fewer arrows, as there.
 
+## [0.52.0] - 2026-12-24
+
+### Changed
+
+- Units that do not fight walk away when they are attacked. As in The Age of Kings, a working villager runs a few steps and goes back to its work, an idle one stays where it ran to, idle monks and transport ships move off, and a villager fights off a wild animal. Your orders to move, attack or go inside are kept. Unlike AoK, trading carts and fishing ships at work, and sheep struck by anyone but a gatherer, walk away too. Network play needs this version on both sides.
+- When a lumberjack's tree runs out, they take the tree closest to where they drop off their wood (Lumber Camp or Town Center), so the walk home stays short. This differs from The Age of Kings, which takes the tree closest to the villager. Old replays no longer play, and network play needs this version on both sides.
+
+### Fixed
+
+- Forests are no longer all dead trees: as in The Age of Kings, each tree shows one of its kind's many looks, picked at random, and so do gold and stone mines and berry bushes. The game converts its sprites again after this update.
+
 ## [0.51.0] - 2026-12-24
 
 ### Changed

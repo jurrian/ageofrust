@@ -288,6 +288,7 @@ impl Sim {
         let unit = &mut self.units[j];
         unit.owner = owner;
         unit.task = Task::Idle;
+        unit.work = None;
         unit.path.clear();
         unit.queue.clear();
         unit.progress = Fixed::ZERO;
