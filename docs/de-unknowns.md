@@ -128,8 +128,9 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** the halving for two unit ids (239 and 558) and the full blast for two others (527, 528) in that routine: which units they are.
 
 ### U-COMBAT-18 Volleys and arrows for what a building holds
-- **Known (0.29.2, from the executable):** a building shoots its base number of arrows (Castle 5, Town Centre and towers 1) up to its most (21, 11, 5). Each unit that goes in adds its strength divided by the building's (`00537510`, `005371a0`, `00537290`), if it is an archer, villager, cavalry archer or hand cannoneer: a villager's strength is 2.5, a shooter's is its melee and pierce attack per second of reload. The shooting (`00534940`) fires the count, capped at the most. Archers and war ships with several projectiles (Chu Ko Nu 3, Longboat 4) shoot them at once.
-- **Ours:** the same, counted when the building shoots; a shooter's strength uses its own attack, where AoK takes its projectile's pierce attack.
+- **Known (0.29.2, from the executable):** a building's count starts at its base number (Castle 5, Town Centre and towers 1) and is capped at its most (21, 11, 5). Each unit that goes in adds its strength divided by the building's (`00537510`, `005371a0`, `00537290`), if it is an archer, villager, cavalry archer or hand cannoneer: a villager's strength is 2.5, a shooter's is its melee and pierce attack per second of reload. The shooting (`00534940`) fires the count, capped at the most. Archers and war ships with several projectiles (Chu Ko Nu 3, Longboat 4) shoot them at once.
+- **Known:** the first of the count is the first projectile, which the Town Centre has none of, so it shoots one fewer: 0 empty, at most 10 (`00534940`). A unit or building with a secondary projectile has that one's pierce attack per second of reload as its strength (`005371a0`).
+- **Ours:** the same, counted when the building shoots.
 - **Also known (0.29.8, from the data):** the extra projectiles are the secondary projectile unit, with its own attack: the Castle's and the Longboat's are the same as the first, the Chu Ko Nu's bolts do 3 pierce against its own 8, a tower's garrison arrows are the Keep's (5 pierce); the siege counts' secondary projectiles have no attack, so they are debris and hurt nothing. Ours uses each one's attack.
 - **Also built (0.29.9):** a volley leaves 1 or 2 projectiles at a time, a batch every 0.05 s, as `00534940` does.
 
@@ -339,10 +340,10 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 ## Garrisons
 
 ### U-GARR-1 Who goes in where
-- **Ours:** every unit type with a garrison task goes in, except siege and monks (`crates/sim/src/garrison.rs`).
-- **Known:** DE's help text: ranged soldiers and villagers garrison in town centres and castles, infantry in castles.
-- **Unknown:** cavalry and monks in towers, town centres and castles; what each bit of the garrison type means.
-- **Find it:** the executable; measure in DE.
+- **Known (the executable, `00537330`):** a building takes a unit by its garrison type and the unit's class: bit 1 villagers (classes 4, 19), 2 infantry and foot archers (0, 6, 44, 45, 46, 50, 56), 4 cavalry (12, 36, 47, 57), 8 monks (18, 42, 43). The Town Centre and towers have 11, the Castle 15. It takes nothing at a fifth of its hit points or less.
+- **Ours:** the same classes. A building at a fifth of its hit points or less still takes units in and keeps them.
+- **Unknown:** when a building too damaged to take units lets out those it holds; what a transport ship refuses.
+- **Find it:** the executable, `00537330` and its callers.
 
 ### U-GARR-2 Inside a building
 - **Unknown:** the healing rate (the `.dat` has a rate; its unit is not checked), the extra arrows per unit, and garrison repair (garrison repair rate and firepower are in the `.dat`, parsed, dropped).

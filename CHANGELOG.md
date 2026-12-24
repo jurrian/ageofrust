@@ -27,6 +27,11 @@ them under a new version heading.
 - A farm being built shows bare soil, plowed in stages as in The Age of Kings; the crops appear when it is finished.
 - Right-clicking an unfinished farm with a villager builds it, instead of saying "cannot gather that".
 - When several villagers finish a farm, one farms it and the others go on to the next farm nearby, instead of standing idle.
+### Fixed
+
+- Archers, skirmishers and hand cannoneers can garrison in Town Centers, towers and castles and board transport ships, and add their arrows in a building. As in The Age of Kings, siege weapons go into none of them, cavalry only into castles, and monks go into all three.
+- A Town Center that villagers build now holds units, shoots and has its bell, like the one you start with; ones in saved games too. Convert the game again; network play needs this version on both sides, and older replays no longer play.
+- An empty Town Center shoots no arrows, and a full one at most 10, as in The Age of Kings. A Chu Ko Nu inside a building adds fewer arrows, as there.
 
 ## [0.52.0] - 2026-12-24
 

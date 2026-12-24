@@ -165,6 +165,13 @@ pub struct UnitType {
     /// [`UnitType::completes`] resolved on load.
     #[serde(skip)]
     pub completes_id: Option<TechId>,
+    /// The type a building of this one is once it stands (the `.dat`'s stack
+    /// unit): the Town Center a villager places becomes `town_center`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub becomes: Option<String>,
+    /// [`UnitType::becomes`] resolved on load.
+    #[serde(skip)]
+    pub becomes_id: Option<UnitTypeId>,
     /// [`UnitType::trains`] resolved on load.
     #[serde(skip)]
     pub train_ids: Vec<UnitTypeId>,
@@ -1108,6 +1115,22 @@ impl GameData {
         for (u, c) in self.unit_types.iter_mut().zip(completes) {
             u.completes_id = c;
         }
+        let becomes = self
+            .unit_types
+            .iter()
+            .map(|u| {
+                u.becomes
+                    .as_ref()
+                    .map(|n| {
+                        self.unit_type_id(n)
+                            .ok_or_else(|| invalid(&u.name, format!("unknown unit {n:?}")))
+                    })
+                    .transpose()
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        for (u, b) in self.unit_types.iter_mut().zip(becomes) {
+            u.becomes_id = b;
+        }
         for ((u, (trains, builds, accepts, leaves)), requires) in
             self.unit_types.iter_mut().zip(resolved).zip(unit_requires)
         {
@@ -1511,6 +1534,9 @@ impl GameData {
             if let Some(t) = u.completes_id {
                 (0xC0E7u16, t.0).hash_state(&mut h);
             }
+            if let Some(t) = u.becomes_id {
+                (0xBEC0u16, t.0).hash_state(&mut h);
+            }
             // Conversion and healing: hashed only where a unit has them, so
             // data without them keeps the checksum it had.
             if u.converter.is_some()
@@ -1794,7 +1820,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 62;
+pub const DATA_FORMAT: u32 = 63;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

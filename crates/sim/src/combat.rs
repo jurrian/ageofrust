@@ -81,7 +81,9 @@ pub fn damage(data: &GameData, attack: &Attack, target: &UnitType) -> u32 {
 }
 
 /// A unit's strength in a building's arrows (`005371a0`): 2.5 for a
-/// villager; for a unit that shoots, its melee and pierce attack per second.
+/// villager; for a unit that shoots, its melee and pierce attack per second,
+/// or the pierce attack of its secondary projectile where it has one (the
+/// Town Center's, the Chu Ko Nu's).
 fn strength(data: &GameData, t: &oar_data::UnitType) -> Fixed {
     if t.class == 4 {
         return Fixed::from_ratio(5, 2);
@@ -92,10 +94,16 @@ fn strength(data: &GameData, t: &oar_data::UnitType) -> Fixed {
     if a.reload <= Fixed::ZERO || a.range <= Fixed::ONE {
         return Fixed::ZERO;
     }
-    let sum: i32 = a
-        .hits
+    let (hits, melee) = match &a.secondary {
+        Some(hits) if !hits.is_empty() => (hits, false),
+        _ => (&a.hits, true),
+    };
+    let sum: i32 = hits
         .iter()
-        .filter(|h| matches!(data.armor_class(h.class_id).number, MELEE | PIERCE))
+        .filter(|h| {
+            let class = data.armor_class(h.class_id).number;
+            class == PIERCE || (melee && class == MELEE)
+        })
         .map(|h| h.amount)
         .sum();
     Fixed::from_int(sum) / a.reload
@@ -591,25 +599,27 @@ impl Sim {
     /// a building the arrows the units inside add, as AoK counts them
     /// (`00537510`, `005371a0`, `00537290`): each archer, villager, cavalry
     /// archer or hand cannoneer adds its strength over the building's, up to
-    /// the building's most.
+    /// the building's most. A building without a first projectile (the Town
+    /// Center) has a volley of 0: it shoots only for what it holds.
     fn volley_of(&self, i: usize, attack: &oar_data::Attack) -> u8 {
-        let base = attack.volley.max(1);
-        if attack.max_volley <= base {
-            return base;
+        if attack.max_volley == 0 {
+            return attack.volley.max(1);
         }
         let own = strength(self.data(), self.type_of(&self.units[i]));
-        if own <= Fixed::ZERO {
-            return base;
-        }
         let mut added = Fixed::ZERO;
-        for g in &self.units[i].garrisoned {
-            let t = self.type_of(g);
-            if matches!(t.class, 0 | 4 | 36 | 44) {
-                added += strength(self.data(), t) / own;
+        if own > Fixed::ZERO {
+            // Summed before the one division, with a hair of slack: AoK's
+            // floats make ten archers' 10 x 0.8 a whole 8.
+            for g in &self.units[i].garrisoned {
+                let t = self.type_of(g);
+                if matches!(t.class, 0 | 4 | 36 | 44) {
+                    added += strength(self.data(), t);
+                }
             }
+            added = added / own + Fixed::from_ratio(1, 1000);
         }
         let more = u8::try_from(added.raw() >> Fixed::FRAC_BITS).unwrap_or(u8::MAX);
-        base.saturating_add(more).min(attack.max_volley)
+        attack.volley.saturating_add(more).min(attack.max_volley)
     }
 
     /// The blast of unit `shooter`'s attack where it lands, at `at`, as AoK's
@@ -1573,5 +1583,59 @@ mod tests {
         sim.units[1].pos = Tile::new(16, 6).center();
         sim.step(&[]).unwrap();
         assert_eq!(task(&sim, 0), Task::Idle);
+    }
+
+    /// The Town Center as converted: no first projectile, so a volley of 0
+    /// and at most 10; its arrows' own pierce attack is its strength.
+    #[test]
+    fn an_empty_town_center_shoots_nothing_and_villagers_add_arrows() {
+        let mut data = (*tower_data()).clone();
+        data.unit_types[usize::from(VILLAGER.0)].class = 4;
+        let a = data.unit_types[usize::from(TOWN_CENTER.0)]
+            .attack
+            .as_mut()
+            .unwrap();
+        a.projectile = Some(oar_data::Projectile {
+            speed: Fixed::from_int(7),
+            arc: Fixed::ZERO,
+            hits_any: true,
+            pierces: false,
+            sprite: None,
+            muzzle: oar_data::Muzzle::default(),
+        });
+        a.secondary = Some(a.hits.clone());
+        a.volley = 0;
+        a.max_volley = 10;
+        let mut sim = sim_of(
+            Arc::new(data),
+            vec![
+                unit(Some(P0), TOWN_CENTER, 5, 5),
+                unit(Some(P1), VILLAGER, 9, 6),
+            ],
+        );
+        sim.step(&[]).unwrap();
+        assert!(sim.projectiles().is_empty(), "empty, it shoots nothing");
+        // Four villagers of strength 2.5 over its 2.
+        let inside = sim.units[1].clone();
+        sim.units[0].garrisoned = vec![inside; 4];
+        for u in &mut sim.units[0].garrisoned {
+            u.owner = Some(P0);
+        }
+        sim.units[0].cooldown = 0;
+        sim.step(&[]).unwrap();
+        assert_eq!(sim.projectiles().len(), 5);
+    }
+
+    #[test]
+    fn a_placed_town_center_stands_as_the_town_center() {
+        let mut data = (*data_with(&[])).clone();
+        data.unit_types[8].becomes_id = Some(TOWN_CENTER);
+        let mut sim = sim_of(Arc::new(data), vec![unit(Some(P0), UnitTypeId(8), 5, 5)]);
+        sim.units[0].construction = Some(Fixed::ZERO);
+        sim.step(&[]).unwrap();
+        assert_eq!(sim.units[0].unit_type, UnitTypeId(8), "a foundation");
+        sim.units[0].construction = None;
+        sim.step(&[]).unwrap();
+        assert_eq!(sim.units[0].unit_type, TOWN_CENTER);
     }
 }
