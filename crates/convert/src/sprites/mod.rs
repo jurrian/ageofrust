@@ -136,6 +136,10 @@ fn garrison_graphic(dat: &Dat, id: usize) -> Option<&crate::dat::graphics::Graph
 /// standing graphic of The Age of Kings' unit 720 ("FLAGM").
 const RELIC_FLAG_UNIT: usize = 720;
 
+/// The graphic of the flag at a gather point ("WAYPT_NN"): The Age of Kings'
+/// executable makes it from graphic 2962 (`0xb92`).
+const GATHER_FLAG_GRAPHIC: usize = 2962;
+
 /// Screen pixels of an offset in tiles: a tile is 96 by 48 pixels.
 fn tile_to_pixels(a: f32, b: f32) -> (i32, i32) {
     (
@@ -167,6 +171,7 @@ pub fn graphics_of(dat: &Dat, units: &BTreeMap<usize, String>) -> Vec<usize> {
         }
     }
     todo.extend(roles(dat, RELIC_FLAG_UNIT)[0]);
+    todo.push(GATHER_FLAG_GRAPHIC);
     if units.contains_key(&crate::map::VILLAGER) {
         todo.extend(villager_jobs(dat).values().flatten().flatten());
     }
@@ -562,6 +567,10 @@ pub fn export(
         );
     }
     manifest.relic_flag = roles(dat, RELIC_FLAG_UNIT)[0]
+        .filter(|g| exported.contains(g))
+        .and_then(|g| dat.graphics[g].as_ref())
+        .map(|gr| gr.filename.clone());
+    manifest.gather_flag = Some(GATHER_FLAG_GRAPHIC)
         .filter(|g| exported.contains(g))
         .and_then(|g| dat.graphics[g].as_ref())
         .map(|gr| gr.filename.clone());

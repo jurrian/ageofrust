@@ -7,6 +7,14 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Added
+
+- A selected building shows The Age of Kings' waving flag at its gather point. Convert your game data again to get it.
+
+### Changed
+
+- Setting a gather point on a tree, mine, building or animal puts it on that object itself, not on the spot of its picture you clicked.
+
 ## [0.50.1] - 2026-12-23
 
 ### Fixed

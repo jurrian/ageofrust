@@ -223,6 +223,11 @@ impl Unit {
         self.bell
     }
 
+    /// Where a building sends the units it trains.
+    pub fn gather_point(&self) -> Option<Phys2> {
+        self.gather_point
+    }
+
     /// The units inside it.
     pub fn garrisoned(&self) -> &[Unit] {
         &self.garrisoned

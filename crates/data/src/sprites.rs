@@ -17,6 +17,9 @@ pub struct SpriteManifest {
     /// monastery flag), by graphic name. See `U-RELIC-FLAG-1`.
     #[serde(default)]
     pub relic_flag: Option<String>,
+    /// The flag at a selected building's gather point, by graphic name.
+    #[serde(default)]
+    pub gather_flag: Option<String>,
 }
 
 /// One animated graphic: frames angle by angle.
