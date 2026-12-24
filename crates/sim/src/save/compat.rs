@@ -37,7 +37,9 @@ pub fn check(format: u32, saved_version: &str, running_version: &str) -> Compat 
     let (Some(saved), Some(running)) = (parse(saved_version), parse(running_version)) else {
         return incompatible();
     };
-    if saved.0 != running.0 {
+    // 1.0.0 did not break saves: the 0.x series and 1.x are one family.
+    let family = |major: u64| major.max(1);
+    if family(saved.0) != family(running.0) {
         return incompatible();
     }
     if format > SAVE_FORMAT {
@@ -66,6 +68,15 @@ mod tests {
     fn a_newer_minor_or_patch_warns() {
         assert!(matches!(check(1, "0.3.0", "0.2.5"), Compat::Warn { .. }));
         assert!(matches!(check(1, "0.2.6", "0.2.5"), Compat::Warn { .. }));
+    }
+
+    #[test]
+    fn saves_of_the_0_series_load_in_1() {
+        assert_eq!(check(1, "0.56.0+9.abc", "1.0.0"), Compat::Fine);
+        assert!(matches!(
+            check(1, "0.56.0", "2.0.0"),
+            Compat::Incompatible { .. }
+        ));
     }
 
     #[test]
@@ -114,7 +125,7 @@ mod tests {
     #[test]
     fn a_different_major_comes_before_a_too_new_format() {
         assert!(matches!(
-            check(SAVE_FORMAT + 1, "1.0.0", "0.1.0"),
+            check(SAVE_FORMAT + 1, "2.0.0", "1.0.0"),
             Compat::Incompatible { .. }
         ));
         assert!(matches!(

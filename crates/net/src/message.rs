@@ -24,8 +24,8 @@ use serde::{Deserialize, Serialize};
 /// one stands as `town_center`, and a decided match stops. 90: the computer
 /// player, which every peer runs, goes for the win. 91: new units work at their
 /// gather point. 92: the computer
-/// player rings its town bell and resigns.
-pub const PROTOCOL_VERSION: u32 = 92;
+/// player rings its town bell and resigns. 93: idle monks heal.
+pub const PROTOCOL_VERSION: u32 = 93;
 
 /// A message between peers.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]

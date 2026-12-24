@@ -762,9 +762,9 @@ mod tests {
     #[test]
     fn load_refuses_another_major_and_names_both_versions() {
         let d = Dir::new();
-        save_slot(&d.0, &save_file("One", "1.0.0", 1)).unwrap();
-        let e = load_slot(&d.0, "One", "0.1.0+3.abc").unwrap_err();
-        assert!(e.contains("1.0.0") && e.contains("0.1.0"), "{e}");
+        save_slot(&d.0, &save_file("One", "2.0.0", 1)).unwrap();
+        let e = load_slot(&d.0, "One", "1.0.0+3.abc").unwrap_err();
+        assert!(e.contains("2.0.0") && e.contains("1.0.0"), "{e}");
     }
 
     #[test]

@@ -81,7 +81,7 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** time a long fight in AoK (two militia, or a villager on a building, counting hits against swings).
 
 ### U-COMBAT-7 Choosing targets
-- **Ours:** an idle military unit attacks the nearest enemy in its line of sight, with ties going to the lower id. Villagers never seek fights (`seek_enemy`, `combat.rs`). There are no stances.
+- **Ours:** an idle military unit attacks the nearest enemy in its line of sight, with ties going to the lower id. Villagers never seek fights (`seek_enemy`, `combat.rs`).
 - **Known:** the `.dat` has `attack_priority`, a search radius and an attack reaction field, parsed and dropped. DE has stances (aggressive, defensive, stand ground, no attack).
 - **Find it:** the executable, to see how the fields are used, and the default stance; measure in DE.
 
@@ -200,12 +200,6 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** the repair rate, how the cost is paid over time, and the effect of several repairers.
 - **Known:** the repairer's Repair task (106) has work value 1.0, as the Build task has.
 - **Find it:** the executable; measure in DE.
-
-### U-ECO-12 Trade carts and cogs
-- **Ours:** no trade.
-- **Known:** the trade cart's Trade task (111) has no work values, so the gold formula is in the code.
-- **Unknown:** the gold formula by distance (leads on wikis).
-- **Find it:** the executable, task type 111; measure in DE.
 
 ### U-ECO-14 Builders of a drop site start working
 - **Known:** AoK's unit AI (`00417a40`, a finished action) looks for the nearest object of the type it just worked (`00414f00`); the builders of a farm farm it.
@@ -334,8 +328,9 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Find it:** the same executable function (`005313f3` area), by following what writes that byte.
 
 ### U-MONK-5 Idle monks and the heal range
-- **Ours:** monks only heal when told to. They have no automatic healing of friends nearby.
+- **Ours:** an idle monk looks once a second for a wounded unit of its own within its line of sight, the nearest first, and goes to heal it.
 - **Known:** slot 90 is read as the distance at which healing stops, and 0.1 is the default slack in the code.
+- **Unknown:** how far AoK's idle monk looks, whom it picks first and whether its stance changes that.
 - **Find it:** the executable's idle-unit logic.
 
 ## Garrisons

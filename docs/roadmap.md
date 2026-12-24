@@ -32,6 +32,8 @@ Decided by the user on 2026-12-19. The reference for the rules changes from Defi
 
 ## Phases
 
+**1.0.0 was released on 2026-12-24** at the user's word. Left open for later: the entries of `docs/de-unknowns.md`, hills and cliffs (elevation), and Standard's Wonder and relic victories.
+
 The order matters: the AoK numbers come first (phases 1 and 2), because the user wants no period in which the game runs DE's numbers for some units and AoK's for others.
 
 0. **Status (2026-12-19, release 0.20.0):** phases 1 and 2 are built and run: AoK's file is read, converted to its own ruleset folder with DE's art, and played by default (`docs/aok-compat.md` has what is left). Phase 3 (the sim following AoK's formulas, not only its numbers) and phase 4 (stabilising) are next; 1.0.0 waits for the user's yes.

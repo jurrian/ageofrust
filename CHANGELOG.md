@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-24
+
+### Added
+
+- Idle monks heal wounded friends nearby by themselves, as in The Age of Kings.
+
+### Changed
+
+- Version 1.0.0: the game plays by the rules of The Age of Kings with the art and sounds of your own copy. Saves made with 0.x versions load as before. Network play needs this version on both sides.
+
 ## [0.56.0] - 2026-12-24
 
 ### Added
