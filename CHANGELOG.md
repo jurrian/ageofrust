@@ -43,6 +43,9 @@ them under a new version heading.
 ### Fixed
 
 - Units take up square room, as in The Age of Kings: fighters no longer stand partly inside one another, a newcomer goes round to a free place beside the target, and more of them fit around it. Very large crowds on one unit still overlap. Old replays no longer play, and network play needs this version on both sides.
+- A farm being built shows bare soil, plowed in stages as in The Age of Kings; the crops appear when it is finished.
+- Right-clicking an unfinished farm with a villager builds it, instead of saying "cannot gather that".
+- When several villagers finish a farm, one farms it and the others go on to the next farm nearby, instead of standing idle.
 
 ## [0.50.1] - 2026-12-23
 
