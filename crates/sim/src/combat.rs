@@ -1647,6 +1647,8 @@ mod tests {
             .as_mut()
             .unwrap();
         a.projectile = Some(oar_data::Projectile {
+            trail: None,
+            debris: None,
             speed: Fixed::from_int(7),
             arc: Fixed::ZERO,
             hits_any: true,

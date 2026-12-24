@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use oar_core::Fixed;
 use oar_data::{
-    Animal, ArmorClassId, Attack, Carcass, Cost, GatherRate, Gatherer, Hit, Muzzle, Projectile,
-    ResourceKind, Supply, TrainTime, UnitType,
+    Animal, ArmorClassId, Attack, Carcass, Cost, Debris, GatherRate, Gatherer, Hit, Muzzle,
+    Projectile, ResourceKind, Supply, Trail, TrainTime, UnitType,
 };
 
 use crate::dat::Dat;
@@ -585,6 +585,29 @@ pub fn convert_units_with(
         {
             p.muzzle = with_spread(p.muzzle, unit);
         }
+        // A siege weapon's further projectiles with no attack are stones that
+        // only fly: class 0 and 22 are archers and war ships, whose volleys
+        // hurt.
+        if unit.building.is_none()
+            && !matches!(unit.object.head.unit_class, 0 | 22)
+            && second.is_some_and(|c| c.attacks.is_empty())
+            && let Some(c) = &unit.creatable
+            && c.tail.projectile_min_count >= 2.0
+            && let Ok(id) = usize::try_from(c.tail.projectile_id1)
+            && let Some(stone) = projectile_unit(id, dat, report)
+            && let Some(sprite) = stone.sprite
+            && let Some(p) = types[at]
+                .attack
+                .as_mut()
+                .and_then(|a| a.projectile.as_mut())
+        {
+            // The first of the count is the stone that hurts.
+            p.debris = Some(Debris {
+                count: (c.tail.projectile_min_count as u8).saturating_sub(1),
+                sprite,
+                trail: stone.trail,
+            });
+        }
         if let (Some(c), Some(attack)) = (second, types[at].attack.as_mut()) {
             attack.secondary = Some(hits(&c.attacks, report));
         }
@@ -1093,6 +1116,12 @@ fn projectile_unit(id: usize, dat: &Dat, report: &mut Report) -> Option<Projecti
             .as_ref()
             .is_some_and(|m| m.penetration_mode == 1),
         sprite: u16::try_from(id).ok(),
+        trail: unit.moving.as_ref().and_then(|m| {
+            let spacing = fixed(m.trail_spacing);
+            let sprite = u16::try_from(m.trail_unit_id).ok()?;
+            (spacing > Fixed::ZERO).then_some(Trail { sprite, spacing })
+        }),
+        debris: None,
         muzzle: Muzzle::default(),
     })
 }

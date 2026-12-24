@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Added
+
+- Mangonels and onagers throw a spray of stones with dust trails, as in The Age of Kings; only one stone does the damage, as before. Convert your game data again to see them.
+
 ## [0.55.1] - 2026-12-24
 
 ### Fixed

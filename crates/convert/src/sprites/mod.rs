@@ -453,7 +453,12 @@ pub fn export(
                 .map(|c| i32::from(c.tail.projectile_id0)),
             unit.creatable.as_ref().map(|c| c.tail.projectile_id1),
         ];
-        for m in shots.into_iter().flatten() {
+        // And the puffs they leave behind.
+        let trails = shots.map(|m| {
+            let m = usize::try_from(m?).ok()?;
+            Some(i32::from(source(dat, m)?.moving.as_ref()?.trail_unit_id))
+        });
+        for m in shots.into_iter().chain(trails).flatten() {
             if let Ok(m) = usize::try_from(m)
                 && let Ok(small) = u16::try_from(m)
                 && source(dat, m).is_some()
