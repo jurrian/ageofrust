@@ -195,9 +195,10 @@ impl Sim {
                         .is_some_and(|g| g.takes(unit_type))
             })
         });
+        let new_id = self.units[new].id;
         if let Some(house) = house.map(|b| b.id) {
-            let new_id = self.units[new].id;
             self.order_garrison(owner, &[new_id], house);
+        } else if point.is_some_and(|p| self.work_at_gather_point(new, p)) {
         } else if let Some(point) = point
             && let Some(path) = self.path_to_gather_point(new, tile.center(), point)
             && !path.is_empty()
@@ -205,6 +206,43 @@ impl Sim {
             self.units[new].path = path;
             self.units[new].task = crate::unit::Task::Move;
         }
+    }
+
+    /// Puts the new unit `i` to work on what its gather point was set on, as
+    /// AoK gives a new unit an order on that object (`00546cc0`): a resource
+    /// it can gather, or an own foundation it can build. The point of an object
+    /// is the object's own position. Returns whether there was such work.
+    fn work_at_gather_point(&mut self, i: usize, point: Phys2) -> bool {
+        let unit = &self.units[i];
+        let (owner, id, me) = (unit.owner, unit.id, self.type_of(unit));
+        let Some(owner) = owner else {
+            return false;
+        };
+        let Some(target) = self.units.iter().find(|t| {
+            let kind = self.type_of(t);
+            let own = t.owner == Some(owner);
+            t.pos == point
+                && if t.is_complete() {
+                    (own || t.owner.is_none())
+                        && kind.animal.is_none()
+                        && kind.supply.is_some_and(|s| {
+                            me.gatherer
+                                .as_ref()
+                                .is_some_and(|g| g.rate(s.kind).is_some())
+                        })
+                } else {
+                    own && !me.builds.is_empty()
+                }
+        }) else {
+            return false;
+        };
+        let (target, built) = (target.id, target.is_complete());
+        if built {
+            self.start_gather(i, target);
+        } else {
+            self.order_help_build(owner, &[id], target);
+        }
+        true
     }
 
     /// The way for the new unit `i` from `from` to a gather point. A point on a
@@ -365,7 +403,7 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_sent_to_a_gather_point_on_a_tree_walks_to_the_tree() {
+    fn a_villager_sent_to_a_gather_point_on_a_tree_chops_it() {
         // The player set the gather point on a tree: its tile cannot be
         // entered, and the new villager used to stand where it appeared.
         let tree = Tile::new(12, 5);
@@ -389,6 +427,14 @@ mod tests {
             (at - tree.center()).length() < Fixed::from_int(3),
             "the villager stayed at {:?}",
             at.tile()
+        );
+        assert!(
+            matches!(
+                sim.unit(id).unwrap().task(),
+                crate::unit::Task::Gather { .. } | crate::unit::Task::Deliver { .. }
+            ),
+            "{:?}",
+            sim.unit(id).unwrap().task()
         );
     }
 

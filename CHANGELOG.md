@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.55.1] - 2026-12-24
+
+### Fixed
+
+- A new villager sent to a tree, mine, berry bush, farm or foundation by a gather point starts working on it, as in The Age of Kings, instead of only walking there. Network play needs this version on both sides.
+
 ## [0.55.0] - 2026-12-24
 
 ### Changed

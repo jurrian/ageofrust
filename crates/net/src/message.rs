@@ -22,8 +22,9 @@ use serde::{Deserialize, Serialize};
 /// 87: lumberjacks look for the next tree near their camp. 88: farms, gather
 /// points and the Market's shared prices. 89: the Town Center's arrows, a built
 /// one stands as `town_center`, and a decided match stops. 90: the computer
-/// player, which every peer runs, goes for the win.
-pub const PROTOCOL_VERSION: u32 = 90;
+/// player, which every peer runs, goes for the win. 91: new units work at their
+/// gather point.
+pub const PROTOCOL_VERSION: u32 = 91;
 
 /// A message between peers.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]

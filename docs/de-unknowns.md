@@ -253,7 +253,7 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Ours:** on the first free tile in up to 3 rings around the building (`free_tile_around`).
 - **Ours, gather point:** a point that cannot be entered (tree, building, wall) sends the unit to the nearest reachable tile within 6 rings of it.
 - **Unknown:** DE's side of the building, its order, and what the gather point does exactly when it lies on a resource.
-- **Known from AoK:** a point set on an object is the object's own position, kept with its id and type (`005c56b0`), and a new unit is given an order on that object (`00546cc0`), looking for it again if it is gone. Ours keeps only the position and walks there.
+- **Known from AoK:** a point set on an object is the object's own position, kept with its id and type (`005c56b0`), and a new unit is given an order on that object (`00546cc0`), looking for it again if it is gone. Ours keeps only the position: a new unit gathers or builds what stands exactly there, and walks there for anything else. It does not look for another object when that one is gone, and gives no order on animals.
 - **Find it:** measure in DE.
 
 ### U-ECO-7 Sheep joining
