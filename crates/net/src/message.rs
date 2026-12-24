@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 /// and then drift apart. 2: `Reseed`, and gatherers keep to sites they may use.
 /// 3: `Garrison` and `Ungarrison`. 82: the Town Center's bell and back to work.
 /// 83: the computer player's difficulty. 84: units take square room.
-pub const PROTOCOL_VERSION: u32 = 84;
+pub const PROTOCOL_VERSION: u32 = 87;
 
 /// A message between peers.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]

@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Changed
+
+- When a lumberjack's tree runs out, they take the tree closest to where they drop off their wood (Lumber Camp or Town Center), so the walk home stays short. This differs from The Age of Kings, which takes the tree closest to the villager. Old replays no longer play, and network play needs this version on both sides.
+
 ## [0.50.2] - 2026-12-23
 
 ### Fixed

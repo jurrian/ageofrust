@@ -250,6 +250,10 @@ impl Sim {
     /// or gaia's, and kills it. A gatherer that is carrying its load to a
     /// dropsite takes it there first and returns to the new site. Without
     /// one nearby, it delivers what it carries and idles.
+    ///
+    /// Trees are the exception, at the user's wish (`docs/aok-compat.md`):
+    /// the next one is the closest to the drop site (`wood_drop`), and any
+    /// tree closer to it than the last one counts, however far off.
     pub(crate) fn move_on(&mut self, lost: &[Lost]) {
         if lost.is_empty() {
             return;
@@ -308,6 +312,16 @@ impl Sim {
             Fixed::from_int(RETARGET_RANGE)
         };
         let range = reach * reach;
+        let camp = (lost.kind == ResourceKind::Wood)
+            .then(|| self.wood_drop(i))
+            .flatten();
+        let to_camp = |pos: Phys2| {
+            camp.map_or(Fixed::ZERO, |(at, half)| {
+                distance_to_footprint(pos, at, half)
+            })
+        };
+        // A tree this close to the camp counts however far it is from the last.
+        let nearer = camp.map(|_| to_camp(lost.pos));
         let near = |j: usize| {
             let u = &self.units[j];
             let t = self.type_of(u);
@@ -325,25 +339,25 @@ impl Sim {
             let prey = hunts && u.hp > 0 && theirs && t.leaves_id == Some(lost.unit_type);
             prey.then_some((u.id, true))
         };
-        let mut found: Vec<(Fixed, UnitId, bool)> = if self.buckets.hold(self.units.len()) {
+        let ranked = |j: usize| {
+            let (id, prey) = near(j)?;
+            let pos = self.units[j].pos;
+            let from_lost = distance_squared(lost.pos, pos);
+            let from_camp = to_camp(pos);
+            (from_lost <= range || nearer.is_some_and(|d| from_camp <= d))
+                .then_some((from_camp, from_lost, id, prey))
+        };
+        let mut found: Vec<_> = if camp.is_none() && self.buckets.hold(self.units.len()) {
             let tiles = crate::buckets::tiles_up(reach) + self.buckets.extent + 1;
             self.buckets
                 .near(lost.pos.tile(), tiles)
-                .filter_map(|j| {
-                    near(j).map(|(id, p)| (distance_squared(lost.pos, self.units[j].pos), id, p))
-                })
-                .filter(|&(d, ..)| d <= range)
+                .filter_map(ranked)
                 .collect()
         } else {
-            (0..self.units.len())
-                .filter_map(|j| {
-                    near(j).map(|(id, p)| (distance_squared(lost.pos, self.units[j].pos), id, p))
-                })
-                .filter(|&(d, ..)| d <= range)
-                .collect()
+            (0..self.units.len()).filter_map(ranked).collect()
         };
         found.sort();
-        for (_, id, is_prey) in found {
+        for (_, _, id, is_prey) in found {
             if is_prey {
                 return Some(Like::Prey(id));
             }
@@ -352,6 +366,37 @@ impl Sim {
             }
         }
         None
+    }
+
+    /// Where unit `i` takes its wood: the drop site it is walking to, or the
+    /// nearest one it can reach, as its middle and half its width.
+    fn wood_drop(&self, i: usize) -> Option<(Phys2, Fixed)> {
+        let me = &self.units[i];
+        let shape = |u: &crate::unit::Unit| {
+            let size = self.type_of(u).footprint.unwrap_or(1);
+            (u.pos, Fixed::from_ratio(i64::from(size), 2))
+        };
+        if let Task::Deliver { dropsite, .. } = me.task {
+            return self.unit(dropsite).map(shape);
+        }
+        let mut drops: Vec<(Fixed, UnitId, (Phys2, Fixed))> = self
+            .units
+            .iter()
+            .filter(|u| {
+                u.owner == me.owner
+                    && u.is_complete()
+                    && self.type_of(u).dropsite.contains(&ResourceKind::Wood)
+            })
+            .map(|u| {
+                let (at, half) = shape(u);
+                (distance_to_footprint(me.pos, at, half), u.id, (at, half))
+            })
+            .collect();
+        drops.sort_by_key(|&(d, id, _)| (d, id));
+        drops
+            .into_iter()
+            .find(|&(_, id, _)| self.path_next_to_unit(me.pos, id, i).is_some())
+            .map(|(.., shape)| shape)
     }
 
     /// Counts down the lifetime of stumps, carcasses and the like, and removes
@@ -794,6 +839,31 @@ mod tests {
                 sim.unit(UnitId(v)).unwrap().task()
             );
         }
+    }
+
+    #[test]
+    fn a_lumberjacks_next_tree_is_the_one_closest_to_its_drop_site() {
+        let mut start = units();
+        // Unit 5: much closer to the town centre than the felled tree, but
+        // beyond the villager's search radius of it.
+        start[2] = unit(Some(P0), TOWN_CENTER, 12, 2);
+        start.push(unit(None, TREE, 10, 6));
+        let mut sim = sim_with(5, start);
+        sim.step(&gather(&[0], 1)).unwrap();
+        for _ in 0..3000 {
+            sim.step(&[]).unwrap();
+            if sim.unit(UnitId(1)).is_none() {
+                break;
+            }
+        }
+        assert!(matches!(
+            sim.unit(UnitId(0)).unwrap().task(),
+            Task::Gather { site: UnitId(5) }
+                | Task::Deliver {
+                    site: UnitId(5),
+                    ..
+                }
+        ));
     }
 
     #[test]
