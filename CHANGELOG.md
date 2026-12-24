@@ -7,6 +7,8 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-24
+
 ### Changed
 
 - Arrows fly as in The Age of Kings: from the archer's bow or high up on a tower, castle or Town Center, in an arc, tipping over as they come down, with a shadow on the ground. The extra arrows of a volley spread out, so some miss, and a shot that goes wide strays further the longer its flight. Convert the game again; network play needs this version on both sides, and older replays no longer play.
@@ -14,6 +16,18 @@ them under a new version heading.
 ### Fixed
 
 - Arrows no longer point the wrong way while they fly, and are no longer invisible when flying east.
+
+## [0.50.3] - 2026-12-24
+
+### Added
+
+- F11 switches the game between a window and full screen.
+
+## [0.50.2] - 2026-12-23
+
+### Fixed
+
+- Units take up square room, as in The Age of Kings: fighters no longer stand partly inside one another, a newcomer goes round to a free place beside the target, and more of them fit around it. Very large crowds on one unit still overlap. Old replays no longer play, and network play needs this version on both sides.
 
 ## [0.50.1] - 2026-12-23
 

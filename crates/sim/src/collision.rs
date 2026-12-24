@@ -1,10 +1,11 @@
 //! Units take up room: a group sent to one point spreads out around it, and
 //! units standing on each other, idle, walking or working, are pushed apart.
 //!
-//! Stand-in for `U-MOVE-1` (`docs/de-unknowns.md`): AoK's own obstruction
-//! and formation code is not read yet. The size each unit takes is AoK's:
-//! the unit type's collision size (`radius`, from the data's
-//! `collision_size`). Walking units are pushed softly, never blocked.
+//! The room a unit takes is AoK's: a square of its collision size
+//! (`radius`), which no other unit's square overlaps (`0047a080`). Stand-in
+//! for the rest of `U-MOVE-1` (`docs/de-unknowns.md`): AoK blocks a walking
+//! unit and finds it a way round; here walkers are pushed softly, never
+//! blocked.
 
 use oar_core::{Fixed, Phys2, Tile};
 use oar_data::UnitType;
@@ -26,6 +27,11 @@ const DIRECTIONS: [(i64, i64); 8] = [
     (0, -65536),
     (46341, -46341),
 ];
+
+/// How many places around a crowded fighter are looked at, a radius apart:
+/// for foot soldiers about three tiles each way, past the far side of what
+/// they fight.
+const SPOTS_SEARCHED: usize = 400;
 
 /// Whether units of this type take up room among other units.
 fn takes_room(t: &UnitType) -> bool {
@@ -134,10 +140,14 @@ impl Sim {
                 fill[c] += 1;
             }
         }
+        // The places around a unit, nearest first, made when first needed.
+        let mut around: Option<Vec<Phys2>> = None;
         for i in 0..self.units.len() {
             let Some(me) = info[i] else { continue };
             let id = self.units[i].id;
             let mut push = (0i64, 0i64);
+            // Whether it is on top of a unit that was there before it.
+            let mut newcomer = false;
             let here = me.pos.tile();
             let (start, by_tile) = (&start, &by_tile);
             let neighbours = || {
@@ -166,26 +176,42 @@ impl Sim {
                     me.pos.ne.raw() - other.pos.ne.raw(),
                     me.pos.se.raw() - other.pos.se.raw(),
                 );
-                if ax.abs() >= room || ay.abs() >= room {
+                // AoK's obstruction (`0047a080`): two units are squares of
+                // their radius, in the way of each other when they overlap
+                // on both axes.
+                let (ox, oy) = (room - ax.abs(), room - ay.abs());
+                if ox <= dead_zone || oy <= dead_zone {
                     continue;
                 }
-                let limit = room - dead_zone;
-                let squared = ax * ax + ay * ay;
-                if squared >= limit * limit {
-                    continue;
-                }
-                let distance = (squared as u64).isqrt() as i64;
                 let weights = me.weight + other.weight;
-                if distance > 0 {
-                    let k = (room - distance) * me.weight;
-                    push.0 += ax * k / (distance * weights);
-                    push.1 += ay * k / (distance * weights);
-                } else if self.units[j].id < id {
+                let later = self.units[j].id < id;
+                newcomer |= later;
+                if ax == 0 && ay == 0 {
                     // Of two units on one spot, the later one steps off.
-                    let (dx, dy) = DIRECTIONS[(id.0 % 8) as usize];
-                    let k = room * me.weight;
-                    push.0 += dx * k / (65536 * weights);
-                    push.1 += dy * k / (65536 * weights);
+                    if later {
+                        let (dx, dy) = DIRECTIONS[(id.0 % 8) as usize];
+                        let k = room * me.weight;
+                        push.0 += dx * k / (65536 * weights);
+                        push.1 += dy * k / (65536 * weights);
+                    }
+                    continue;
+                }
+                // Out by the nearer side; level on that axis, the later one
+                // takes the far side.
+                let side = |d: i64| {
+                    if d != 0 {
+                        d.signum()
+                    } else if later {
+                        1
+                    } else {
+                        -1
+                    }
+                };
+                if ox <= oy {
+                    push.0 += side(ax) * ox * me.weight / weights;
+                }
+                if oy <= ox {
+                    push.1 += side(ay) * oy * me.weight / weights;
                 }
             }
             let length = ((push.0 * push.0 + push.1 * push.1) as u64).isqrt() as i64;
@@ -212,13 +238,75 @@ impl Sim {
             } else {
                 self.grid_for(me.naval)
             };
+            let fighting = me.weight == 1 && matches!(self.units[i].task, Task::Attack { .. });
+            // Of fighters on one another the one there first stands, and the
+            // newcomer makes way, or a crowd would walk its target along.
+            if fighting && !newcomer {
+                continue;
+            }
+            // A fighter on top of others steps towards the nearest free place
+            // it can strike from. Where there is none, it is pushed as others.
+            if let Some(j) = work.filter(|_| fighting) {
+                // A little inside the reach, so that a target that stirs
+                // does not send it walking again.
+                let held = self.reach(i, j) - crate::combat::contact() / Fixed::from_int(8);
+                let free = |p: Phys2| {
+                    let t = p.tile();
+                    let far = reach + 1;
+                    (t.se - far..=t.se + far)
+                        .filter(|&se| (0..height).contains(&se))
+                        .all(|se| {
+                            let row = (se * width) as usize;
+                            let a = (t.ne - far).clamp(0, width - 1) as usize;
+                            let z = (t.ne + far).clamp(0, width - 1) as usize;
+                            by_tile[start[row + a]..start[row + z + 1]]
+                                .iter()
+                                .all(|&k| {
+                                    let k = k as usize;
+                                    info[k].is_none_or(|o| {
+                                        let room = me.radius + o.radius - dead_zone;
+                                        k == i
+                                            || o.naval != me.naval
+                                            || (p.ne.raw() - o.pos.ne.raw()).abs() >= room
+                                            || (p.se.raw() - o.pos.se.raw()).abs() >= room
+                                    })
+                                })
+                        })
+                };
+                let apart = Fixed::from_raw(me.radius).max(Fixed::from_ratio(1, 10));
+                let spot = around
+                    .get_or_insert_with(|| {
+                        spots_around(
+                            Phys2::new(Fixed::ZERO, Fixed::ZERO),
+                            Fixed::ONE,
+                            SPOTS_SEARCHED,
+                        )
+                    })
+                    .iter()
+                    .map(|&o| me.pos + o.scale(apart))
+                    .find(|&p| {
+                        grid.cost(p.tile()).is_some() && self.gap_at(i, p, j) <= held && free(p)
+                    });
+                if let Some(spot) = spot {
+                    let way = spot - me.pos;
+                    let far = way.length();
+                    let pace = Fixed::from_raw(me.speed);
+                    let to = if far > pace {
+                        me.pos + way.scale(pace / far)
+                    } else {
+                        spot
+                    };
+                    if grid.cost(to.tile()).is_some() {
+                        info[i] = Some(Body { pos: to, ..me });
+                        continue;
+                    }
+                }
+            }
             // How far from its work a push may take a worker: a fighter as far
-            // as its attack reaches, so those on one spot can move around the
-            // target, others only to the larger of where they stand and 3/8.
+            // as its attack reaches, others to the larger of where they stand
+            // and 3/8.
             let limit = work.map(|j| {
                 let held = match self.units[i].task {
-                    // A little inside the reach, so that a target
-                    // that stirs does not send it walking again.
                     Task::Attack { .. } => {
                         self.reach(i, j) - crate::combat::contact() / Fixed::from_int(8)
                     }
@@ -226,70 +314,21 @@ impl Sim {
                 };
                 self.gap_at(i, me.pos, j).max(held)
             });
-            // A fighter only takes a step that leaves it less on top of others,
-            // so a crowd too big for the room around its target comes to rest.
-            let fighting = me.weight == 1 && matches!(self.units[i].task, Task::Attack { .. });
-            let crowding = |p: Phys2| -> i64 {
-                neighbours()
-                    .filter(|&j| j != i)
-                    .filter_map(|j| info[j])
-                    .filter(|other| other.naval == me.naval)
-                    .map(|other| {
-                        let (ax, ay) = (
-                            p.ne.raw() - other.pos.ne.raw(),
-                            p.se.raw() - other.pos.se.raw(),
-                        );
-                        let distance = ((ax * ax + ay * ay) as u64).isqrt() as i64;
-                        let overlap = (me.radius + other.radius - distance).max(0);
-                        overlap * overlap
-                    })
-                    .sum()
-            };
-            let crowded = fighting.then(|| crowding(me.pos));
-            let half = Phys2::new(
-                Fixed::from_raw(delta.ne.raw() / 2),
-                Fixed::from_raw(delta.se.raw() / 2),
-            );
-            let steps: &[Phys2] = &[
+            let to = [
                 delta,
                 Phys2::new(delta.ne, Fixed::ZERO),
                 Phys2::new(Fixed::ZERO, delta.se),
-                // A fighter whose whole step would only trade one overlap
-                // for a worse one tries half of it.
-                half,
-            ];
-            // Around a unit, the same steps kept at the distance allowed: a
-            // slide around the target.
-            let slide = work
-                .zip(limit)
-                .filter(|&(j, _)| fighting && self.type_of(&self.units[j]).footprint.is_none())
-                .map(|(j, limit)| {
-                    let centre = self.units[j].pos;
-                    // The gap at the target's own centre is minus both radii.
-                    let far = limit - self.gap_at(i, centre, j) - Fixed::from_ratio(1, 256);
-                    [delta, half].map(|d| {
-                        let out = me.pos + d - centre;
-                        let length = out.length();
-                        if length > far {
-                            centre + out.scale(far / length)
-                        } else {
-                            me.pos + d
-                        }
-                    })
-                });
-            let to = steps[..if fighting { 4 } else { 3 }]
-                .iter()
-                .map(|&d| me.pos + d)
-                .chain(slide.into_iter().flatten())
-                .find(|&p| {
-                    grid.cost(p.tile()).is_some()
-                        && match (work, limit) {
-                            // A worker stays within reach of its work.
-                            (Some(j), Some(limit)) => self.gap_at(i, p, j) <= limit,
-                            _ => true,
-                        }
-                        && crowded.is_none_or(|c| crowding(p) < c)
-                });
+            ]
+            .into_iter()
+            .map(|d| me.pos + d)
+            .find(|&p| {
+                grid.cost(p.tile()).is_some()
+                    && match (work, limit) {
+                        // A worker stays within reach of its work.
+                        (Some(j), Some(limit)) => self.gap_at(i, p, j) <= limit,
+                        _ => true,
+                    }
+            });
             if let Some(to) = to {
                 info[i] = Some(Body { pos: to, ..me });
             }
@@ -531,8 +570,17 @@ mod tests {
             // All of them reach the target, and none sits on another.
             assert!(i == 0 || s.gap(i, 0) <= s.reach(i, 0), "{:?}", a.id);
             for b in &units[i + 1..] {
-                let apart = (a.pos - b.pos).length();
-                assert!(apart > Fixed::from_ratio(35, 100), "{:?} {:?}", a.id, b.id);
+                // As AoK's obstruction: two units are squares, which do not
+                // overlap (to within a rounding step).
+                let room = s.type_of(a).radius + s.type_of(b).radius;
+                let (ne, se) = ((a.pos.ne - b.pos.ne).raw(), (a.pos.se - b.pos.se).raw());
+                let most = Fixed::from_raw(ne.abs().max(se.abs()));
+                assert!(
+                    most + Fixed::from_ratio(1, 100) >= room,
+                    "{:?} {:?}",
+                    a.id,
+                    b.id
+                );
             }
         }
         for _ in 0..100 {

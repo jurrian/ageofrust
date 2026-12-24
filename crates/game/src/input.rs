@@ -2,7 +2,7 @@
 
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
-use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
+use bevy::window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowMode};
 use std::collections::BTreeSet;
 
 use oar_core::{Phys2, Tile};
@@ -165,6 +165,19 @@ pub fn camera(
         if pressed("RESET_ZOOM") {
             ortho.scale = 1.0;
         }
+    }
+}
+
+/// F11 switches between a window and full screen, in the menus too.
+pub fn toggle_fullscreen(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut window: Single<&mut Window, With<PrimaryWindow>>,
+) {
+    if keys.just_pressed(KeyCode::F11) {
+        window.mode = match window.mode {
+            WindowMode::Windowed => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
+            _ => WindowMode::Windowed,
+        };
     }
 }
 
@@ -1571,6 +1584,24 @@ impl Cursor<'_, '_> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn f11_switches_full_screen_on_and_off() {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::*;
+        use bevy::window::{PrimaryWindow, WindowMode};
+
+        let mut world = World::new();
+        let window = world.spawn((Window::default(), PrimaryWindow)).id();
+        for full in [true, false] {
+            let mut keys = ButtonInput::<KeyCode>::default();
+            keys.press(KeyCode::F11);
+            world.insert_resource(keys);
+            world.run_system_once(super::toggle_fullscreen).unwrap();
+            let mode = world.get::<Window>(window).unwrap().mode;
+            assert_eq!(mode != WindowMode::Windowed, full);
+        }
+    }
+
     use super::{CursorKind, cursor_kind, edge_direction};
     use std::collections::BTreeSet;
     use std::sync::Arc;
