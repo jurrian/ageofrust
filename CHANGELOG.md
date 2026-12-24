@@ -35,6 +35,10 @@ them under a new version heading.
 
 - Units take up square room, as in The Age of Kings: fighters no longer stand partly inside one another, a newcomer goes round to a free place beside the target, and more of them fit around it. Very large crowds on one unit still overlap. Old replays no longer play, and network play needs this version on both sides.
 
+### Fixed
+
+- Forests are no longer all dead trees: as in The Age of Kings, each tree shows one of its kind's many looks, picked at random, and so do gold and stone mines and berry bushes. The game converts its sprites again after this update.
+
 ## [0.50.1] - 2026-12-23
 
 ### Fixed

@@ -95,6 +95,25 @@ pub fn facing(dx: f32, dy: f32, angles: u16) -> u16 {
     ((degrees / step).round() as u16) % angles
 }
 
+/// The angle of an object that was never turned: the one facing south, or,
+/// if its graphic's angles are variants (`random`), one picked by the
+/// object's `id`, so that it keeps it. AoK picks it at random when it makes
+/// the object (`EMPIRES2.EXE`, the static object's setup:
+/// `rand * angles / 0x7fff`).
+pub fn resting_angle(angles: u16, random: bool, id: u32) -> u16 {
+    if !random {
+        return angles / 4;
+    }
+    // Every bit of the id mixed into every bit (MurmurHash3's finaliser):
+    // the trees of a forest have consecutive ids, and a plain multiplication
+    // would draw stripes of like trees through it.
+    let mut mixed = id;
+    mixed = (mixed ^ (mixed >> 16)).wrapping_mul(0x85EB_CA6B);
+    mixed = (mixed ^ (mixed >> 13)).wrapping_mul(0xC2B2_AE35);
+    mixed ^= mixed >> 16;
+    (mixed % u32::from(angles.max(1))) as u16
+}
+
 /// The frame of `graphic` to show at `angle` after `elapsed` seconds.
 pub fn frame_index(graphic: &SpriteGraphic, angle: u16, elapsed: f32) -> usize {
     let per_angle = usize::from(graphic.frames_per_angle.max(1));
@@ -371,7 +390,7 @@ mod tests {
 
     use super::{
         PLAYER_RGB, Role, SheetCache, corpse_alpha, death_frame, facing, frame_index,
-        garrison_flags, graphic_for, parts, role, role_of, tint,
+        garrison_flags, graphic_for, parts, resting_angle, role, role_of, tint,
     };
 
     fn graphic(
@@ -384,6 +403,7 @@ mod tests {
             angles,
             frames_per_angle: per_angle,
             frame_time,
+            random_facet: false,
             frames: vec![SpriteFrame::default(); usize::from(angles * per_angle)],
             deltas,
             mask: false,
@@ -506,6 +526,14 @@ mod tests {
             garrison_flags(&manifest, &unit, true, true),
             vec![("relic".to_string(), -72, -225)]
         );
+    }
+
+    #[test]
+    fn the_trees_of_a_forest_show_different_variants() {
+        assert_eq!(resting_angle(14, false, 7), 3, "a direction: south");
+        let shown: std::collections::BTreeSet<u16> =
+            (100..200).map(|id| resting_angle(14, true, id)).collect();
+        assert_eq!(shown.len(), 14, "all of them: {shown:?}");
     }
 
     #[test]
