@@ -21,12 +21,21 @@ const EXTRA_AIM_HEIGHT: f32 = 1.0;
 const FLYING_Z: f32 = 2.0;
 const SHADOW_Z: f32 = 0.9;
 
-/// A missile sprite, or its shadow, for the shot at this place in
-/// `Sim::projectiles`.
+/// What of a shot a sprite shows. `body` 0 is the missile that hurts, the
+/// rest a siege weapon's harmless stones.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Part {
+    Missile(u8),
+    Shadow(u8),
+    /// The puff at this place along a body's trail.
+    Puff(u8, u16),
+}
+
+/// A sprite of the shot at this place in `Sim::projectiles`.
 #[derive(Component)]
 pub struct Arrow {
     shot: usize,
-    shadow: bool,
+    part: Part,
 }
 
 /// The flight of one shot, heights in tiles.
@@ -83,7 +92,11 @@ impl Flight {
     }
 }
 
+/// Seconds a puff of a graphic without an animation stays.
+const PUFF_SECONDS: f32 = 0.3;
+
 /// Where a shot is drawn.
+#[derive(Clone)]
 struct Pose {
     flight: Flight,
     fraction: f32,
@@ -92,11 +105,66 @@ struct Pose {
     seen: bool,
     /// The converted graphic of the projectile and its player colour.
     missile: Option<(String, usize)>,
+    /// The puffs behind it, and the stones flying with it.
+    trail: Option<oar_data::Trail>,
+    debris: Option<oar_data::Debris>,
+    /// Half the sides of the area the stones spread over, on screen.
+    spread: Vec2,
+    /// Tells this shot's stones apart from another's.
+    seed: u64,
+}
+
+/// A number from -1 to 1 that depends only on `seed`: the stones keep their
+/// places from frame to frame and nothing here touches the simulation's
+/// randomness.
+fn jitter(seed: u64) -> f32 {
+    let mut x = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    ((x ^ (x >> 31)) % 2001) as f32 / 1000.0 - 1.0
+}
+
+/// Everything to draw for one shot: the missile, its shadow, a siege weapon's
+/// stones scattered around it, and the puffs behind each of them. `length` is
+/// the seconds the flight takes.
+fn parts_of(pose: &Pose, length: f32) -> Vec<(Part, Pose)> {
+    let mut bodies = vec![pose.clone()];
+    if let (Some(debris), Some((_, player))) = (pose.debris, &pose.missile) {
+        for k in 1..=u64::from(debris.count) {
+            let mut stone = pose.clone();
+            let offset = |axis: u64| jitter(pose.seed ^ (k << 8) ^ axis);
+            stone.flight.aim += Vec2::new(offset(1), offset(2)) * pose.spread;
+            // They leave the sling a little apart, too.
+            stone.flight.from += Vec2::new(offset(3), offset(4)) * pose.spread * 0.2;
+            stone.flight.arc *= 1.0 + offset(5) * 0.15;
+            stone.missile = Some((oar_data::missile_name(debris.sprite), *player));
+            stone.trail = debris.trail;
+            bodies.push(stone);
+        }
+    }
+    let mut parts = Vec::new();
+    for (body, at) in bodies.into_iter().enumerate() {
+        let body = body as u8;
+        if let (Some(trail), Some((_, player))) = (at.trail, &at.missile) {
+            let spacing = trail.spacing.to_f32() / at.flight.tiles.max(0.1);
+            let behind = (at.fraction / spacing) as u16;
+            for m in 1..=behind {
+                let mut puff = at.clone();
+                puff.fraction = f32::from(m) * spacing;
+                puff.elapsed = (at.fraction - puff.fraction) * length;
+                puff.missile = Some((oar_data::missile_name(trail.sprite), *player));
+                parts.push((Part::Puff(body, m), puff));
+            }
+        }
+        parts.push((Part::Shadow(body), at.clone()));
+        parts.push((Part::Missile(body), at));
+    }
+    parts
 }
 
 /// The converted graphic of the projectile `shot` flies as (the arrow, the
 /// stone of a mangonel), with the colour of its player.
-fn pose_of(game: &Game, shot: &oar_sim::shots::Shot, now: f32, tick: f32) -> Option<Pose> {
+fn pose_of(game: &Game, shot: &oar_sim::shots::Shot, now: f32, tick: f32) -> Option<(Pose, f32)> {
     let ShotPhase::Flying {
         from,
         aim,
@@ -135,7 +203,7 @@ fn pose_of(game: &Game, shot: &oar_sim::shots::Shot, now: f32, tick: f32) -> Opt
         let inside = |v: f32, a: i32| v >= a as f32 && v < (a + i32::from(size)) as f32;
         in_target = inside(ne, anchor.ne) && inside(se, anchor.se);
     }
-    Some(Pose {
+    let pose = Pose {
         flight,
         fraction,
         elapsed: (now - launched as f32).max(0.0) * tick,
@@ -146,7 +214,15 @@ fn pose_of(game: &Game, shot: &oar_sim::shots::Shot, now: f32, tick: f32) -> Opt
                 shot.owner.map_or(0, |p| usize::from(p.0)),
             )
         }),
-    })
+        trail: projectile.trail,
+        debris: projectile.debris,
+        spread: Vec2::new(
+            projectile.muzzle.spread_width.to_f32() * view::TILE_W / 2.0,
+            projectile.muzzle.spread_length.to_f32() * view::TILE_H / 2.0,
+        ),
+        seed: (u64::from(shot.shooter.0) << 32) ^ u64::from(launched as u32),
+    };
+    Some((pose, length * tick))
 }
 
 /// The frame of `graphic` for the pose: the direction of the flight, and the
@@ -177,11 +253,13 @@ fn style(
     sprite: &mut Sprite,
     transform: &mut Transform,
     pose: &Pose,
-    shadow: bool,
+    part: Part,
     content: &crate::content::Content,
     cache: &mut crate::sprites::SheetCache,
     images: &mut Assets<Image>,
 ) {
+    let shadow = matches!(part, Part::Shadow(_));
+    let puff = matches!(part, Part::Puff(..));
     let (at, z) = if shadow {
         (pose.flight.ground(pose.fraction), SHADOW_Z)
     } else {
@@ -197,6 +275,18 @@ fn style(
             idle
         };
         let graphic = sheets.manifest.graphics.get(name)?;
+        if puff {
+            // A puff plays once where it was left.
+            let frame_time = graphic.frame_time.to_f32();
+            let lasts = if frame_time > 0.0 {
+                frame_time * f32::from(graphic.frames_per_angle)
+            } else {
+                PUFF_SECONDS
+            };
+            if pose.elapsed >= lasts {
+                return None;
+            }
+        }
         let frame = *graphic.frames.get(frame_of(graphic, pose))?;
         let image = cache.get(&sheets.dir, name, *player, images)?;
         (frame.w > 0 && frame.h > 0).then_some((frame, image))
@@ -213,7 +303,7 @@ fn style(
         sprite.color = Color::WHITE;
         transform.translation = (at + crate::sprites::frame_offset(&frame, 0, 0)).extend(z);
         transform.rotation = Quat::IDENTITY;
-    } else if shadow {
+    } else if shadow || puff {
         sprite.color = Color::NONE;
     } else {
         let ahead = pose.flight.at((pose.fraction + 0.05).min(1.0));
@@ -254,67 +344,99 @@ pub fn draw(
     let alpha = (game.accumulator.as_secs_f32() / tick).min(1.0);
     // Units are drawn from the tick before to this one, so an arrow is too.
     let now = sim.tick().saturating_sub(1) as f32 + alpha;
-    let poses: Vec<Option<Pose>> = sim
+    let mut wanted: std::collections::HashMap<(usize, Part), Pose> = sim
         .projectiles()
         .iter()
-        .map(|shot| pose_of(&game, shot, now, tick))
+        .enumerate()
+        .filter_map(|(i, shot)| Some((i, pose_of(&game, shot, now, tick)?)))
+        .flat_map(|(i, (pose, length))| {
+            parts_of(&pose, length)
+                .into_iter()
+                .map(move |(part, pose)| ((i, part), pose))
+        })
         .collect();
-    let mut have = vec![[false; 2]; poses.len()];
     for (entity, arrow, mut sprite, mut transform, mut visibility) in &mut arrows {
-        let part = usize::from(arrow.shadow);
-        match poses.get(arrow.shot) {
-            Some(Some(pose)) if !have[arrow.shot][part] => {
-                have[arrow.shot][part] = true;
+        match wanted.remove(&(arrow.shot, arrow.part)) {
+            Some(pose) => {
                 style(
                     &mut sprite,
                     &mut transform,
-                    pose,
-                    arrow.shadow,
+                    &pose,
+                    arrow.part,
                     &content,
                     &mut cache,
                     &mut images,
                 );
                 *visibility = visibility_of(pose.seen);
             }
-            _ => commands.entity(entity).despawn(),
+            None => commands.entity(entity).despawn(),
         }
     }
-    for (i, pose) in poses.iter().enumerate() {
-        let Some(pose) = pose else {
-            continue;
-        };
-        for shadow in [false, true] {
-            if have[i][usize::from(shadow)] {
-                continue;
-            }
-            let mut sprite = bolt();
-            if shadow {
-                sprite.color = Color::NONE;
-            }
-            let mut transform = Transform::default();
-            style(
-                &mut sprite,
-                &mut transform,
-                pose,
-                shadow,
-                &content,
-                &mut cache,
-                &mut images,
-            );
-            commands.spawn((
-                Arrow { shot: i, shadow },
-                sprite,
-                transform,
-                visibility_of(pose.seen),
-                DespawnOnExit(AppState::Playing),
-            ));
+    for ((shot, part), pose) in wanted {
+        let mut sprite = bolt();
+        if !matches!(part, Part::Missile(_)) {
+            sprite.color = Color::NONE;
         }
+        let mut transform = Transform::default();
+        style(
+            &mut sprite,
+            &mut transform,
+            &pose,
+            part,
+            &content,
+            &mut cache,
+            &mut images,
+        );
+        commands.spawn((
+            Arrow { shot, part },
+            sprite,
+            transform,
+            visibility_of(pose.seen),
+            DespawnOnExit(AppState::Playing),
+        ));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_siege_shot_scatters_stones_that_keep_their_places_and_leave_puffs() {
+        let trail = oar_data::Trail {
+            sprite: 2,
+            spacing: oar_core::Fixed::ONE,
+        };
+        let pose = Pose {
+            flight: arrow(),
+            fraction: 0.6,
+            elapsed: 0.6,
+            seen: true,
+            missile: Some(("missile_1".into(), 0)),
+            trail: Some(trail),
+            debris: Some(oar_data::Debris {
+                count: 5,
+                sprite: 3,
+                trail: Some(trail),
+            }),
+            spread: Vec2::splat(30.0),
+            seed: 7,
+        };
+        let parts = parts_of(&pose, 1.0);
+        let count = |f: fn(&Part) -> bool| parts.iter().filter(|(p, _)| f(p)).count();
+        assert_eq!(count(|p| matches!(p, Part::Missile(_))), 6);
+        // 2.4 of 4 tiles flown: two puffs behind each.
+        assert_eq!(count(|p| matches!(p, Part::Puff(..))), 12);
+        let aims = |parts: &[(Part, Pose)]| {
+            parts
+                .iter()
+                .filter(|(p, _)| matches!(p, Part::Missile(_)))
+                .map(|(_, p)| p.flight.aim)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(aims(&parts), aims(&parts_of(&pose, 1.0)));
+        assert_ne!(aims(&parts)[1], aims(&parts)[2]);
+    }
 
     /// An archer's arrow over 4 tiles.
     fn arrow() -> Flight {

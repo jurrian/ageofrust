@@ -631,9 +631,33 @@ pub struct Projectile {
     /// `missile_name`. Only for drawing.
     #[serde(default)]
     pub sprite: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trail: Option<Trail>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debris: Option<Debris>,
     /// Where the shooter lets its projectiles go.
     #[serde(default, skip_serializing_if = "Muzzle::is_zero")]
     pub muzzle: Muzzle,
+}
+
+/// The puffs a flying missile leaves behind it. Only for drawing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Trail {
+    /// The source unit a puff is drawn with.
+    pub sprite: u16,
+    /// Tiles between puffs.
+    pub spacing: Fixed,
+}
+
+/// The harmless stones a siege weapon throws around the one that hurts: the
+/// `.dat`'s further projectiles, whose unit has no attack. Only for drawing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Debris {
+    pub count: u8,
+    /// The source unit a stone is drawn with.
+    pub sprite: u16,
+    #[serde(default)]
+    pub trail: Option<Trail>,
 }
 
 /// Where a shooter's projectiles start and how a volley spreads, from the
@@ -1820,7 +1844,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 63;
+pub const DATA_FORMAT: u32 = 64;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {
