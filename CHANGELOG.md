@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.50.2] - 2026-12-23
+
+### Fixed
+
+- Units take up square room, as in The Age of Kings: fighters no longer stand partly inside one another, a newcomer goes round to a free place beside the target, and more of them fit around it. Very large crowds on one unit still overlap. Old replays no longer play, and network play needs this version on both sides.
+
 ## [0.50.1] - 2026-12-23
 
 ### Fixed

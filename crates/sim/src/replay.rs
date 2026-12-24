@@ -12,7 +12,7 @@ use crate::command::{Command, CommandError, Tick};
 use crate::sim::{GameSetup, SetupError, Sim};
 
 /// Version of the replay format; replays of another version are rejected.
-pub const REPLAY_FORMAT: u32 = 10;
+pub const REPLAY_FORMAT: u32 = 11;
 
 /// Ticks between two stored checksums.
 pub const CHECKSUM_INTERVAL: Tick = 20;
