@@ -778,7 +778,13 @@ impl Sim {
                 let nearest = Phys2::new(clamp(at.ne, anchor.ne), clamp(at.se, anchor.se));
                 (at - nearest).length() - radius
             }
-            None => (at - b.pos).length() - radius - target.radius,
+            // From square to square, as AoK measures to a unit (`0052b510`):
+            // none where they touch.
+            None => {
+                let room = radius + target.radius;
+                let out = |d: Fixed| Fixed::from_raw((d.raw().abs() - room.raw()).max(0));
+                Phys2::new(out(at.ne - b.pos.ne), out(at.se - b.pos.se)).length()
+            }
         }
     }
 

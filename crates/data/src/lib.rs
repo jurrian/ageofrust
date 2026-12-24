@@ -624,6 +624,43 @@ pub struct Projectile {
     /// `missile_name`. Only for drawing.
     #[serde(default)]
     pub sprite: Option<u16>,
+    /// Where the shooter lets its projectiles go.
+    #[serde(default, skip_serializing_if = "Muzzle::is_zero")]
+    pub muzzle: Muzzle,
+}
+
+/// Where a shooter's projectiles start and how a volley spreads, from the
+/// `.dat`'s weapon offset and projectile spawning area (`00534c10`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct Muzzle {
+    /// Tiles to the side of the shooter, as it faces its target.
+    #[serde(default)]
+    pub side: Fixed,
+    /// Tiles toward the target.
+    #[serde(default)]
+    pub forward: Fixed,
+    /// Height above the ground, in tiles of height; only for drawing.
+    #[serde(default)]
+    pub height: Fixed,
+    /// The width of the area a volley's extra projectiles spread over.
+    #[serde(default)]
+    pub spread_width: Fixed,
+    /// Its length, toward the target.
+    #[serde(default)]
+    pub spread_length: Fixed,
+    /// The launch spot spreads by the area divided by this; 0 does not.
+    #[serde(default)]
+    pub spread_divisor: Fixed,
+    /// Whether the first projectile spreads too: the shooter has no first
+    /// projectile of its own, only extra ones (the Town Center).
+    #[serde(default)]
+    pub spread_first: bool,
+}
+
+impl Muzzle {
+    fn is_zero(&self) -> bool {
+        *self == Muzzle::default()
+    }
 }
 
 fn full_accuracy() -> Fixed {
@@ -640,6 +677,21 @@ impl Attack {
             self.launch.hash_state(h);
             p.speed.hash_state(h);
             p.arc.hash_state(h);
+            let m = &p.muzzle;
+            if !m.is_zero() {
+                0x3022u16.hash_state(h);
+                for v in [
+                    m.side,
+                    m.forward,
+                    m.height,
+                    m.spread_width,
+                    m.spread_length,
+                    m.spread_divisor,
+                ] {
+                    v.hash_state(h);
+                }
+                u16::from(m.spread_first).hash_state(h);
+            }
             if p.hits_any || p.pierces {
                 (0x0B17u16, u16::from(p.hits_any) | u16::from(p.pierces) << 1).hash_state(h);
             }
@@ -1742,7 +1794,7 @@ impl StateHash for UnitTypeId {
 /// `format.txt` next to `data.ron`, and the game refuses data with another
 /// number. Raise it whenever a change makes old converted data wrong, even if
 /// it still parses.
-pub const DATA_FORMAT: u32 = 59;
+pub const DATA_FORMAT: u32 = 60;
 
 /// The text of `format.txt` for the current format.
 pub fn format_text() -> String {

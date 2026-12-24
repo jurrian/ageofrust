@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use oar_core::Fixed;
 use oar_data::{
-    Animal, ArmorClassId, Attack, Carcass, Cost, GatherRate, Gatherer, Hit, Projectile,
+    Animal, ArmorClassId, Attack, Carcass, Cost, GatherRate, Gatherer, Hit, Muzzle, Projectile,
     ResourceKind, Supply, TrainTime, UnitType,
 };
 
@@ -578,6 +578,13 @@ pub fn convert_units_with(
             .and_then(|c| usize::try_from(c.tail.projectile_id1).ok())
             .and_then(|p| source(dat, p))
             .and_then(|p| p.combat.as_ref());
+        if let Some(p) = types[at]
+            .attack
+            .as_mut()
+            .and_then(|a| a.projectile.as_mut())
+        {
+            p.muzzle = with_spread(p.muzzle, unit);
+        }
         if let (Some(c), Some(attack)) = (second, types[at].attack.as_mut()) {
             attack.secondary = Some(hits(&c.attacks, report));
         }
@@ -597,7 +604,16 @@ pub fn convert_units_with(
             && attack.range > Fixed::ONE
             && let Some(p) = projectile_unit(arrow, dat, report)
         {
-            attack.projectile = Some(p);
+            attack.projectile = Some(Projectile {
+                muzzle: Muzzle {
+                    spread_first: true,
+                    ..with_spread(
+                        unit.combat.as_ref().map(muzzle_offset).unwrap_or_default(),
+                        unit,
+                    )
+                },
+                ..p
+            });
             attack.ranged = true;
         }
     }
@@ -999,13 +1015,36 @@ fn convert_attack(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option
     })
 }
 
-/// The projectile an attack shoots: its unit's speed and arc.
+/// The projectile an attack shoots: its unit's speed and arc, leaving from
+/// the fighting part's weapon offset.
 fn projectile_of(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option<Projectile> {
-    projectile_unit(
+    let mut projectile = projectile_unit(
         usize::try_from(combat.tail.projectile_id0).ok()?,
         dat,
         report,
-    )
+    )?;
+    projectile.muzzle = muzzle_offset(combat);
+    Some(projectile)
+}
+
+fn muzzle_offset(combat: &CombatPart) -> Muzzle {
+    let [side, forward, height] = combat.tail.weapon_offset.map(fixed);
+    Muzzle {
+        side,
+        forward,
+        height,
+        ..Muzzle::default()
+    }
+}
+
+/// `muzzle` with the area `unit`'s volley spreads over.
+fn with_spread(mut muzzle: Muzzle, unit: &Unit) -> Muzzle {
+    if let Some(c) = &unit.creatable {
+        muzzle.spread_width = fixed(c.tail.projectile_spawning_area_width).max(Fixed::ZERO);
+        muzzle.spread_length = fixed(c.tail.projectile_spawning_area_length).max(Fixed::ZERO);
+        muzzle.spread_divisor = fixed(c.tail.projectile_spawning_area_randomness).max(Fixed::ZERO);
+    }
+    muzzle
 }
 
 /// The projectile of unit `id`: its speed and arc.
@@ -1034,6 +1073,7 @@ fn projectile_unit(id: usize, dat: &Dat, report: &mut Report) -> Option<Projecti
             .as_ref()
             .is_some_and(|m| m.penetration_mode == 1),
         sprite: u16::try_from(id).ok(),
+        muzzle: Muzzle::default(),
     })
 }
 
