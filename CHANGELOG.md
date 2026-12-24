@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- A decided match now stands still: once only one player is left (by conquest, resigning or a cheat), units, fighting, the computer players and timers stop. You can still look around the map, save and leave. A beaten player in a game with three or more players watches on until the others are done.
+
 ## [0.50.2] - 2026-12-23
 
 ### Fixed
