@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use oar_core::Fixed;
 use oar_data::{
-    Animal, ArmorClassId, Attack, Carcass, Cost, GatherRate, Gatherer, Hit, Projectile,
+    Animal, ArmorClassId, Attack, Carcass, Cost, GatherRate, Gatherer, Hit, Muzzle, Projectile,
     ResourceKind, Supply, TrainTime, UnitType,
 };
 
@@ -578,6 +578,13 @@ pub fn convert_units_with(
             .and_then(|c| usize::try_from(c.tail.projectile_id1).ok())
             .and_then(|p| source(dat, p))
             .and_then(|p| p.combat.as_ref());
+        if let Some(p) = types[at]
+            .attack
+            .as_mut()
+            .and_then(|a| a.projectile.as_mut())
+        {
+            p.muzzle = with_spread(p.muzzle, unit);
+        }
         if let (Some(c), Some(attack)) = (second, types[at].attack.as_mut()) {
             attack.secondary = Some(hits(&c.attacks, report));
         }
@@ -597,7 +604,16 @@ pub fn convert_units_with(
             && attack.range > Fixed::ONE
             && let Some(p) = projectile_unit(arrow, dat, report)
         {
-            attack.projectile = Some(p);
+            attack.projectile = Some(Projectile {
+                muzzle: Muzzle {
+                    spread_first: true,
+                    ..with_spread(
+                        unit.combat.as_ref().map(muzzle_offset).unwrap_or_default(),
+                        unit,
+                    )
+                },
+                ..p
+            });
             attack.ranged = true;
         }
     }
@@ -635,18 +651,18 @@ pub fn convert_units_with(
     }
 }
 
-/// Whether units of a creatable type may garrison at all.
-///
-/// DE's creatable types, seen in its data: 0 villagers, 1 cavalry, 2 infantry,
-/// 3 archers, 4 gunpowder infantry, 5 siege and monks. Siege and monks are
-/// kept out. A building's own garrison type is **not** used to tell the other
-/// kinds apart: which bit means which kind is unknown, and a guess turned
-/// archers away from the town centre, where DE's help text says ranged
-/// soldiers and villagers garrison. So every kind that has a garrison task for
-/// the building gets in; whether DE lets cavalry into towers is unchecked.
-/// Stand-in, see U-GARR-1 in `docs/de-unknowns.md`.
-fn may_garrison(creatable_type: u8) -> bool {
-    creatable_type <= 4
+/// Whether a building of `garrison_type` lets in units of `class`, as AoK
+/// checks it (`00537330`): bit 1 is for villagers, 2 for infantry and foot
+/// archers, 4 for cavalry and 8 for monks; siege weapons never go in.
+fn may_garrison(garrison_type: i8, class: i16) -> bool {
+    let bit = match class {
+        0 | 6 | 44 | 45 | 46 | 50 | 56 => 2,
+        4 | 19 => 1,
+        12 | 36 | 47 | 57 => 4,
+        18 | 42 | 43 => 8,
+        _ => return false,
+    };
+    garrison_type & bit != 0
 }
 
 /// What a building holds, from the `.dat` as DE's data lays it out: a
@@ -684,9 +700,9 @@ fn garrisons(
         let class = b.object.head.unit_class;
         let mut accepts = Vec::new();
         for &unit in ids {
-            let Some(creatable) = source(dat, unit).and_then(|u| u.creatable.as_ref()) else {
+            if source(dat, unit).is_none_or(|u| u.creatable.is_none()) {
                 continue;
-            };
+            }
             let enters = dat
                 .unit_tasks
                 .get(unit)
@@ -699,7 +715,13 @@ fn garrisons(
                                 || usize::try_from(t.unit_id).is_ok_and(|u| u == building))
                     })
                 });
-            if enters && may_garrison(creatable.tail.creatable_type) {
+            // A ship takes whatever has the task; a building what its
+            // garrison type says too.
+            let fits = part.is_none_or(|p| {
+                source(dat, unit)
+                    .is_some_and(|u| may_garrison(p.garrison_type, u.object.head.unit_class))
+            });
+            if enters && fits {
                 accepts.push(name_of[&unit].clone());
             }
         }
@@ -1013,13 +1035,36 @@ fn convert_attack(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option
     })
 }
 
-/// The projectile an attack shoots: its unit's speed and arc.
+/// The projectile an attack shoots: its unit's speed and arc, leaving from
+/// the fighting part's weapon offset.
 fn projectile_of(combat: &CombatPart, dat: &Dat, report: &mut Report) -> Option<Projectile> {
-    projectile_unit(
+    let mut projectile = projectile_unit(
         usize::try_from(combat.tail.projectile_id0).ok()?,
         dat,
         report,
-    )
+    )?;
+    projectile.muzzle = muzzle_offset(combat);
+    Some(projectile)
+}
+
+fn muzzle_offset(combat: &CombatPart) -> Muzzle {
+    let [side, forward, height] = combat.tail.weapon_offset.map(fixed);
+    Muzzle {
+        side,
+        forward,
+        height,
+        ..Muzzle::default()
+    }
+}
+
+/// `muzzle` with the area `unit`'s volley spreads over.
+fn with_spread(mut muzzle: Muzzle, unit: &Unit) -> Muzzle {
+    if let Some(c) = &unit.creatable {
+        muzzle.spread_width = fixed(c.tail.projectile_spawning_area_width).max(Fixed::ZERO);
+        muzzle.spread_length = fixed(c.tail.projectile_spawning_area_length).max(Fixed::ZERO);
+        muzzle.spread_divisor = fixed(c.tail.projectile_spawning_area_randomness).max(Fixed::ZERO);
+    }
+    muzzle
 }
 
 /// The projectile of unit `id`: its speed and arc.
@@ -1048,6 +1093,7 @@ fn projectile_unit(id: usize, dat: &Dat, report: &mut Report) -> Option<Projecti
             .as_ref()
             .is_some_and(|m| m.penetration_mode == 1),
         sprite: u16::try_from(id).ok(),
+        muzzle: Muzzle::default(),
     })
 }
 
@@ -1242,16 +1288,15 @@ mod tests {
         use crate::dat::units::{BuildingPart, UnitCommand};
         let mut dat = sample::dat();
         for civ in &mut dat.civs {
-            let kind = |civ: &mut crate::dat::units::Civ, id: usize, creatable_type: u8| {
-                if let Some(Some(u)) = civ.units.get_mut(id)
-                    && let Some(c) = u.creatable.as_mut()
-                {
-                    c.tail.creatable_type = creatable_type;
+            for (id, class) in [
+                (sample::VILLAGER, 4),
+                (sample::MILITIA, 6),
+                (sample::ARCHER, 0),
+            ] {
+                if let Some(Some(u)) = civ.units.get_mut(id) {
+                    u.object.head.unit_class = class;
                 }
-            };
-            kind(civ, sample::VILLAGER, 0);
-            kind(civ, sample::MILITIA, 2);
-            kind(civ, sample::ARCHER, 3);
+            }
             if let Some(Some(tc)) = civ.units.get_mut(sample::TOWN_CENTER) {
                 tc.object.head.garrison_capacity = 5;
                 tc.object.head.unit_class = 3;
@@ -1340,13 +1385,15 @@ mod tests {
     }
 
     #[test]
-    fn siege_and_monks_are_never_let_in() {
+    fn a_garrison_type_says_which_classes_go_in() {
         use super::may_garrison;
-        assert!(!may_garrison(5), "siege and monks");
-        assert!(!may_garrison(9), "unknown types stay out");
-        for kind in 0..=4 {
-            assert!(may_garrison(kind), "type {kind}");
+        // The Town Centre's 11: villagers, infantry, foot archers and monks.
+        for class in [4, 6, 0, 44, 18] {
+            assert!(may_garrison(11, class), "class {class}");
         }
+        assert!(!may_garrison(11, 12), "cavalry, only the castle's 15");
+        assert!(may_garrison(15, 12));
+        assert!(!may_garrison(15, 13), "siege weapons never");
     }
 
     #[test]

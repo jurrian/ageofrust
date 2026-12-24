@@ -607,12 +607,15 @@ impl Sim {
         let own = strength(self.data(), self.type_of(&self.units[i]));
         let mut added = Fixed::ZERO;
         if own > Fixed::ZERO {
+            // Summed before the one division, with a hair of slack: AoK's
+            // floats make ten archers' 10 x 0.8 a whole 8.
             for g in &self.units[i].garrisoned {
                 let t = self.type_of(g);
                 if matches!(t.class, 0 | 4 | 36 | 44) {
-                    added += strength(self.data(), t) / own;
+                    added += strength(self.data(), t);
                 }
             }
+            added = added / own + Fixed::from_ratio(1, 1000);
         }
         let more = u8::try_from(added.raw() >> Fixed::FRAC_BITS).unwrap_or(u8::MAX);
         attack.volley.saturating_add(more).min(attack.max_volley)
@@ -1587,6 +1590,7 @@ mod tests {
             hits_any: true,
             pierces: false,
             sprite: None,
+            muzzle: oar_data::Muzzle::default(),
         });
         a.secondary = Some(a.hits.clone());
         a.volley = 0;
