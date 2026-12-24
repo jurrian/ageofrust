@@ -7,6 +7,10 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Added
+
+- The game shows The Age of Kings' icon in the toolbar and dock, read from your own copy of the game.
+
 ## [0.55.1] - 2026-12-24
 
 ### Fixed

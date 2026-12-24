@@ -21,6 +21,8 @@ Edition, so the units, civilisations, technologies, maps and sounds come from th
 > **Not affiliated with Microsoft or Xbox Game Studios.** No game files are in this repository or
 > distributed with it. You need your own installation of Age of Empires II: Definitive Edition.
 
+The window takes the icon from your own copy of The Age of Kings. On Linux the game writes `~/.local/share/applications/ageofrust.desktop` for this, so the dock can show it.
+
 ## Why it is different
 
 - **Deterministic by design.** The simulation uses fixed-point numbers and a seeded random generator,
