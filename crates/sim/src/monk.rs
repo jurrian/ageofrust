@@ -293,6 +293,7 @@ impl Sim {
         unit.progress = Fixed::ZERO;
         self.units[i].faith = Fixed::ZERO;
         self.idle(i);
+        self.check_conquest();
     }
 
     /// One tick of unit `i` healing, or walking to, its target.
@@ -437,6 +438,20 @@ mod tests {
             sim.unit(UnitId(0)).unwrap().faith < Fixed::from_int(10),
             "faith spent"
         );
+    }
+
+    #[test]
+    fn a_player_whose_last_unit_is_converted_is_beaten_at_once() {
+        let mut sim = game(
+            rules(0),
+            vec![(Some(P0), MONK, 5, 5), (Some(P1), MILITIA, 8, 5)],
+        );
+        convert(&mut sim, 0, 1);
+        while sim.unit(UnitId(1)).unwrap().owner == Some(P1) {
+            assert!(!sim.is_defeated(P1));
+            sim.step(&[]).unwrap();
+        }
+        assert!(sim.is_defeated(P1));
     }
 
     #[test]

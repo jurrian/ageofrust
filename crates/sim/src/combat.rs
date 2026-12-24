@@ -847,16 +847,7 @@ impl Sim {
                 }
             }
         }
-        // Conquest: a player is beaten when only units that need not be
-        // destroyed are left (`U-COMBAT-10`).
-        for p in 0..self.defeated.len() {
-            let alive = self.units.iter().any(|u| {
-                u.owner.is_some_and(|o| usize::from(o.0) == p) && self.counts_for_conquest(u)
-            });
-            if !alive {
-                self.defeated[p] = true;
-            }
-        }
+        self.check_conquest();
     }
 }
 
@@ -867,6 +858,23 @@ impl Sim {
 const CONQUEST_SPARES: [i16; 8] = [19, 2, 20, 21, 49, 42, 39, 27];
 
 impl Sim {
+    /// Conquest: a player is beaten when only units that need not be destroyed
+    /// are left (`U-COMBAT-10`). Run whenever a player can have lost a unit:
+    /// after a death or a conversion.
+    pub(crate) fn check_conquest(&mut self) {
+        for p in 0..self.defeated.len() {
+            let alive = self.units.iter().any(|u| {
+                // A unit still inside a converted building is its owner's.
+                std::iter::once(u).chain(&u.garrisoned).any(|u| {
+                    u.owner.is_some_and(|o| usize::from(o.0) == p) && self.counts_for_conquest(u)
+                })
+            });
+            if !alive {
+                self.defeated[p] = true;
+            }
+        }
+    }
+
     /// Whether `u` keeps its owner in a Conquest game: not one of the
     /// spared classes, and not an animal (a player's sheep).
     fn counts_for_conquest(&self, u: &crate::unit::Unit) -> bool {

@@ -10,6 +10,7 @@ them under a new version heading.
 ### Fixed
 
 - A decided match now stands still: once only one player is left (by conquest, resigning or a cheat), units, fighting, the computer players and timers stop. You can still look around the map, save and leave. A beaten player in a game with three or more players watches on until the others are done.
+- A player whose last units are converted by monks is now beaten at once, not only at the next death. Old replays no longer play, and network play needs this version on both sides.
 
 ## [0.50.2] - 2026-12-23
 
