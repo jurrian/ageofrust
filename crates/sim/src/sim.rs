@@ -484,6 +484,7 @@ impl Sim {
         // so checksums already cover the generator's state.
         self.rng.next_u64();
         self.update_units();
+        self.stack_buildings();
         self.timed_gifts();
         self.tick += 1;
         Ok(self.checksum())

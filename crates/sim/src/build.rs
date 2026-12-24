@@ -266,6 +266,19 @@ impl Sim {
         Some(site)
     }
 
+    /// A finished building that stands as another type takes it on (the Town
+    /// Center a villager placed, which otherwise neither shoots nor holds
+    /// anyone); one from an older save does too.
+    pub(crate) fn stack_buildings(&mut self) {
+        for i in 0..self.units.len() {
+            if self.units[i].is_complete()
+                && let Some(to) = self.type_of(&self.units[i]).becomes_id
+            {
+                self.units[i].unit_type = to;
+            }
+        }
+    }
+
     /// Sends unit `i` to construct `site`; idles it if the site cannot be reached.
     fn start_build(&mut self, i: usize, site: UnitId) {
         match self.path_next_to_unit(self.units[i].pos, site, i) {

@@ -7,6 +7,11 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Fixed
+
+- A Town Center that villagers build now holds units, shoots and has its bell, like the one you start with; ones in saved games too. Convert the game again; network play needs this version on both sides, and older replays no longer play.
+- An empty Town Center shoots no arrows, and a full one at most 10, as in The Age of Kings. A Chu Ko Nu inside a building adds fewer arrows, as there.
+
 ## [0.50.2] - 2026-12-23
 
 ### Fixed

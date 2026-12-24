@@ -601,6 +601,18 @@ pub fn convert_units_with(
             attack.ranged = true;
         }
     }
+    // A building placed as one unit and standing as another: the Town Center
+    // villagers build (621) is the stack unit 109.
+    for &id in &ids {
+        let (Some(unit), Some(&at)) = (source(dat, id), index.get(&id)) else {
+            continue;
+        };
+        types[at].becomes = unit
+            .building
+            .as_ref()
+            .and_then(|b| usize::try_from(b.stack_unit_id).ok())
+            .and_then(|to| name_of.get(&to).cloned());
+    }
     crate::map::monks::apply(dat, &ids, &index, &mut types, source);
     let classes = ids
         .iter()
@@ -889,6 +901,8 @@ fn unit_type(unit: &Unit, name: String, dat: &Dat, report: &mut Report) -> UnitT
         requires_ids: Vec::new(),
         completes: None,
         completes_id: None,
+        becomes: None,
+        becomes_id: None,
         train_ids: Vec::new(),
         build_ids: Vec::new(),
         garrison: None,
