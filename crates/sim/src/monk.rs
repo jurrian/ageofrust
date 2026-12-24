@@ -154,6 +154,36 @@ impl Sim {
             && self.units[j].hp < t.hp
     }
 
+    /// An idle monk looks for a wounded friend it can see and goes to heal
+    /// them, the nearest first, as The Age of Kings' monks do by themselves
+    /// (how far AoK's look is a stand-in, `U-MONK-5`).
+    pub(crate) fn seek_wounded(&mut self, i: usize) {
+        let unit = &self.units[i];
+        let t = self.type_of(unit);
+        let (Some(owner), Some(_)) = (unit.owner, t.healer.as_ref()) else {
+            return;
+        };
+        // Once a second, each monk at its own moment.
+        if unit.task != Task::Idle
+            || !(self.tick + u64::from(unit.id.0)).is_multiple_of(u64::from(TICKS_PER_SECOND))
+        {
+            return;
+        }
+        let sight = t.line_of_sight;
+        let pos = unit.pos;
+        let target = (0..self.units.len())
+            .filter(|&j| {
+                let other = &self.units[j];
+                j != i && other.owner == Some(owner) && other.hp > 0 && self.can_be_healed(j)
+            })
+            .map(|j| ((self.units[j].pos - pos).length(), self.units[j].id))
+            .filter(|&(far, _)| far <= sight)
+            .min_by_key(|&(far, id)| (far.raw(), id));
+        if let Some((_, target)) = target {
+            self.units[i].task = Task::Heal { target };
+        }
+    }
+
     /// Gives every monk the faith its owner's slot recharges, up to a whole.
     pub(crate) fn recharge_faith(&mut self, i: usize) {
         let Some(owner) = self.units[i].owner else {
@@ -705,6 +735,17 @@ mod tests {
             max,
             "never above the maximum"
         );
+    }
+
+    #[test]
+    fn an_idle_monk_heals_a_wounded_friend_nearby_by_itself() {
+        let mut sim = game(
+            rules(25),
+            vec![(Some(P0), MONK, 5, 5), (Some(P0), MILITIA, 7, 5)],
+        );
+        sim.units[1].hp = 1;
+        run(&mut sim, 12);
+        assert!(sim.units[1].hp > 10, "{}", sim.units[1].hp);
     }
 
     #[test]

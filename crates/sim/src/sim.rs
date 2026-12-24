@@ -776,6 +776,7 @@ impl Sim {
                 self.units[i].stroke = 0;
             }
             self.seek_enemy(i);
+            self.seek_wounded(i);
             self.recharge_faith(i);
             let unit = &self.units[i];
             match unit.task {
