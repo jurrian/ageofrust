@@ -383,6 +383,11 @@ This is the list of DE rules the game does not know yet. A rule that is guessed 
 - **Unknown:** DE's shape, and whether buildings measure from their centre or their edge.
 - **Find it:** measure in DE.
 
+### U-VIS-2 What the fog remembers
+- **Ours:** another player's (and nobody's) buildings and resources stay as they were when they left sight: dimmed as much as explored ground (0.45), no animation, no health bar; what was destroyed meanwhile stays until its tiles are seen again, then is gone without a fall or a sound (`crates/game/src/fog.rs`, `animate_sprites` in `main.rs`). The minimap and the selection panel still read the live unit, and a save keeps no snapshot: after a load a remembered building looks as it is then, and a destroyed one is gone.
+- **Unknown:** AoK's own darkening, which animation frame it keeps, and what the minimap and panel show of a fogged building. The data marks what is remembered (`fog_visibility`).
+- **Find it:** the executable (the doppelganger objects and `data\shadow.col`).
+
 ## Maps
 
 The open questions about random maps (areas, elevation, cliffs, connections and map size) are listed under "Use a real map from DE" in `docs/TODO.md`. They move here as each is worked on.

@@ -57,6 +57,13 @@ pub fn fog_color(fog: TileFog) -> [f32; 4] {
     }
 }
 
+/// The tint of a sprite drawn in the fog, as dim as explored ground. Linear,
+/// as the ground's vertex colours are.
+pub fn fogged_tint() -> Color {
+    let [r, g, b, a] = fog_color(TileFog::Explored);
+    Color::linear_rgba(r, g, b, a)
+}
+
 /// A mesh of `tiles`, placed relative to `origin` in world units, each tile
 /// coloured by `color`, its texture repeating every `repeat` tiles.
 pub fn chunk_mesh(
