@@ -250,7 +250,22 @@ impl Sim {
                 // A little inside the reach, so that a target that stirs
                 // does not send it walking again.
                 let held = self.reach(i, j) - crate::combat::contact() / Fixed::from_int(8);
+                // The unit found in the way of the last place looked at is
+                // likely in the way of the next one too: it is asked first.
+                let blocker = std::cell::Cell::new(None::<usize>);
                 let free = |p: Phys2| {
+                    let clear_of = |k: usize| {
+                        info[k].is_none_or(|o| {
+                            let room = me.radius + o.radius - dead_zone;
+                            k == i
+                                || o.naval != me.naval
+                                || (p.ne.raw() - o.pos.ne.raw()).abs() >= room
+                                || (p.se.raw() - o.pos.se.raw()).abs() >= room
+                        })
+                    };
+                    if blocker.get().is_some_and(|k| !clear_of(k)) {
+                        return false;
+                    }
                     let t = p.tile();
                     let far = reach + 1;
                     (t.se - far..=t.se + far)
@@ -262,14 +277,11 @@ impl Sim {
                             by_tile[start[row + a]..start[row + z + 1]]
                                 .iter()
                                 .all(|&k| {
-                                    let k = k as usize;
-                                    info[k].is_none_or(|o| {
-                                        let room = me.radius + o.radius - dead_zone;
-                                        k == i
-                                            || o.naval != me.naval
-                                            || (p.ne.raw() - o.pos.ne.raw()).abs() >= room
-                                            || (p.se.raw() - o.pos.se.raw()).abs() >= room
-                                    })
+                                    let clear = clear_of(k as usize);
+                                    if !clear {
+                                        blocker.set(Some(k as usize));
+                                    }
+                                    clear
                                 })
                         })
                 };
