@@ -25,6 +25,9 @@ oar-bench.workspace = true
 oar-convert.workspace = true
 # Gamepads and Wayland stay off until the milestones that need them.
 rusty-opus = "1.2.1"
+# The window icon, read from the player's own disc (versions as Bevy uses).
+image = { version = "0.25", default-features = false, features = ["ico"] }
+winit = { version = "0.30", default-features = false, features = ["x11", "rwh_06"] }
 bevy = { version = "0.20", default-features = false, features = [
     "default_app",
     "std",

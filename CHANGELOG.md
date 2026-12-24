@@ -19,6 +19,9 @@ them under a new version heading.
 ### Added
 
 - Mangonels and onagers throw a spray of stones with dust trails, as in The Age of Kings; only one stone does the damage, as before. Convert your game data again to see them.
+### Added
+
+- The game shows The Age of Kings' icon in the toolbar and dock, read from your own copy of the game.
 
 ## [0.55.1] - 2026-12-24
 

@@ -17,6 +17,7 @@ mod fps;
 mod gather_flag;
 mod groups;
 mod hud;
+mod icon;
 mod input;
 mod lobby;
 mod menu;
@@ -86,6 +87,7 @@ fn main() -> AppExit {
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: version::window_title(),
+            name: Some(icon::APP_ID.into()),
             // Benchmarks measure the target resolution.
             resolution: if options.bench.is_some() {
                 bevy::window::WindowResolution::new(1920, 1080)
@@ -96,6 +98,7 @@ fn main() -> AppExit {
         }),
         ..default()
     }))
+    .add_systems(Update, icon::set_icon)
     .insert_resource(ClearColor(Color::srgb(0.05, 0.05, 0.08)))
     .insert_resource(ScreenshotPath(options.screenshot.clone()))
     .init_resource::<Stopped>()

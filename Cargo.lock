@@ -3613,6 +3613,7 @@ name = "oar-game"
 version = "0.56.0"
 dependencies = [
  "bevy",
+ "image",
  "oar-ai",
  "oar-bench",
  "oar-convert",
@@ -3626,6 +3627,7 @@ dependencies = [
  "ron",
  "rusty-opus",
  "serde",
+ "winit",
 ]
 
 [[package]]
