@@ -2,15 +2,16 @@
 //! numbers are listed in `docs/aok-rules.md`, the unknowns in `U-TRADE-*`).
 //!
 //! The Market sells and buys food, wood and stone for gold in lots of 100.
-//! A player has its own prices. Each purchase raises a price by 0.03 and each
-//! sale lowers it by 0.03; when the purchases and sales of a resource balance
-//! out the price returns to where it started. A purchase costs
-//! `100 × price × (1 + fee)` gold (at least 25), a sale pays
-//! `100 × price × (1 − fee)`. Tribute adds its fee on top of what is sent.
-//! Trade carts and cogs shuttle between two of their buildings and are paid
-//! for the distance.
+//! The prices are the game's, shared by all players. Each purchase raises a
+//! price by 0.03 and each sale lowers it by 0.03, between 0.2 and 99.99; when
+//! the purchases and sales of a resource balance out the price returns to
+//! where it started. A purchase costs `100 × price × (1 + fee)` gold (at least
+//! 25), a sale pays `100 × price × (1 − fee)`, the fee being the trader's.
+//! Tribute adds its fee on top of what is sent. Trade carts and cogs go to
+//! another player's Market or Dock and are paid for the distance when they
+//! are back at their own.
 
-use oar_core::Fixed;
+use oar_core::{Fixed, Phys2};
 use oar_data::ResourceKind;
 
 use crate::combat::contact;
@@ -40,7 +41,13 @@ fn base(i: usize) -> Fixed {
 /// The least a purchase costs, in gold.
 const MIN_COST: i32 = 25;
 
-/// One player's prices and what has been bought minus sold.
+/// The lowest and highest a price gets.
+fn limits() -> (Fixed, Fixed) {
+    (Fixed::from_ratio(1, 5), Fixed::from_ratio(9999, 100))
+}
+
+/// The prices and what has been bought minus sold. All players hold the same
+/// (a save records one for each player).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Market {
     pub prices: [Fixed; 3],
@@ -80,6 +87,27 @@ impl Sim {
             .any(|u| u.owner == Some(player) && u.is_complete() && self.type_of(u).market)
     }
 
+    /// The gold one lot of `TRADED[i]` costs `player` (`buy`), or pays it.
+    fn lot_gold(&self, player: PlayerId, i: usize, buy: bool) -> u32 {
+        let price = self.players[0].market.prices[i];
+        let fee = self.slot(player, 78);
+        let lot = Fixed::from_int(LOT as i32);
+        let half = Fixed::from_ratio(1, 2);
+        let gold = if buy {
+            whole(lot * price * (Fixed::ONE + fee) + half).max(MIN_COST)
+        } else {
+            whole(lot * price * (Fixed::ONE - fee) + half).max(0)
+        };
+        gold as u32
+    }
+
+    /// The gold a lot of `kind` costs `player` to buy, or pays it when sold:
+    /// what the Market's buttons show. `None` for what it does not trade.
+    pub fn market_gold(&self, player: PlayerId, kind: ResourceKind, buy: bool) -> Option<u32> {
+        let i = TRADED.iter().position(|&k| k == kind)?;
+        Some(self.lot_gold(player, i, buy))
+    }
+
     /// Applies a buy (`buy`) or sell command of `kind`.
     pub(crate) fn order_trade_goods(&mut self, player: PlayerId, kind: ResourceKind, buy: bool) {
         let Some(i) = TRADED.iter().position(|&k| k == kind) else {
@@ -91,39 +119,37 @@ impl Sim {
             return;
         }
         let p = usize::from(player.0);
-        let price = self.players[p].market.prices[i];
-        let fee = self.slot(player, 78);
-        let lot = Fixed::from_int(LOT as i32);
+        let cost = self.lot_gold(player, i, buy);
         let gold = ResourceKind::Gold.index();
-        let (goods, net) = (kind.index(), if buy { 1 } else { -1 });
+        let goods = kind.index();
         if buy {
-            let cost =
-                whole(lot * price * (Fixed::ONE + fee) + Fixed::from_ratio(1, 2)).max(MIN_COST);
-            if self.stockpiles[p][gold] < cost as u32 {
+            if self.stockpiles[p][gold] < cost {
                 self.reject(player, Rejection::CannotAfford);
                 return;
             }
-            self.stockpiles[p][gold] -= cost as u32;
+            self.stockpiles[p][gold] -= cost;
             self.stockpiles[p][goods] += LOT;
         } else {
             if self.stockpiles[p][goods] < LOT {
                 self.reject(player, Rejection::CannotAfford);
                 return;
             }
-            let pay = whole(lot * price * (Fixed::ONE - fee) + Fixed::from_ratio(1, 2)).max(0);
             self.stockpiles[p][goods] -= LOT;
-            self.stockpiles[p][gold] += pay as u32;
+            self.stockpiles[p][gold] += cost;
         }
-        let m = &mut self.players[p].market;
-        m.net[i] += net;
+        let mut m = self.players[0].market.clone();
+        m.net[i] += if buy { 1 } else { -1 };
+        let (low, high) = limits();
         m.prices[i] = if m.net[i] == 0 {
             base(i)
         } else if buy {
-            // Stand-in, see U-TRADE-3 in `docs/de-unknowns.md`: no limits are known.
-            m.prices[i] + step()
+            (m.prices[i] + step()).min(high)
         } else {
-            (m.prices[i] - step()).max(Fixed::from_ratio(1, 100))
+            (m.prices[i] - step()).max(low)
         };
+        for p in &mut self.players {
+            p.market = m.clone();
+        }
     }
 
     /// Applies a tribute command: `amount` of `kind` to player `to`, plus a
@@ -168,10 +194,19 @@ impl Sim {
         self.stockpiles[usize::from(to.0)][kind.index()] += sent;
     }
 
-    /// Applies a trade command: the carts shuttle between the nearest of
-    /// their own buildings and `market`.
+    /// The nearest finished building of `player`'s named `name` to `from`.
+    fn nearest_own(&self, player: PlayerId, name: &str, from: Phys2) -> Option<UnitId> {
+        self.units
+            .iter()
+            .filter(|u| u.owner == Some(player) && u.is_complete() && self.type_of(u).name == name)
+            .min_by_key(|u| ((u.pos - from).length().raw(), u.id))
+            .map(|u| u.id)
+    }
+
+    /// Applies a trade command: the carts go to `market`, another player's,
+    /// and back to the nearest of their own buildings, over and over.
     pub(crate) fn order_trade(&mut self, player: PlayerId, units: &[UnitId], market: UnitId) {
-        let Some(m) = self.owned(player, market) else {
+        let Some(m) = self.index_of(market) else {
             return;
         };
         for &id in units {
@@ -183,41 +218,24 @@ impl Sim {
                 .trader
                 .as_ref()
                 .map(|t| t.between.clone());
-            let fits = between.as_deref() == Some(self.type_of(&self.units[m]).name.as_str())
-                && self.units[m].is_complete();
-            if !fits {
+            let theirs = self.units[m].owner.is_some_and(|o| o != player);
+            let home = between
+                .filter(|n| theirs && *n == self.type_of(&self.units[m]).name)
+                .filter(|_| self.units[m].is_complete())
+                .and_then(|n| self.nearest_own(player, &n, self.units[i].pos));
+            if home.is_none() {
                 self.reject(player, Rejection::CannotTrade(id));
                 continue;
             }
-            if self.units[i]
-                .trade_home
-                .is_none_or(|h| h == market || self.index_of(h).is_none())
-            {
-                // The nearest other building of that kind becomes its home.
-                let here = self.units[i].pos;
-                let home = self
-                    .units
-                    .iter()
-                    .filter(|u| {
-                        u.id != market
-                            && u.owner == Some(player)
-                            && u.is_complete()
-                            && Some(self.type_of(u).name.as_str()) == between.as_deref()
-                    })
-                    .min_by_key(|u| ((u.pos - here).length().raw(), u.id))
-                    .map(|u| u.id);
-                if home.is_none() {
-                    self.reject(player, Rejection::CannotTrade(id));
-                    continue;
-                }
-                self.units[i].trade_home = home;
-            }
+            self.units[i].trade_home = home;
             self.units[i].task = Task::Trade { target: market };
             self.units[i].path.clear();
         }
     }
 
-    /// One tick of trader `i` walking to `target`, being paid there.
+    /// One tick of trader `i` walking to `target`: at the other player's
+    /// building it turns back, at its own it is paid and sets out again.
+    /// `trade_home` is the end it is not walking to.
     pub(crate) fn trade_tick(&mut self, i: usize, target: UnitId) {
         let Some(owner) = self.units[i].owner else {
             return self.idle(i);
@@ -230,15 +248,30 @@ impl Sim {
             return;
         }
         self.units[i].path.clear();
-        let Some(home) = self.units[i].trade_home.and_then(|h| self.index_of(h)) else {
-            return self.idle(i);
-        };
         let Some(trader) = self.type_of(&self.units[i]).trader.clone() else {
             return self.idle(i);
         };
-        let (from, to) = (self.units[home].pos, self.units[j].pos);
-        // The distance between the buildings' edges (stand-in for how the
-        // executable subtracts their sizes, see U-TRADE-1).
+        let other = self.units[i].trade_home.and_then(|h| self.index_of(h));
+        if self.units[j].owner != Some(owner) {
+            // Home again: the one it left, or the nearest left standing.
+            let home = other
+                .map(|h| self.units[h].id)
+                .or_else(|| self.nearest_own(owner, &trader.between, self.units[i].pos));
+            let Some(home) = home else {
+                return self.idle(i);
+            };
+            self.units[i].trade_home = Some(target);
+            self.units[i].task = Task::Trade { target: home };
+            return;
+        }
+        // Only a trip to another player pays (a save from before 0.51 can
+        // hold a route between two of one's own).
+        let Some(h) = other.filter(|&h| self.units[h].owner != Some(owner)) else {
+            return self.idle(i);
+        };
+        let (from, to) = (self.units[h].pos, self.units[j].pos);
+        // The distance between the two buildings, each axis less the home's
+        // size (see U-TRADE-1).
         let size = Fixed::from_int(i32::from(
             self.type_of(&self.units[j]).footprint.unwrap_or(0),
         ));
@@ -251,10 +284,9 @@ impl Sim {
             / trader.divisor;
         let gold = whole(profit + Fixed::from_ratio(1, 2)).max(0);
         self.stockpiles[usize::from(owner.0)][ResourceKind::Gold.index()] += gold as u32;
-        // Back to where it came from, and on again.
-        let came_from = self.units[home].id;
+        let abroad = self.units[h].id;
         self.units[i].trade_home = Some(target);
-        self.units[i].task = Task::Trade { target: came_from };
+        self.units[i].task = Task::Trade { target: abroad };
     }
 }
 
@@ -272,8 +304,8 @@ mod tests {
 
     const P0: PlayerId = PlayerId(0);
 
-    /// Player 0 has a Market (the sandbox's house), a second one and a cart
-    /// (its villager); the fee is 30 % and a tribute's 20 %.
+    /// Player 0 has a Market (the sandbox's house) and a cart (its
+    /// villager), player 1 a Market; the fee is 30 % and a tribute's 20 %.
     fn game() -> Sim {
         let mut data = GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap();
         data.unit_types[8].market = true;
@@ -286,8 +318,8 @@ mod tests {
             civ.slots.insert(78, Fixed::from_ratio(3, 10));
             civ.slots.insert(46, Fixed::from_ratio(1, 5));
         }
-        let at = |t: u16, ne, se| StartUnit {
-            owner: Some(P0),
+        let at = |p: u8, t: u16, ne, se| StartUnit {
+            owner: Some(PlayerId(p)),
             unit_type: UnitTypeId(t),
             pos: Tile::new(ne, se).center(),
         };
@@ -299,7 +331,7 @@ mod tests {
                 resources: [1000; 4],
                 civs: vec![CivId(0); 2],
                 map: Map::new(60, 60, TerrainId(0)),
-                units: vec![at(8, 5, 5), at(8, 45, 5), at(0, 8, 8)],
+                units: vec![at(0, 8, 5, 5), at(1, 8, 45, 5), at(0, 0, 8, 8)],
             },
         )
         .unwrap()
@@ -327,6 +359,11 @@ mod tests {
         );
         assert_eq!(sim.stockpile(P0)[ResourceKind::Gold.index()], 870);
         assert_eq!(sim.stockpile(P0)[0], 1100);
+        // The price is everyone's.
+        assert_eq!(
+            sim.market_gold(PlayerId(1), ResourceKind::Food, true),
+            Some(134)
+        );
         // Selling it again brings the price back to where it started.
         send(
             &mut sim,
@@ -349,7 +386,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cart_is_paid_for_the_distance_between_its_markets() {
+    fn a_cart_is_paid_at_home_for_the_trip_to_another_players_market() {
         let mut sim = game();
         let gold = ResourceKind::Gold.index();
         let before = sim.stockpile(P0)[gold];
@@ -360,12 +397,15 @@ mod tests {
                 market: UnitId(1),
             },
         );
-        for _ in 0..120 * TICKS_PER_SECOND {
+        let mut been_abroad = false;
+        for _ in 0..240 * TICKS_PER_SECOND {
             sim.step(&[]).unwrap();
+            been_abroad |= sim.unit(UnitId(2)).unwrap().pos.ne > Fixed::from_int(40);
             if sim.stockpile(P0)[gold] > before {
                 break;
             }
         }
+        assert!(been_abroad, "paid before it got there");
         // 40 tiles apart less the 3-tile market (the sandbox house is smaller),
         // on a map 60 wide: (d / 60 + 0.3) × 0.23 × d × 2, to the whole gold.
         let paid = sim.stockpile(P0)[gold] - before;

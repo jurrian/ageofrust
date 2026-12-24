@@ -41,7 +41,7 @@ pub use command::{
 };
 pub use computer::Difficulty;
 pub use map::Map;
-pub use market::TRADED;
+pub use market::{LOT, TRADED};
 pub use sim::{GameSetup, SetupError, Sim, StartUnit};
 pub use timer::TimerQueue;
 pub use unit::{Production, Task, Unit, UnitId};

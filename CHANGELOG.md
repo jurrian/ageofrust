@@ -7,6 +7,16 @@ them under a new version heading.
 
 ## [Unreleased]
 
+### Changed
+
+- The Market's buttons are where The Age of Kings has them: "Sell:" wood, food and stone in the second row and "Buy:" the same in the third, with their icons and the price on each button, greyed out when you cannot pay. Tribute moved to the next page.
+- Market prices are shared by all players and stay between 20 and 9999 gold a lot before the fee.
+- Trade carts and cogs trade with another player's Market or Dock, no longer with your own, and are paid when they are back home. Network play needs this version on both sides, and replays with trade from before no longer play right.
+
+### Added
+
+- Gold can be sent as tribute too.
+
 ## [0.50.2] - 2026-12-23
 
 ### Fixed

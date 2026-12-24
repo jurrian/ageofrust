@@ -37,6 +37,7 @@ pub fn label(b: &ActionButton) -> String {
             return format!("{}{} buildings{key}", word[..1].to_uppercase(), &word[1..]);
         }
         ActionKind::CloseMenu => return "Back [Esc]".into(),
+        ActionKind::Goods { .. } => return format!("{} for {} gold", b.name, b.cost),
         _ => {}
     }
     let reseed = matches!(b.kind, ActionKind::Reseed(_));
@@ -98,8 +99,8 @@ fn tooltip(sim: &oar_sim::Sim, player: oar_sim::PlayerId, b: &ActionButton) -> S
 }
 
 /// The grid the buttons were built in and what they offered, with whether
-/// each was affordable.
-type Shown = (Option<Entity>, Vec<(ActionKind, bool)>);
+/// each was affordable and its price.
+type Shown = (Option<Entity>, Vec<(ActionKind, bool, String)>);
 
 /// The buttons shown now, on the current page: DE's menus and keys when the
 /// converted data has DE's hotkeys, else the plain list.
@@ -171,9 +172,9 @@ fn sync_buttons(
             warned.push(pair);
         }
     }
-    let wanted: Vec<(ActionKind, bool)> = buttons
+    let wanted: Vec<(ActionKind, bool, String)> = buttons
         .iter()
-        .map(|b| (b.kind, b.affordable && b.unlocked))
+        .map(|b| (b.kind, b.affordable && b.unlocked, b.cost.clone()))
         .collect();
     if shown.0 == Some(grid) && shown.1 == wanted {
         return;
@@ -184,7 +185,32 @@ fn sync_buttons(
     let side = aok.map_or(SIZE / crate::de_hud::DESIGN, |a| a.button);
     let k = side * crate::de_hud::DESIGN / SIZE;
     commands.entity(grid).with_children(|grid| {
-        for b in &buttons {
+        let places = crate::hud::grid_places(game.sim.data(), &buttons);
+        let market = buttons
+            .iter()
+            .any(|b| matches!(b.kind, ActionKind::Goods { .. }));
+        for (place, b) in places.iter().enumerate() {
+            let Some(b) = b else {
+                let cell = Node {
+                    width: Val::Px(side),
+                    height: Val::Px(side),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                };
+                let label = crate::hud::MARKET_LABELS
+                    .iter()
+                    .find(|&&(at, _)| market && at == place);
+                let mut cell = grid.spawn(cell);
+                if let Some(&(_, word)) = label {
+                    cell.with_child((
+                        Text::new(word),
+                        TextFont::from_font_size(12.0),
+                        TextShadow::default(),
+                    ));
+                }
+                continue;
+            };
             let tech = matches!(b.kind, ActionKind::Research(..));
             let icon = if matches!(b.kind, ActionKind::NextPage) {
                 Some(skin.next_page.clone())
@@ -240,10 +266,13 @@ fn sync_buttons(
                         ));
                     }
                 }
-                if !b.key.is_empty() {
+                // The Market shows the price where the key would be.
+                let price = matches!(b.kind, ActionKind::Goods { .. });
+                let corner = if price { &b.cost } else { &b.key };
+                if !corner.is_empty() {
                     button.spawn((
-                        Text::new(b.key.clone()),
-                        TextFont::from_font_size(9.0),
+                        Text::new(corner.clone()),
+                        TextFont::from_font_size(if price { 11.0 } else { 9.0 }),
                         TextShadow::default(),
                         Node {
                             position_type: PositionType::Absolute,

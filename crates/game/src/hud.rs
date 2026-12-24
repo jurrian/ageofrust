@@ -494,6 +494,9 @@ pub fn build_rank(name: &str) -> usize {
 /// The buttons of one page: all of them when they fit the grid, else
 /// `PAGE_SIZE` of them and a button for the next page; `page` counts round.
 pub fn page_of(buttons: &[ActionButton], page: usize) -> Vec<ActionButton> {
+    if buttons.iter().any(is_goods) {
+        return market_page(buttons, page);
+    }
     if buttons.len() <= GRID_SLOTS {
         return buttons.to_vec();
     }
@@ -503,15 +506,111 @@ pub fn page_of(buttons: &[ActionButton], page: usize) -> Vec<ActionButton> {
         .nth(page % pages)
         .map(<[ActionButton]>::to_vec)
         .unwrap_or_default();
-    shown.push(ActionButton {
+    shown.push(next_page_button());
+    shown
+}
+
+fn next_page_button() -> ActionButton {
+    ActionButton {
         kind: ActionKind::NextPage,
         name: "next_page".into(),
         key: String::new(),
         cost: String::new(),
         affordable: true,
         unlocked: true,
-    });
+    }
+}
+
+fn is_goods(b: &ActionButton) -> bool {
+    matches!(b.kind, ActionKind::Goods { .. })
+}
+
+/// The Market's pages: the Age of Kings' panel first. It has no tribute there
+/// (that is in its Diplomacy screen, which the game does not have yet), so
+/// tribute is on the pages after it.
+fn market_page(buttons: &[ActionButton], page: usize) -> Vec<ActionButton> {
+    let (tribute, own): (Vec<ActionButton>, Vec<ActionButton>) = buttons
+        .iter()
+        .cloned()
+        .partition(|b| matches!(b.kind, ActionKind::Tribute { .. }));
+    if tribute.is_empty() {
+        return own;
+    }
+    let pages = 1 + tribute.len().div_ceil(PAGE_SIZE);
+    let mut shown = match (page % pages).checked_sub(1) {
+        None => own,
+        Some(n) => tribute
+            .chunks(PAGE_SIZE)
+            .nth(n)
+            .map(<[ActionButton]>::to_vec)
+            .unwrap_or_default(),
+    };
+    shown.push(next_page_button());
     shown
+}
+
+/// The labels in the Market's panel, by place: AoK's strings 20650 and 20652.
+pub const MARKET_LABELS: [(usize, &str); 2] = [(5, "Sell:"), (10, "Buy:")];
+
+/// A button's place in the Market's panel of five by three, as the Age of
+/// Kings' executable lays it out: selling wood, food and stone in the second
+/// row and buying them in the third, after the words; the trade cart and the
+/// technologies at the data's button numbers.
+fn market_place(data: &GameData, kind: ActionKind) -> Option<usize> {
+    let button = match kind {
+        ActionKind::Goods { buy, resource } => {
+            let column = match resource {
+                oar_data::ResourceKind::Wood => 1,
+                oar_data::ResourceKind::Food => 2,
+                oar_data::ResourceKind::Stone => 3,
+                oar_data::ResourceKind::Gold => return None,
+            };
+            return Some(if buy { 10 } else { 5 } + column);
+        }
+        ActionKind::NextPage => return Some(GRID_SLOTS - 1),
+        ActionKind::Train(t) => data.unit_type(t).train_button,
+        ActionKind::Research(_, t) => data.tech(t).research_button,
+        _ => return None,
+    };
+    usize::from(button)
+        .checked_sub(1)
+        .filter(|&place| place < GRID_SLOTS)
+}
+
+/// Where each button goes in the grid, `None` being an empty place: one after
+/// the other, but for the Market's own places.
+pub fn grid_places(data: &GameData, buttons: &[ActionButton]) -> Vec<Option<ActionButton>> {
+    if !buttons.iter().any(is_goods) {
+        return buttons.iter().cloned().map(Some).collect();
+    }
+    let mut places: Vec<Option<ActionButton>> = vec![None; GRID_SLOTS];
+    let mut rest = Vec::new();
+    for b in buttons {
+        let Some(place) = market_place(data, b.kind) else {
+            rest.push(b);
+            continue;
+        };
+        let research = matches!(b.kind, ActionKind::Research(..));
+        match &places[place] {
+            None => places[place] = Some(b.clone()),
+            // A technology and the one after it share a button, which shows
+            // the one that can be researched.
+            Some(there) if research && matches!(there.kind, ActionKind::Research(..)) => {
+                if b.unlocked && !there.unlocked {
+                    places[place] = Some(b.clone());
+                }
+            }
+            Some(_) => rest.push(b),
+        }
+    }
+    for b in rest {
+        let free = (0..GRID_SLOTS)
+            .find(|&i| places[i].is_none() && MARKET_LABELS.iter().all(|&(l, _)| l != i));
+        if let Some(i) = free {
+            places[i] = Some(b.clone());
+        }
+    }
+    places
 }
 
 /// DE's layout of the command panel: each button gets DE's key, and a
@@ -762,14 +861,23 @@ pub fn action_buttons(
         .filter_map(|&id| sim.unit(id))
         .any(|u| u.owner == Some(player) && u.is_complete() && sim.type_of(u).market)
     {
-        for resource in oar_sim::TRADED {
-            for (buy, verb) in [(true, "Buy"), (false, "Sell")] {
+        use oar_data::ResourceKind::{Food, Gold, Stone, Wood};
+        for (buy, verb) in [(false, "Sell"), (true, "Buy")] {
+            for resource in [Wood, Food, Stone] {
+                let Some(gold) = sim.market_gold(player, resource, buy) else {
+                    continue;
+                };
                 buttons.push(ActionButton {
                     kind: ActionKind::Goods { buy, resource },
                     name: format!("{verb} 100 {}", resource_word(resource)),
                     key: String::new(),
-                    cost: String::new(),
-                    affordable: true,
+                    // The price in gold, shown on the button.
+                    cost: gold.to_string(),
+                    affordable: if buy {
+                        stock[Gold.index()] >= gold
+                    } else {
+                        stock[resource.index()] >= oar_sim::LOT
+                    },
                     unlocked: true,
                 });
             }
@@ -778,7 +886,7 @@ pub fn action_buttons(
             .map(oar_sim::PlayerId)
             .filter(|&p| p != player)
         {
-            for resource in oar_sim::TRADED {
+            for resource in [Wood, Food, Gold, Stone] {
                 buttons.push(ActionButton {
                     kind: ActionKind::Tribute {
                         to: other,
@@ -1185,8 +1293,8 @@ mod tests {
 
     use super::{
         ActionButton, GRID_SLOTS, PAGE_SIZE, action_buttons, actions, attack_line, build_rank,
-        de_buttons, next_idle_villager, page_of, player_rows, selection, selection_info, top_bar,
-        top_bar_counts, top_bar_values,
+        de_buttons, grid_places, next_idle_villager, page_of, player_rows, selection,
+        selection_info, top_bar, top_bar_counts, top_bar_values,
     };
     use crate::input::{ActionKind, BuildMenu};
     use crate::sandbox;
@@ -1967,5 +2075,46 @@ mod tests {
         assert!(centre.contains("V villager (50 food)"), "{centre:?}");
         assert!(centre.contains("1 loom (50 gold)"), "{centre:?}");
         assert_eq!(actions(&sim, sandbox::LOCAL_PLAYER, &BTreeSet::new()), "");
+    }
+
+    #[test]
+    fn the_market_sells_in_its_second_row_and_buys_in_its_third() {
+        use oar_data::ResourceKind::{Food, Stone, Wood};
+        let button = |kind| ActionButton {
+            kind,
+            name: String::new(),
+            key: String::new(),
+            cost: String::new(),
+            affordable: true,
+            unlocked: true,
+        };
+        let mut all = Vec::new();
+        for buy in [false, true] {
+            for resource in [Wood, Food, Stone] {
+                all.push(button(ActionKind::Goods { buy, resource }));
+            }
+        }
+        all.push(button(ActionKind::Tribute {
+            to: oar_sim::PlayerId(1),
+            resource: Wood,
+        }));
+        let data = GameData::from_ron(include_str!("../../../assets/sandbox.ron")).unwrap();
+        let kinds = |page| -> Vec<(usize, ActionKind)> {
+            grid_places(&data, &page_of(&all, page))
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, b)| Some((i, b?.kind)))
+                .collect()
+        };
+        let places: Vec<usize> = kinds(0).iter().map(|&(i, _)| i).collect();
+        assert_eq!(places, [6, 7, 8, 11, 12, 13, 14]);
+        assert_eq!(
+            kinds(0)[1].1,
+            ActionKind::Goods {
+                buy: false,
+                resource: Food
+            }
+        );
+        assert!(matches!(kinds(1)[0], (0, ActionKind::Tribute { .. })));
     }
 }
