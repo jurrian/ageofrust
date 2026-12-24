@@ -14,6 +14,7 @@ mod enemies;
 mod first_run;
 mod fog;
 mod fps;
+mod gather_flag;
 mod groups;
 mod hud;
 mod input;
@@ -268,7 +269,7 @@ fn add_game_systems(app: &mut App) {
                 update_fog,
                 draw_fog,
                 (sync_views, draw_foundations).chain(),
-                arrows::draw,
+                (arrows::draw, gather_flag::draw).chain(),
                 draw_units,
                 animate_sprites,
                 animate_corpses,

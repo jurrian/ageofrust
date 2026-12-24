@@ -424,12 +424,6 @@ pub fn order(
             })
         })
         .collect();
-    if !trainers.is_empty() {
-        game.pending.push(CommandPayload::SetGatherPoint {
-            buildings: trainers.clone(),
-            at: target,
-        });
-    }
     let mut walk: Vec<UnitId> = game
         .selected
         .iter()
@@ -439,6 +433,17 @@ pub fn order(
     // A unit under the cursor, such as a sheep beside the town centre, wins
     // over the building whose tiles the click is on.
     let under = pick_any(&game.sim, &game.fog, game.player, pos);
+    if !trainers.is_empty() {
+        // On an object, The Age of Kings records the object's own position,
+        // not where on its picture the click was (`005c56b0`).
+        let at = under
+            .and_then(|id| game.sim.unit(id))
+            .map_or(target, |u| u.pos);
+        game.pending.push(CommandPayload::SetGatherPoint {
+            buildings: trainers.clone(),
+            at,
+        });
+    }
     if let Some(building) = pick_garrison(&game.sim, game.player, target, &game.selected)
         .filter(|&b| under.is_none_or(|u| u == b))
     {

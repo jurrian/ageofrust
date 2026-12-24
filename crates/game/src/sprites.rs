@@ -506,6 +506,7 @@ mod tests {
     fn garrisoned_buildings_fly_a_flag_and_relics_their_own() {
         let manifest = SpriteManifest {
             relic_flag: Some("relic".into()),
+            gather_flag: None,
             ..Default::default()
         };
         let unit = UnitGraphics {

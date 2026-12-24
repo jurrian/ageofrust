@@ -46,6 +46,13 @@ them under a new version heading.
 - A farm being built shows bare soil, plowed in stages as in The Age of Kings; the crops appear when it is finished.
 - Right-clicking an unfinished farm with a villager builds it, instead of saying "cannot gather that".
 - When several villagers finish a farm, one farms it and the others go on to the next farm nearby, instead of standing idle.
+### Added
+
+- A selected building shows The Age of Kings' waving flag at its gather point. Convert your game data again to get it.
+
+### Changed
+
+- Setting a gather point on a tree, mine, building or animal puts it on that object itself, not on the spot of its picture you clicked.
 
 ## [0.50.1] - 2026-12-23
 
