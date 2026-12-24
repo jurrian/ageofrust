@@ -7,6 +7,12 @@ them under a new version heading.
 
 ## [Unreleased]
 
+## [0.50.3] - 2026-12-24
+
+### Added
+
+- F11 switches the game between a window and full screen.
+
 ## [0.50.2] - 2026-12-23
 
 ### Fixed

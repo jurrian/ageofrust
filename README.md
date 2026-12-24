@@ -128,6 +128,7 @@ data, or the lobby says why not.
 | `Ctrl` + a building letter | Jump to your next building of that kind (`Ctrl+B` barracks) |
 | Panel keys | DE's own hotkeys for the buttons on show, read from its hotkey data |
 | `F10` or `Esc` | The menu: resume, save, load, volume, leave |
+| `F11` | Full screen on and off |
 
 ## How it is built
 
